@@ -453,6 +453,14 @@ pub fn gather_reference_decks(
         dedupe_reference_decks(&mut archive);
         let _ = save_commander_archive(&query, &archive);
 
+        // Snapshots cached before the bracket split may hold cEDH lists
+        // pulled in from the shared archive; rebuild them without.
+        if bracket < 5 && cached.decks.iter().any(is_cedh_source) {
+            let decks = corpus_for_bracket(std::mem::take(&mut cached.decks), bracket);
+            cached = build_snapshot(cached.query.clone(), decks);
+            let _ = save_cache(&query, bracket, &cached);
+        }
+
         logging::record(
             "REF",
             format!(
@@ -667,8 +675,9 @@ pub fn gather_reference_decks(
         &decks,
     );
 
-    // Step 5: count it all and cache the snapshot.
-    let snapshot = build_snapshot(query.clone(), decks);
+    // Step 5: count it all and cache the snapshot. The archive above keeps
+    // every deck; the snapshot only counts the ones fit for this bracket.
+    let snapshot = build_snapshot(query.clone(), corpus_for_bracket(decks, bracket));
 
     logging::record(
         "REF",
@@ -961,6 +970,25 @@ fn fetch_moxfield_references(
 pub fn is_cedh_source(deck: &ReferenceDeck) -> bool {
     let source = deck.source.to_ascii_lowercase();
     source.contains("cedh") || source.contains("competitive") || deck.title.to_ascii_lowercase().contains("cedh")
+}
+
+/// The decks a bracket's corpus may learn from. The per-commander archive is
+/// shared by every bracket, so cEDH lists found for a Bracket 5 build used to
+/// flow into Bracket 1–4 builds and drag cEDH staples in with them. Below
+/// Bracket 5 they're dropped.
+fn corpus_for_bracket(decks: Vec<ReferenceDeck>, bracket: u8) -> Vec<ReferenceDeck> {
+    if bracket >= 5 {
+        return decks;
+    }
+    let before = decks.len();
+    let kept: Vec<ReferenceDeck> = decks.into_iter().filter(|d| !is_cedh_source(d)).collect();
+    if kept.len() < before {
+        logging::record(
+            "REF",
+            format!("CEDH LISTS EXCLUDED • bracket=B{bracket} • removed={} • kept={}", before - kept.len(), kept.len()),
+        );
+    }
+    kept
 }
 
 /// Deck titles players use for competitive lists ("cEDH", "cPDH",
@@ -1992,5 +2020,18 @@ mod cedh_tests {
         assert_eq!(snap.cedh_frequency("Basalt Monolith"), 2);
         assert_eq!(snap.cedh_frequency("Cultivate"), 0);
         assert_eq!(snap.frequency("Cultivate"), 1);
+    }
+
+    #[test]
+    fn cedh_lists_stay_out_below_bracket_5() {
+        let decks = vec![
+            deck("cEDH DDB / Moxfield", &["Kinnan, Bonder Prodigy", "Mana Crypt"]),
+            deck("Moxfield", &["Kinnan, Bonder Prodigy", "Cultivate"]),
+        ];
+        let b4 = build_snapshot("Kinnan, Bonder Prodigy".into(), corpus_for_bracket(decks.clone(), 4));
+        assert_eq!(b4.deck_count(), 1);
+        assert_eq!(b4.frequency("Mana Crypt"), 0);
+        let b5 = build_snapshot("Kinnan, Bonder Prodigy".into(), corpus_for_bracket(decks, 5));
+        assert_eq!(b5.deck_count(), 2);
     }
 }

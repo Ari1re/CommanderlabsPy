@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.37.1
+
+- **Fixed: budget decks picked up expensive cards priced at $0.** A card whose default printing has no market price (a promo, a Secret Lair drop, a brand-new set) counted as free, so a $150 deck could come back with Chrome Mox or Mox Diamond in it. Now:
+  - A $0.00 price reads as "unknown", never "free", in card data and in the printing you pick.
+  - Missing USD prices fall back to the foil price, then the EUR price.
+  - With a budget set, a card with no usable price at all is left out of the build.
+  - The rules-text card search no longer skips the budget check.
+- **Fixed: Bracket 4 decks got cEDH cards.** Bracket 4 is strong casual, not cEDH:
+  - cEDH staples (free fast mana like Chrome Mox, Mox Diamond, Lion's Eye Diamond, Lotus Petal, Spirit Guides; Thassa's Oracle tutor-wins like Demonic Consultation and Tainted Pact; Ad Nauseam, Doomsday; free counters like Pact of Negation) are kept to Bracket 5. You can still add one yourself with **Always include**.
+  - cEDH Decklist Database lists found for a Bracket 5 build no longer feed Bracket 1–4 builds of the same commander. Saved research from before this fix is cleaned up on the next build.
+  - The built-in cEDH combo lines (Thassa's Oracle + Consultation, Isochron Scepter + Dramatic Reversal) are Bracket 5 only.
+- **Budget decks keep their bracket.** Bracket 3–4 needs Game Changers, and few fit under the usual per-card ceiling (8% of the total), so with a total-only budget a Game Changer may use up to 25% of it. The cheapest Game Changers the bracket needs are kept when cards are swapped for cheaper ones, and if the swaps still drop the deck a bracket, it's re-locked and the notes say so.
+
 ## 0.37.0
 
 - **Your requests when building a deck.** The Build screen has a **Your requests** section:

@@ -7,8 +7,12 @@
 //!   cards are swapped for cheaper ones that fill the same role until the deck
 //!   fits.
 //!
-//! Basic lands count as free; cards with no price are allowed (usually very
-//! new printings) and count as free.
+//! Basic lands count as free. A card's price is its default printing's USD
+//! price, falling back to its foil price, then its EUR price (converted).
+//! A price of $0.00 is "no market data", not "free". With a budget set, a
+//! card with no usable price at all is left out of the pool: an unpriced
+//! printing used to count as $0 and let cEDH staples (Mana Crypt-class
+//! cards whose default printing is a promo) through any budget.
 //!
 //! Things to work on:
 //! - Prices are only as fresh as the last card-data update.
@@ -63,10 +67,31 @@ impl Budget {
         }
     }
 
-    /// Under the per-card ceiling (always true without one).
+    /// Under the per-card ceiling (always true without one). With a ceiling,
+    /// a card whose price is unknown is not OK: we can't prove it fits.
     pub fn card_ok(&self, card: &Card) -> bool {
         match self.card_cap() {
-            Some(cap) => price(card) <= cap,
+            Some(cap) => known_price(card).is_some_and(|p| p <= cap),
+            None => true,
+        }
+    }
+
+    /// The ceiling for a card the bracket needs (a Game Changer at Bracket
+    /// 3+): an explicit per-card limit still holds, but a total-only budget
+    /// lets these take up to 25% of it, since a Bracket 4 deck can't be built
+    /// without four Game Changers and few cost under 8% of a small budget.
+    pub fn power_card_cap(&self) -> Option<f64> {
+        match (self.per_card, self.total) {
+            (Some(c), _) => Some(c),
+            (None, Some(t)) => Some((t * 0.25).max(0.5)),
+            (None, None) => None,
+        }
+    }
+
+    /// Under the power-card ceiling (unknown prices never are).
+    pub fn power_card_ok(&self, card: &Card) -> bool {
+        match self.power_card_cap() {
+            Some(cap) => known_price(card).is_some_and(|p| p <= cap),
             None => true,
         }
     }
@@ -91,13 +116,28 @@ impl Budget {
     }
 }
 
-/// What a card counts for: basics are free, unknown prices count as free.
-pub fn price(card: &Card) -> f64 {
+/// Rough EUR → USD rate, only for cards Scryfall has no USD price for.
+const EUR_TO_USD: f64 = 1.10;
+
+/// A card's price in USD if we know it: basics are free; otherwise the USD
+/// price, then the foil USD price, then the EUR price converted. Zero or
+/// missing prices are unknown (None), never free.
+pub fn known_price(card: &Card) -> Option<f64> {
     if card.is_basic {
-        0.0
-    } else {
-        card.price_usd.unwrap_or(0.0)
+        return Some(0.0);
     }
+    let real = |v: Option<f64>| v.filter(|p| p.is_finite() && *p > 0.0);
+    real(card.price_usd)
+        .or(real(card.price_usd_foil))
+        .or(real(card.price_eur).map(|p| p * EUR_TO_USD))
+        .or(real(card.price_eur_foil).map(|p| p * EUR_TO_USD))
+}
+
+/// What a card counts for in deck totals (unknown = 0, since the generator
+/// never adds unknown-priced cards under a budget; only requested cards and
+/// the commander can be unpriced).
+pub fn price(card: &Card) -> f64 {
+    known_price(card).unwrap_or(0.0)
 }
 
 /// Deck price (commanders and main deck) using `price`.
@@ -222,7 +262,7 @@ pub fn fit_total(
             .filter(|c| {
                 !c.is_basic
                     && is_land(c) == old_land
-                    && price(c) <= ceiling
+                    && known_price(c).is_some_and(|p| p <= ceiling)
                     && !in_deck.contains(&c.name.to_ascii_lowercase())
                     && identity_subset(&c.color_identity, identity)
                     && (!old_land || identity.is_empty() || colors_made(c, identity) >= colors_needed)
@@ -272,5 +312,28 @@ mod tests {
         let b = Budget::new(Some(5.0), None);
         assert_eq!(b.card_cap(), Some(0.5));
         assert!(!Budget::new(Some(0.0), Some(f64::NAN)).is_set());
+    }
+
+    fn card(name: &str, usd: Option<f64>) -> Card {
+        Card { name: name.into(), type_line: "Artifact".into(), price_usd: usd, ..Default::default() }
+    }
+
+    #[test]
+    fn unpriced_and_zero_priced_cards_are_not_free_under_a_budget() {
+        let b = Budget::new(Some(100.0), None);
+        // A $0.00 promo printing / no price at all: can't prove it fits.
+        assert!(!b.card_ok(&card("Mana Vault", Some(0.0))));
+        assert!(!b.card_ok(&card("Chrome Mox", None)));
+        assert!(b.card_ok(&card("Sol Ring", Some(1.5))));
+        assert!(!b.card_ok(&card("Mox Diamond", Some(450.0))));
+        // Falls back to foil, then EUR.
+        let mut c = card("Some Promo", None);
+        c.price_usd_foil = Some(3.0);
+        assert_eq!(known_price(&c), Some(3.0));
+        c.price_usd_foil = None;
+        c.price_eur = Some(100.0);
+        assert!(!b.card_ok(&c));
+        // No budget: anything goes.
+        assert!(Budget::default().card_ok(&card("Chrome Mox", None)));
     }
 }

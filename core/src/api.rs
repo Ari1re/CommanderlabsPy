@@ -152,7 +152,8 @@ pub struct EntryView {
 /// the foil price. A foil with no foil price, or a printing that isn't
 /// cached, keeps the price we have, so a line is never priced at nothing.
 fn price_entry(card: &mut Card, entry: &crate::deck::DeckEntry) {
-    let parse = |p: &Option<String>| p.as_deref().and_then(|s| s.parse::<f64>().ok());
+    // "0.00" is a printing with no market data, not a free card.
+    let parse = |p: &Option<String>| p.as_deref().and_then(|s| s.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
     if let (Some(set), Some(num)) = (&entry.set_code, &entry.collector_number) {
         let printing = crate::printings::cached(&card.name)
             .into_iter()

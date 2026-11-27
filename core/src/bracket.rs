@@ -20,6 +20,48 @@ use crate::{
 };
 use anyhow::Result;
 
+/// Cards whose place in Commander is competitive (cEDH) play: free/zero-mana
+/// acceleration, Thassa's Oracle tutor-wins and storm engines. Bracket 4
+/// ("Optimized") is strong casual, not cEDH, so the generator keeps these to
+/// Bracket 5 unless the player asks for one by name. Banned cards are listed
+/// too so old card data or another format's banlist can't let them back.
+pub const CEDH_STAPLES: &[&str] = &[
+    // Free / zero-mana acceleration
+    "Mana Crypt",
+    "Jeweled Lotus",
+    "Dockside Extortionist",
+    "Lion's Eye Diamond",
+    "Chrome Mox",
+    "Mox Diamond",
+    "Mox Opal",
+    "Mox Amber",
+    "Lotus Petal",
+    "Simian Spirit Guide",
+    "Elvish Spirit Guide",
+    "Gemstone Caverns",
+    "Rite of Flame",
+    "Cabal Ritual",
+    "Culling the Weak",
+    "Grim Monolith",
+    // Tutor-into-win / compact cEDH win lines
+    "Demonic Consultation",
+    "Tainted Pact",
+    "Doomsday",
+    "Spoils of the Vault",
+    "Ad Nauseam",
+    "Final Fortune",
+    // Free interaction that exists to win counter wars on turn 2
+    "Pact of Negation",
+    "Mental Misstep",
+    "Mindbreak Trap",
+    "Silence",
+];
+
+/// True for a card on the [`CEDH_STAPLES`] list (case-insensitive).
+pub fn is_cedh_staple(name: &str) -> bool {
+    CEDH_STAPLES.iter().any(|n| n.eq_ignore_ascii_case(name.trim()))
+}
+
 /// A deck's estimated bracket with what drove it: Game Changers found, fast
 /// mana, tutors, extra turns, mass land denial, fast ("ruthless") combos,
 /// reasons in words and a confidence note.

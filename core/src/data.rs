@@ -1592,9 +1592,14 @@ pub fn pdh_commander_type(lower_type: &str) -> bool {
             || lower_type.contains("background"))
 }
 
-/// Scryfall prices are strings ("1.99"); missing or unreadable = None.
+/// Scryfall prices are strings ("1.99"); missing, unreadable or zero = None.
+/// No real card sells for $0.00: a zero is a printing without market data
+/// (a promo, a Secret Lair drop, a new set), so it must read as "unknown",
+/// never as "free", or the budget would wave through a $100 card.
 fn parse_price(value: Option<&str>) -> Option<f64> {
-    value.and_then(|text| text.parse::<f64>().ok())
+    value
+        .and_then(|text| text.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
 /// Colors in WUBRG order as one string ("BG").

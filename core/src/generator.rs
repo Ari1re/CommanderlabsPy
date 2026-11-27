@@ -316,15 +316,20 @@ impl GenerationBracket {
     }
 
     /// Whether a built-in combo template fits this bracket: none at 1, slow
-    /// multi-card ones at 2, anything but cEDH lines at 3, everything at 4–5.
+    /// multi-card ones at 2, anything but cEDH lines at 3–4, everything at 5.
     fn allow_compact_combo(self, template: &ComboTemplate) -> bool {
         match self.bracket {
             1 => false,
             2 => template.cards.len() >= 2 && !template.fast,
-            3 => !template.cedh,
-            4 | 5 => true,
+            3 | 4 => !template.cedh,
             _ => true,
         }
+    }
+
+    /// cEDH staples (see `bracket::CEDH_STAPLES`) belong to Bracket 5 only.
+    /// Outside Commander the bracket is just a power dial, so no limit there.
+    fn allows_card(self, card: &Card, format: Format) -> bool {
+        self.bracket >= 5 || !format.is_commander() || !crate::bracket::is_cedh_staple(&card.name)
     }
 
 /// Fewest Game Changers a bracket "should" have; power_up_to_target adds
@@ -842,6 +847,10 @@ where
         }
     }
 
+    // Repairs mustn't pull cEDH staples into a Bracket 4 (or lower) upgrade.
+    let upgrade_format = generated.deck.format;
+    upgrade_pool.retain(|card| target_bracket.allows_card(card, upgrade_format));
+
     let (integrity_report, validated) = integrity_gate(
         &mut generated.deck,
         target_bracket,
@@ -1120,9 +1129,15 @@ where
         }
     }
     let requested_names: HashSet<String> = requested_cards.iter().map(|c| c.name.to_ascii_lowercase()).collect();
+    // Also the bracket's card limit: cEDH staples stay out below Bracket 5.
+    // Game Changers the bracket needs get a bigger share of a total budget.
     let allowed = |card: &Card| {
         format.card_allowed(card).is_ok()
-            && card_budget.card_ok(card)
+            && (card_budget.card_ok(card)
+                || (card.game_changer
+                    && target_bracket.max_game_changers() > 0
+                    && card_budget.power_card_ok(card)))
+            && target_bracket.allows_card(card, format)
             && !excluded.contains(&card.name.to_ascii_lowercase())
     };
     let commander_entries = commanders
@@ -1459,7 +1474,9 @@ where
         for find in finds {
             let key = find.name.to_ascii_lowercase();
             if !pool.iter().any(|c| c.name.eq_ignore_ascii_case(&find.name)) {
-                if let Some(card) = db.get_card(&find.name)? {
+                // Same filter as the rest of the pool (budget, legality,
+                // bracket): deep finds used to skip it.
+                if let Some(card) = db.get_card(&find.name)?.filter(|c| allowed(c)) {
                     pool.push(card);
                 }
             }
@@ -1824,7 +1841,7 @@ for template in relevant_templates
     let Some(cards) = resolve_combo_template(template, &identity, format, db)? else {
         continue;
     };
-    if !cards.iter().all(|card| budget.card_ok(card)) {
+    if !cards.iter().all(|card| allowed(card)) {
         continue;
     }
 
@@ -2637,7 +2654,7 @@ progress(GenerationProgress::new(
 // Step 9: integrity gate (integrity.rs): fixes size, singleton, colors and
 // legality, then locks the bracket (power up or down). This can swap cards
 // picked earlier; the swaps are only in the notes, not the report.
-let (integrity_report, validated_bracket) = integrity_gate(
+let (integrity_report, mut validated_bracket) = integrity_gate(
     &mut deck,
     target_bracket,
     db,
@@ -2651,8 +2668,8 @@ let (integrity_report, validated_bracket) = integrity_gate(
 // Step 9b: budget. Swap the priciest unprotected cards (commanders and
 // combo pieces are protected) for cheaper ones that score well for this
 // deck (EDHREC synergy, theme, engine, popularity).
-// TODO: runs after the bracket lock, so budget swaps can change the
-// bracket again without being re-validated.
+// Budget swaps run after the bracket lock, so the bracket is checked again
+// afterwards (see the end of this block).
 if budget.is_set() {
     let protected: HashSet<String> = deck
         .commanders
@@ -2661,9 +2678,35 @@ if budget.is_set() {
         .chain(final_combos.iter().flat_map(|c| c.cards.iter()).map(|n| n.to_ascii_lowercase()))
         .chain(requested_names.iter().cloned())
         .collect();
+    // Keep the cheapest Game Changers the bracket needs, or the swaps
+    // below would knock a Bracket 3–4 deck down a bracket.
+    let mut protected = protected;
+    if format.is_commander() {
+        let mut gcs: Vec<Card> = deck
+            .main
+            .iter()
+            .filter_map(|e| db.get_card(&e.name).ok().flatten())
+            .filter(|c| c.game_changer)
+            .collect();
+        gcs.sort_by(|a, b| crate::budget::price(a).total_cmp(&crate::budget::price(b)));
+        for card in gcs.iter().take(target_bracket.minimum_game_changers() as usize) {
+            protected.insert(card.name.to_ascii_lowercase());
+        }
+    }
     if budget.total.is_some() {
         progress(GenerationProgress::new(96, "Fitting the budget", budget.describe()));
     }
+    let budget_score = |card: &Card| {
+        let key = card.name.to_ascii_lowercase();
+        let synergy = edhrec_signals
+            .get(&key)
+            .map(|s| (s.inclusion_pct() * 100.0) as i64 + (s.synergy * 100.0) as i64 + 5_000)
+            .unwrap_or(0);
+        let theme = if card_matches_theme(card, selected_theme) { 4_000 } else { 0 };
+        let engine = if card_matches_engine(card, &commander_engine_terms) { 3_000 } else { 0 };
+        let rank = 3_000 - (card.edhrec_rank.unwrap_or(30_000) as i64 / 10).min(3_000);
+        synergy + theme + engine + rank
+    };
     let report = crate::budget::fit_total(
         &mut deck,
         &budget,
@@ -2671,17 +2714,7 @@ if budget.is_set() {
         &pool,
         &identity,
         &protected,
-        |card| {
-            let key = card.name.to_ascii_lowercase();
-            let synergy = edhrec_signals
-                .get(&key)
-                .map(|s| (s.inclusion_pct() * 100.0) as i64 + (s.synergy * 100.0) as i64 + 5_000)
-                .unwrap_or(0);
-            let theme = if card_matches_theme(card, selected_theme) { 4_000 } else { 0 };
-            let engine = if card_matches_engine(card, &commander_engine_terms) { 3_000 } else { 0 };
-            let rank = 3_000 - (card.edhrec_rank.unwrap_or(30_000) as i64 / 10).min(3_000);
-            synergy + theme + engine + rank
-        },
+        &budget_score,
         |card| allowed(card),
     )?;
     let mut note = format!("Budget: {}. ", budget.describe());
@@ -2703,6 +2736,62 @@ if budget.is_set() {
         note.push_str(&format!("Deck price: ${:.2}.", report.after));
     }
     notes.push(note.trim().to_string());
+
+    // The swaps can cut the Game Changers / tutors / fast mana that held the
+    // bracket. Re-check; if it slipped, lock the bracket again (its pool is
+    // already under the per-card ceiling), then fit the budget once more
+    // without touching the cards that now hold the bracket.
+    if !report.swaps.is_empty() && format.is_commander() {
+        let mut recheck = estimate_bracket(&deck, db)?;
+        if let Ok(r) = find_my_combos(&deck) {
+            refine_with_combo_report(&mut recheck, &r);
+        }
+        if recheck.bracket == target_bracket.bracket {
+            validated_bracket = recheck;
+        } else {
+            logging::record(
+                "BRACKET",
+                format!("BUDGET MOVED BRACKET • B{} → B{} • re-locking", target_bracket.bracket, recheck.bracket),
+            );
+            match integrity_gate(&mut deck, target_bracket, db, &pool, &identity, &intelligence, &final_combos) {
+                Ok((_, relocked)) => {
+                    let mut keep = protected.clone();
+                    for entry in &deck.main {
+                        if let Some(card) = db.get_card(&entry.name)? {
+                            let roles = classify_card(&card);
+                            if card.game_changer || roles.tutor || target_bracket.fast_mana_score(&card, roles) != 0 {
+                                keep.insert(card.name.to_ascii_lowercase());
+                            }
+                        }
+                    }
+                    let again = crate::budget::fit_total(
+                        &mut deck, &budget, db, &pool, &identity, &keep, &budget_score, |card| allowed(card),
+                    )?;
+                    validated_bracket = relocked;
+                    if !again.swaps.is_empty() {
+                        validated_bracket = estimate_bracket(&deck, db)?;
+                        if let Ok(r) = find_my_combos(&deck) {
+                            refine_with_combo_report(&mut validated_bracket, &r);
+                        }
+                    }
+                    notes.push(format!(
+                        "Budget swaps dropped the deck to Bracket {}; re-locked it to {} (deck price now ${:.2}).",
+                        recheck.bracket,
+                        validated_bracket.display_name(),
+                        again.after,
+                    ));
+                }
+                Err(why) => {
+                    notes.push(format!(
+                        "On this budget the deck validates as {} instead of Bracket {}: {why}",
+                        recheck.display_name(),
+                        target_bracket.bracket,
+                    ));
+                    validated_bracket = recheck;
+                }
+            }
+        }
+    }
 }
 
 // The player's requests win over every later pass (bracket lock, integrity,
