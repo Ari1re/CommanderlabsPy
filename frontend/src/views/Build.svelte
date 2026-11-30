@@ -34,7 +34,12 @@ Things to work on:
     typal: boolean;
   }
 
+  /** The format picked on the segmented control (paper formats only). */
   let format = $state<FormatId>('commander');
+  /** "MTG Arena": Commander built for Arena's Brawl, Arena cards only. */
+  let arena = $state(false);
+  /** What's sent to the engine: Arena Brawl when the toggle is on. */
+  let buildFormat = $derived<FormatId>(format === 'commander' && arena ? 'brawl' : format);
   let deep = $state(false);
   let aiAssist = $state(false);
   /** Your requests: pet cards, combos to include, cards to leave out, instructions. */
@@ -79,11 +84,21 @@ Things to work on:
   let failed = $state<string | null>(null);
 
   let spec = $derived(commanders.map((c) => c.name).join(' + '));
-  let formatInfo = $derived(FORMATS.find((f) => f.id === format)!);
-  let powerLevels = $derived(format === 'commander' ? BRACKETS : POWER_LEVELS[format]);
+  let formatInfo = $derived(FORMATS.find((f) => f.id === buildFormat)!);
+  let powerLevels = $derived(format === 'commander' || format === 'brawl' ? BRACKETS : POWER_LEVELS[format]);
   let colorSpec = $derived(['W', 'U', 'B', 'R', 'G'].filter((c) => colors.includes(c)).join(''));
   let ready = $derived(format === 'canlander' ? true : commanders.length > 0);
   const COLOR_NAMES: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+
+  function setArena(on: boolean) {
+    if (on === arena) return;
+    arena = on;
+    // Commanders and play styles are checked against the new card pool.
+    commanders = [];
+    themes = null;
+    picked = [];
+    failed = null;
+  }
 
   function setFormat(f: FormatId) {
     if (f === format) return;
@@ -163,7 +178,7 @@ Things to work on:
     picked = [];
     if (format !== 'canlander' && !commanders.length) return;
     try {
-      const res = await api<{ themes: Theme[] }>('generation_themes', { commander: spec, format });
+      const res = await api<{ themes: Theme[] }>('generation_themes', { commander: spec, format: buildFormat });
       themes = res.themes;
       picked = themes[0] && format !== 'canlander' ? [themes[0].name] : [];
     } catch (err) {
@@ -202,12 +217,12 @@ Things to work on:
           commander: spec,
           theme: picked.join(' + '),
           bracket,
-          format,
+          format: buildFormat,
           deep_search: deep,
           ai_assist: aiReady && aiAssist && format !== 'canlander',
           colors: colorSpec,
-          budget_total: total,
-          budget_card: cardCap,
+          budget_total: arena ? null : total,
+          budget_card: arena ? null : cardCap,
           requests: { include, combos, exclude, instructions },
         },
         (j) => (job = j),
@@ -228,10 +243,19 @@ Things to work on:
     Commander Lab researches how it's usually built, then assembles a deck that follows the format's rules.
   </p>
   <div class="segmented formats" role="radiogroup" aria-label="Format">
-    {#each FORMATS as f (f.id)}
+    {#each FORMATS.filter((f) => !f.arena) as f (f.id)}
       <button role="radio" aria-checked={format === f.id} onclick={() => setFormat(f.id)}>{f.label}</button>
     {/each}
   </div>
+  {#if format === 'commander'}
+    <label class="arena-toggle">
+      <input type="checkbox" role="switch" checked={arena} onchange={(e) => setArena(e.currentTarget.checked)} />
+      <span>
+        <b>MTG Arena</b>
+        <span class="small dim">Build for Arena's Brawl: only cards that are on MTG Arena and legal there.</span>
+      </span>
+    </label>
+  {/if}
   <p class="small dim">{formatInfo.summary}</p>
 </header>
 
@@ -269,7 +293,7 @@ Things to work on:
       <h2>{format === 'pdh' ? 'Commander (an uncommon creature)' : 'Commander'}</h2>
       {#if commanders.length < 2}
         <CommanderPicker
-          {format}
+          format={buildFormat}
           label={commanders.length ? 'Partner or Background' : 'Search for a commander'}
           placeholder={commanders.length ? 'Add a partner (optional)' : format === 'pdh' ? 'Murmuring Mystic' : 'Kefka, Court Mage'}
           onpick={pick}
@@ -396,8 +420,11 @@ Things to work on:
 
       <div class="label-row">
         <h2>Budget</h2>
-        <span class="small muted">Prices in US dollars, from Scryfall (TCGplayer).</span>
+        <span class="small muted">{arena ? 'MTG Arena uses wildcards, not dollars.' : 'Prices in US dollars, from Scryfall (TCGplayer).'}</span>
       </div>
+      {#if arena}
+        <p class="small muted">No dollar budget on Arena. The deck's notes list how many mythic, rare, uncommon and common wildcards it would take.</p>
+      {:else}
       <div class="budget stack">
         <div class="segmented wrap" role="group" aria-label="Deck budget">
           <button aria-pressed={!showCustom && budgetTotal === null} onclick={() => { showCustom = false; budgetTotal = null; }}>No limit</button>
@@ -426,6 +453,7 @@ Things to work on:
           </p>
         {/if}
       </div>
+      {/if}
 
       {#if app.generation === 'deep' && format !== 'canlander'}
         <p class="small dim">
@@ -534,6 +562,9 @@ Things to work on:
           an uncommon creature commander and 99 commons, nothing on the PDH banned list.
         {:else if format === 'canlander'}
           Every deck is checked before it's saved: 100 cards, singleton, Vintage-legal and within the 10-point limit.
+        {:else if arena}
+          Every deck is checked before it's saved: exactly 100 cards, singleton, inside the commander's colors, every
+          card on MTG Arena and legal in Brawl, and locked to the bracket you picked.
         {:else}
           Every deck is checked before it's saved: exactly 100 cards, singleton, inside the
           commander's colors, Commander-legal, and locked to the bracket you picked.
@@ -644,6 +675,24 @@ Things to work on:
   }
   .segmented.wrap {
     flex-wrap: wrap;
+  }
+  .arena-toggle {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    cursor: pointer;
+    margin-top: 0.25rem;
+  }
+  .arena-toggle input {
+    accent-color: var(--brass);
+    width: 20px;
+    height: 20px;
+    margin-top: 0.1rem;
+    flex-shrink: 0;
+  }
+  .arena-toggle > span {
+    display: grid;
+    gap: 0.1rem;
   }
   .budget-inputs {
     display: flex;

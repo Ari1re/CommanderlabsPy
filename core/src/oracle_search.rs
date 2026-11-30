@@ -517,6 +517,7 @@ mod tests {
             pdh_legal: "legal".into(),
             vintage_legal: "legal".into(),
             pdh_commander: false,
+            brawl_legal: String::new(),
         }
     }
 

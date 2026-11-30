@@ -507,6 +507,20 @@ impl Engine {
                 Ok(json!({ "text": text, "path": self.root.join(&path).display().to_string() }))
             }
             "export_tts" => self.export_tts(&arg::<String>(a, "name")?),
+            "export_arena" => {
+                let name: String = arg(a, "name")?;
+                let deck = self.load(&name)?;
+                let db = self.db.lock().unwrap();
+                let (text, not_on_arena) = deck_to_arena_text(&deck, &db);
+                let path = PathBuf::from(EXPORTS_DIR).join(format!("{}.arena.txt", safe_deck_filename(&name)));
+                fs::write(&path, &text)?;
+                Ok(json!({
+                    "text": text,
+                    "path": self.root.join(&path).display().to_string(),
+                    "not_on_arena": not_on_arena,
+                    "arena_data": db.has_arena_data(),
+                }))
+            }
 
             // --- MPC ----------------------------------------------------------------
             "mpc_config" => to_value(MpcConfig::load_or_create()),
@@ -711,6 +725,11 @@ impl Engine {
                 bail!("Update card data (Settings → Update card data) to search Pauper Commander commanders.");
             }
             db.search_pdh_commanders(query, 12)?
+        } else if Format::parse(format) == Format::Brawl {
+            if !db.has_arena_data() {
+                bail!("Update card data (Settings → Update card data) to search MTG Arena commanders.");
+            }
+            db.search_brawl_commanders(query, 12)?
         } else {
             commander_name_suggestions(query, &db, 12)?
         };
@@ -755,6 +774,9 @@ impl Engine {
         let mut check = check_deck(deck.format, &commanders, &main, &identity);
         if deck.format.needs_format_data() && !db.has_format_data() {
             check.problems.insert(0, "Update card data to check this format's rules exactly.".into());
+        }
+        if deck.format.is_arena() && !db.has_arena_data() {
+            check.problems.insert(0, "Update card data to check which cards are on MTG Arena.".into());
         }
         check
     }
@@ -1696,6 +1718,8 @@ impl Engine {
         }
         let commanders = if format == Format::Pdh {
             resolve_pdh_commanders(commander, &db)?
+        } else if format == Format::Brawl {
+            crate::generator::resolve_brawl_commanders(commander, &db)?
         } else {
             resolve_generation_commanders(commander, &db)?
         };
@@ -2759,7 +2783,7 @@ impl Engine {
                         continue;
                     }
                     // Brackets are Commander's; other formats list everything.
-                    if deck.format == Format::Commander {
+                    if deck.format.is_commander() {
                         if let (Some(max), Some(b)) = (bracket, combo.bracket) {
                             if b > max {
                                 continue;
@@ -3153,12 +3177,57 @@ mod goal_tests {
 }
 
 
+/// MTG Arena's import format: "Commander" then "Deck", one "1 Name" line per
+/// card. Arena names double-faced, adventure and other two-part cards by
+/// their front face, except split cards ("Fire // Ice"), whose halves are
+/// both instants or sorceries. Also returns the cards that aren't on Arena
+/// (Arena refuses the whole import if one line doesn't resolve).
+fn deck_to_arena_text(deck: &ParsedDeck, db: &CardDb) -> (String, Vec<String>) {
+    let mut not_on_arena = Vec::new();
+    let mut line = |entry: &crate::deck::DeckEntry| -> String {
+        let card = db.get_card(&entry.name).ok().flatten();
+        let mut name = card.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| entry.name.clone());
+        if let Some(c) = &card {
+            if !c.is_basic && !c.brawl_legal.is_empty() && c.brawl_legal != "legal" {
+                not_on_arena.push(c.name.clone());
+            }
+            if let Some((front, _)) = name.split_once(" // ") {
+                let split = c
+                    .type_line
+                    .split(" // ")
+                    .all(|t| { let t = t.to_ascii_lowercase(); t.contains("instant") || t.contains("sorcery") })
+                    && !c.type_line.to_ascii_lowercase().contains("adventure");
+                if !split {
+                    name = front.to_string();
+                }
+            }
+        }
+        format!("{} {}", entry.quantity, name)
+    };
+    let mut out = String::new();
+    if !deck.commanders.is_empty() {
+        out.push_str("Commander\n");
+        for e in &deck.commanders {
+            out.push_str(&line(e));
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out.push_str("Deck\n");
+    for e in &deck.main {
+        out.push_str(&line(e));
+        out.push('\n');
+    }
+    (out, not_on_arena)
+}
+
 /// Commander Spellbook's name for a format, for `legal:` searches.
 fn spellbook_legal(format: Format) -> &'static str {
     match format {
         Format::Commander => "commander",
         Format::Pdh => "pauper_commander",
         Format::Canlander => "vintage",
+        Format::Brawl => "brawl",
     }
 }
 

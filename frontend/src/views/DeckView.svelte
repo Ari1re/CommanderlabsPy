@@ -13,7 +13,7 @@ Things to work on:
   import { api, copyText, download, openExternal, runtime } from '../lib/api';
   import { app, go } from '../lib/store.svelte';
   import type { Analysis, CardView, Deck } from '../lib/types';
-  import { artCrop, FORMATS, money, price } from '../lib/util';
+  import { artCrop, FORMATS, hasBrackets, money, price } from '../lib/util';
   import Icon from '../components/Icon.svelte';
   import Identity from '../components/Identity.svelte';
   import Modal from '../components/Modal.svelte';
@@ -77,22 +77,34 @@ Things to work on:
   let input = $state('');
   let exportText = $state('');
   let exportPath = $state('');
-  let exportTarget = $state<'moxfield' | 'archidekt' | 'tts'>('moxfield');
+  let exportTarget = $state<'moxfield' | 'archidekt' | 'tts' | 'arena'>('moxfield');
+  /** Arena export: cards that aren't on MTG Arena (Arena refuses the import). */
+  let notOnArena = $state<string[]>([]);
   let tts = $state<{ json: string; file_name: string; path: string; installed_path: string | null; cards: number } | null>(null);
 
   const SITES = {
     moxfield: { label: 'Moxfield', url: 'https://moxfield.com/decks/personal', steps: 'In Moxfield, choose Create deck, then Import, and paste.' },
     archidekt: { label: 'Archidekt', url: 'https://archidekt.com/', steps: 'In Archidekt, make a New deck, open Import cards and paste. The commander goes straight into the Commander category.' },
+    arena: { label: 'MTG Arena', url: '', steps: 'In MTG Arena, open Decks, choose Import (bottom of the deck list) and it reads your clipboard. Set the deck to Brawl if Arena asks.' },
   } as const;
 
-  async function exportTo(target: 'moxfield' | 'archidekt' | 'tts') {
+  async function exportTo(target: 'moxfield' | 'archidekt' | 'tts' | 'arena') {
     exportTarget = target;
     dialog = 'export';
     exportText = '';
     tts = null;
+    notOnArena = [];
     try {
       if (target === 'tts') {
         tts = await api('export_tts', { name });
+        return;
+      }
+      if (target === 'arena') {
+        const res = await api<{ text: string; path: string; not_on_arena: string[] }>('export_arena', { name });
+        exportText = res.text;
+        exportPath = res.path;
+        notOnArena = res.not_on_arena;
+        if (await copyText(res.text)) app.toast('Copied for MTG Arena.', 'success');
         return;
       }
       const res = await api<{ text: string; path: string }>(target === 'moxfield' ? 'export_moxfield' : 'export_archidekt', { name });
@@ -273,7 +285,7 @@ Things to work on:
           <span class="badge brass" class:danger={check.points > (check.max_points ?? 10)} title={check.pointed_cards.map(([n, p]) => `${n}: ${p}`).join('\n') || 'No pointed cards'}>
             {check.points} / {check.max_points} points
           </span>
-        {:else if analysis && fmt === 'commander'}
+        {:else if analysis && hasBrackets(fmt)}
           <span class="badge brass" title={analysis.bracket.reasons.join('\n')}>
             Bracket {analysis.bracket.bracket} · {analysis.bracket.label}
           </span>
@@ -281,7 +293,7 @@ Things to work on:
         {#if !legal}<span class="badge danger" title={problems.join('\n')}>Not legal</span>{/if}
       </div>
       <div class="row actions">
-        <button class="btn primary" onclick={() => exportTo(exportTarget === 'tts' ? 'moxfield' : exportTarget)}><Icon name="download" size={17} /> Export</button>
+        <button class="btn primary" onclick={() => exportTo(fmt === 'brawl' ? 'arena' : exportTarget === 'tts' ? 'moxfield' : exportTarget)}><Icon name="download" size={17} /> Export</button>
         <button class="btn" onclick={() => (dialog = 'share')}><Icon name="link" size={17} /> Share</button>
         <div class="menu-wrap">
           <button class="btn icon" aria-label="More deck actions" aria-expanded={menu} onclick={() => (menu = !menu)}>
@@ -408,6 +420,7 @@ Things to work on:
         <button aria-pressed={exportTarget === 'moxfield'} onclick={() => exportTo('moxfield')}>Moxfield</button>
         <button aria-pressed={exportTarget === 'archidekt'} onclick={() => exportTo('archidekt')}>Archidekt</button>
         <button aria-pressed={exportTarget === 'tts'} onclick={() => exportTo('tts')}>Tabletop Simulator</button>
+        <button aria-pressed={exportTarget === 'arena'} onclick={() => exportTo('arena')}>MTG Arena</button>
       </div>
       {#if exportTarget === 'tts'}
         {#if !tts}
@@ -429,6 +442,15 @@ Things to work on:
           {/if}
           <p class="small muted">Card images load from Scryfall, using the printings you picked. Double-faced cards flip with the number keys. Also saved to {tts.path}</p>
         {/if}
+      {:else if exportTarget === 'arena'}
+        <p class="dim">Copied to your clipboard. {SITES.arena.steps} Cards are listed by the names Arena uses (front faces for double-faced cards), with Arena's own printings.</p>
+        {#if notOnArena.length}
+          <p class="danger-line small">
+            Not on MTG Arena (Arena won't import the deck until these are swapped out): {notOnArena.join(', ')}.
+          </p>
+        {/if}
+        <textarea class="input" rows="10" readonly value={exportText}></textarea>
+        <p class="small muted">Also saved to {exportPath}</p>
       {:else}
         <p class="dim">
           Copied to your clipboard. {SITES[exportTarget].steps} Each line keeps its set and collector number, so you get the same printings.
@@ -448,7 +470,9 @@ Things to work on:
           <button class="btn" onclick={() => download(`${name}.${exportTarget}.txt`, exportText)}><Icon name="download" size={16} /> Download</button>
         {/if}
         <button class="btn" onclick={async () => { await copyText(exportText); app.toast('Copied.', 'success'); }}><Icon name="copy" size={16} /> Copy again</button>
-        <button class="btn primary" onclick={() => openExternal(SITES[exportTarget as 'moxfield' | 'archidekt'].url)}>Open {SITES[exportTarget as 'moxfield' | 'archidekt'].label} <Icon name="external" size={14} /></button>
+        {#if exportTarget !== 'arena'}
+          <button class="btn primary" onclick={() => openExternal(SITES[exportTarget as 'moxfield' | 'archidekt'].url)}>Open {SITES[exportTarget as 'moxfield' | 'archidekt'].label} <Icon name="external" size={14} /></button>
+        {/if}
       {/if}
     {/snippet}
   </Modal>
@@ -664,5 +688,8 @@ Things to work on:
     gap: 0.4rem;
     color: var(--ok);
     font-weight: 700;
+  }
+  .danger-line {
+    color: var(--danger);
   }
 </style>

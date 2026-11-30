@@ -87,6 +87,10 @@ pub struct Card {
     /// Printed at uncommon in paper or MTGO as a creature, Vehicle,
     /// Spacecraft or Background: may lead a Pauper Commander deck.
     pub pdh_commander: bool,
+    /// Scryfall's Brawl legality (MTG Arena's 100-card Brawl, formerly
+    /// Historic Brawl): legal / banned / not_legal. "legal" means the card is
+    /// on Arena and not banned there. Empty in card data older than 0.39.
+    pub brawl_legal: String,
 }
 
 /// Columns every card query selects, in `row_to_card` order.
@@ -94,7 +98,7 @@ const CARD_COLUMNS: &str = "oracle_id, name, mana_cost, cmc, type_line, oracle_t
     color_identity, produced_mana, commander_legal, edhrec_rank, keywords, is_basic, \
     commander_eligible, image_uri, price_usd, price_usd_foil, price_eur, price_eur_foil, \
     price_tix, tcgplayer_uri, cardmarket_uri, cardhoarder_uri, game_changer, rarity, \
-    pdh_legal, vintage_legal, pdh_commander";
+    pdh_legal, vintage_legal, pdh_commander, brawl_legal";
 
 pub struct CardDb {
     conn: Connection,
@@ -271,7 +275,8 @@ impl CardDb {
                 rarity TEXT NOT NULL DEFAULT '',
                 pdh_legal TEXT NOT NULL DEFAULT '',
                 vintage_legal TEXT NOT NULL DEFAULT '',
-                pdh_commander INTEGER NOT NULL DEFAULT 0
+                pdh_commander INTEGER NOT NULL DEFAULT 0,
+                brawl_legal TEXT NOT NULL DEFAULT ''
             );
 
             CREATE INDEX IF NOT EXISTS idx_cards_name_lower
@@ -322,6 +327,7 @@ impl CardDb {
             "ALTER TABLE cards ADD COLUMN pdh_legal TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cards ADD COLUMN vintage_legal TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cards ADD COLUMN pdh_commander INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE cards ADD COLUMN brawl_legal TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cards ADD COLUMN name_fold TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE aliases ADD COLUMN alias_fold TEXT NOT NULL DEFAULT ''",
         ] {
@@ -484,7 +490,7 @@ impl CardDb {
                        image_uri, price_usd, price_usd_foil, price_eur,
                        price_eur_foil, price_tix, tcgplayer_uri,
                        cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-                   pdh_legal, vintage_legal, pdh_commander
+                   pdh_legal, vintage_legal, pdh_commander, brawl_legal
                 FROM cards
                 WHERE name_lower = ?1
                 ORDER BY lower(type_line) LIKE '%token%', commander_legal DESC, vintage_legal = 'not_legal'
@@ -509,7 +515,7 @@ impl CardDb {
                        c.price_usd, c.price_usd_foil, c.price_eur,
                        c.price_eur_foil, c.price_tix, c.tcgplayer_uri,
                        c.cardmarket_uri, c.cardhoarder_uri, c.game_changer, c.rarity,
-                       c.pdh_legal, c.vintage_legal, c.pdh_commander
+                       c.pdh_legal, c.vintage_legal, c.pdh_commander, c.brawl_legal
                 FROM aliases a
                 JOIN cards c ON c.oracle_id = a.oracle_id
                 WHERE a.alias_lower = ?1
@@ -557,7 +563,7 @@ impl CardDb {
                    image_uri, price_usd, price_usd_foil, price_eur,
                    price_eur_foil, price_tix, tcgplayer_uri,
                    cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-                   pdh_legal, vintage_legal, pdh_commander
+                   pdh_legal, vintage_legal, pdh_commander, brawl_legal
             FROM cards
             WHERE commander_legal = 1
               AND edhrec_rank IS NOT NULL
@@ -592,7 +598,7 @@ impl CardDb {
                    image_uri, price_usd, price_usd_foil, price_eur,
                    price_eur_foil, price_tix, tcgplayer_uri,
                    cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-                   pdh_legal, vintage_legal, pdh_commander
+                   pdh_legal, vintage_legal, pdh_commander, brawl_legal
             FROM cards
             WHERE commander_legal = 1
               AND (name_lower LIKE ?1 OR name_fold LIKE ?4)
@@ -647,7 +653,7 @@ impl CardDb {
                    image_uri, price_usd, price_usd_foil, price_eur,
                    price_eur_foil, price_tix, tcgplayer_uri,
                    cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-                   pdh_legal, vintage_legal, pdh_commander
+                   pdh_legal, vintage_legal, pdh_commander, brawl_legal
             FROM cards
             WHERE name_lower LIKE ?1 OR name_fold LIKE ?5
             ORDER BY
@@ -848,6 +854,35 @@ impl CardDb {
         };
         let sql = format!(
             "SELECT {CARD_COLUMNS} FROM cards WHERE {filter} AND (name_lower LIKE ?1 OR name_fold LIKE ?4) \
+             ORDER BY CASE WHEN name_lower = ?2 OR name_fold = ?5 THEN 0 ELSE 1 END, edhrec_rank IS NULL, edhrec_rank, name LIMIT ?3"
+        );
+        let needle = query.trim().to_ascii_lowercase();
+        let fold = fold_query(query);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params![format!("%{needle}%"), needle, limit as i64, format!("%{fold}%"), fold],
+            row_to_card,
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// True once the database knows which cards are on MTG Arena (card data
+    /// downloaded by Commander Lab 0.39 or later).
+    pub fn has_arena_data(&self) -> bool {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM cards WHERE brawl_legal = 'legal'", [], |r| r.get::<_, i64>(0))
+            .map(|n| n > 1000)
+            .unwrap_or(false)
+    }
+
+    /// Commanders for MTG Arena Brawl: legendary creatures and planeswalkers
+    /// that are legal on Arena, most played first.
+    pub fn search_brawl_commanders(&self, query: &str, limit: usize) -> Result<Vec<Card>> {
+        let sql = format!(
+            "SELECT {CARD_COLUMNS} FROM cards WHERE brawl_legal = 'legal' \
+             AND (commander_eligible = 1 OR (lower(type_line) LIKE '%legendary%' \
+                  AND (lower(type_line) LIKE '%creature%' OR lower(type_line) LIKE '%planeswalker%'))) \
+             AND (name_lower LIKE ?1 OR name_fold LIKE ?4) \
              ORDER BY CASE WHEN name_lower = ?2 OR name_fold = ?5 THEN 0 ELSE 1 END, edhrec_rank IS NULL, edhrec_rank, name LIMIT ?3"
         );
         let needle = query.trim().to_ascii_lowercase();
@@ -1148,12 +1183,12 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             commander_eligible, image_uri, price_usd, price_usd_foil,
             price_eur, price_eur_foil, price_tix, tcgplayer_uri,
             cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-            pdh_legal, vintage_legal, pdh_commander, name_fold
+            pdh_legal, vintage_legal, pdh_commander, name_fold, brawl_legal
         )
         VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
             ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
         )
         "#,
     )?;
@@ -1331,6 +1366,7 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             raw.legalities.get("vintage").cloned().unwrap_or_default(),
             pdh_commander_from_print(&raw.rarity, &lower_type) as i32,
             fold_name(&raw.name),
+            raw.legalities.get("brawl").cloned().unwrap_or_default(),
         ])?;
 
         if !raw.set.is_empty() && !raw.collector_number.is_empty() {
@@ -1572,6 +1608,7 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         pdh_legal: row.get(24)?,
         vintage_legal: row.get(25)?,
         pdh_commander: row.get::<_, i64>(26)? != 0,
+        brawl_legal: row.get(27)?,
     })
 }
 

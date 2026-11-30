@@ -85,7 +85,9 @@ pub struct ParsedDeck {
 
 /// Serde helper: Commander is the default, so it isn't written out.
 fn is_commander_format(f: &crate::format::Format) -> bool {
-    f.is_commander()
+    // Plain Commander only: Arena Brawl counts as "commander-like" elsewhere
+    // but must be saved, or the deck reloads as paper Commander.
+    *f == crate::format::Format::Commander
 }
 
 /// Which part of a list a line belongs to while parsing ("Ignore" covers
@@ -379,7 +381,7 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
 pub fn deck_to_text(deck: &ParsedDeck) -> String {
     let mut out = String::new();
 
-    if !deck.format.is_commander() {
+    if deck.format != crate::format::Format::Commander {
         out.push_str(&format!("// Format: {}\n", deck.format.label()));
     }
 

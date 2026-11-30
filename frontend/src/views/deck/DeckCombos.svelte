@@ -8,6 +8,7 @@ Things to work on:
 - Add a one-click "add the missing pieces" for a combo.
 -->
 <script lang="ts">
+  import { hasBrackets } from '../../lib/util';
   import { api, runJob } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import type { Bracket, CardView, ComboLine } from '../../lib/types';
@@ -46,7 +47,7 @@ Things to work on:
     // Start at the deck's own bracket.
     maxBracket = Math.max(1, Math.min(5, deckBracket));
   });
-  let isCommander = $derived(format === 'commander');
+  let isCommander = $derived(hasBrackets(format));
 
   async function loadLegal() {
     legalBusy = true;

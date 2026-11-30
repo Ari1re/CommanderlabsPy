@@ -27,6 +27,11 @@ pub enum Format {
     Commander,
     Pdh,
     Canlander,
+    /// MTG Arena's Brawl (formerly Historic Brawl): Commander's deckbuilding
+    /// (100 singleton cards, color identity) with Arena's card pool and
+    /// banned list. Legendary planeswalkers can lead too. 25 life, no
+    /// commander damage. The Build screen's "MTG Arena" toggle.
+    Brawl,
 }
 
 /// When the Canadian Highlander points list below was last checked.
@@ -140,6 +145,7 @@ impl Format {
         match value.trim().to_ascii_lowercase().replace(['-', '_'], " ").as_str() {
             "pdh" | "pauper commander" | "pauper edh" | "pedh" | "pauper" => Format::Pdh,
             "canlander" | "canadian highlander" | "ch" | "highlander" => Format::Canlander,
+            "brawl" | "historic brawl" | "arena" | "mtg arena" | "arena brawl" | "mtga" | "brawl (mtg arena)" => Format::Brawl,
             _ => Format::Commander,
         }
     }
@@ -151,6 +157,7 @@ impl Format {
             Format::Commander => "commander",
             Format::Pdh => "pdh",
             Format::Canlander => "canlander",
+            Format::Brawl => "brawl",
         }
     }
 
@@ -160,6 +167,7 @@ impl Format {
             Format::Commander => "Commander",
             Format::Pdh => "Pauper Commander",
             Format::Canlander => "Canadian Highlander",
+            Format::Brawl => "Brawl (MTG Arena)",
         }
     }
 
@@ -168,9 +176,15 @@ impl Format {
         !matches!(self, Format::Canlander)
     }
 
-    /// Only regular Commander (brackets, Game Changers, EDHREC apply).
+    /// Commander and Arena Brawl (brackets as the power dial, Game Changers,
+    /// EDHREC and Commander decklists apply; Brawl only narrows the cards).
     pub fn is_commander(self) -> bool {
-        matches!(self, Format::Commander)
+        matches!(self, Format::Commander | Format::Brawl)
+    }
+
+    /// Only cards that are on MTG Arena (Brawl).
+    pub fn is_arena(self) -> bool {
+        matches!(self, Format::Brawl)
     }
 
     /// Cards in a finished deck (commanders included).
@@ -189,6 +203,7 @@ impl Format {
             Format::Commander => 40,
             Format::Pdh => 30,
             Format::Canlander => 20,
+            Format::Brawl => 25,
         }
     }
 
@@ -197,7 +212,7 @@ impl Format {
         match self {
             Format::Commander => Some(21),
             Format::Pdh => Some(16),
-            Format::Canlander => None,
+            Format::Canlander | Format::Brawl => None,
         }
     }
 
@@ -209,7 +224,7 @@ impl Format {
     /// Whether the format's legality needs the per-format columns that card
     /// data from Commander Lab 0.27+ provides.
     pub fn needs_format_data(self) -> bool {
-        !self.is_commander()
+        matches!(self, Format::Pdh | Format::Canlander)
     }
 
     /// May this card be in the main deck (the 99, or the 100 for Highlander)?
@@ -230,6 +245,12 @@ impl Format {
                     Err("not legal in Commander".into())
                 }
             }
+            Format::Brawl => match card.brawl_legal.as_str() {
+                "legal" => Ok(()),
+                "banned" => Err("banned in Brawl on MTG Arena".into()),
+                "" => Err("update card data to check MTG Arena legality".into()),
+                _ => Err("not on MTG Arena".into()),
+            },
             Format::Pdh => {
                 if PDH_BANNED.iter().chain(REMOVED_FROM_CONSTRUCTED).any(|b| same_card(&card.name, b)) {
                     return Err("banned in Pauper Commander".into());
@@ -302,6 +323,17 @@ impl Format {
                 }
             }
             Format::Canlander => Err("Canadian Highlander has no commander".into()),
+            Format::Brawl => {
+                Format::Brawl.card_allowed(card)?;
+                let ty = card.type_line.to_ascii_lowercase();
+                let legendary_leader = ty.contains("legendary") && (ty.contains("creature") || ty.contains("planeswalker"));
+                let background = ty.contains("background") && second;
+                if card.commander_eligible || legendary_leader || background {
+                    Ok(())
+                } else {
+                    Err("Brawl commanders must be legendary creatures or planeswalkers".into())
+                }
+            }
         }
     }
 }
@@ -423,6 +455,7 @@ mod tests {
             pdh_legal: "legal".into(),
             vintage_legal: "legal".into(),
             pdh_commander: false,
+            brawl_legal: String::new(),
         }
     }
 
@@ -475,5 +508,42 @@ mod tests {
         let check = check_deck(Format::Canlander, &[], &main, "");
         assert_eq!(check.points, 11);
         assert!(check.problems.iter().any(|p| p.contains("limit is 10")));
+    }
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::Format;
+    use crate::data::Card;
+
+    fn card(name: &str, ty: &str, brawl: &str) -> Card {
+        Card { name: name.into(), type_line: ty.into(), brawl_legal: brawl.into(), commander_legal: true, ..Default::default() }
+    }
+
+    #[test]
+    fn arena_legality_and_commanders() {
+        let f = Format::Brawl;
+        assert!(f.card_allowed(&card("Llanowar Elves", "Creature — Elf Druid", "legal")).is_ok());
+        assert!(f.card_allowed(&card("Sol Ring", "Artifact", "not_legal")).is_err());
+        assert!(f.card_allowed(&card("Demonic Tutor", "Sorcery", "banned")).is_err());
+        // Planeswalkers can lead in Brawl, not in Commander.
+        let nissa = card("Nissa, Who Shakes the World", "Legendary Planeswalker — Nissa", "legal");
+        assert!(f.commander_allowed(&nissa, false).is_ok());
+        assert!(Format::Commander.commander_allowed(&nissa, false).is_err());
+        assert_eq!(f.starting_life(), 25);
+        assert_eq!(f.commander_damage(), None);
+        assert!(f.is_commander() && f.is_arena());
+    }
+
+    #[test]
+    fn arena_format_survives_save_and_reload() {
+        assert_eq!(Format::parse(Format::Brawl.label()), Format::Brawl);
+        assert_eq!(Format::parse(Format::Brawl.id()), Format::Brawl);
+        let deck = crate::deck::parse_deck_text("Test", "// Format: Brawl (MTG Arena)\nCommander\n1 Kinnan, Bonder Prodigy\n\nDeck\n1 Llanowar Elves\n").unwrap();
+        assert_eq!(deck.format, Format::Brawl);
+        let text = crate::deck::deck_to_text(&deck);
+        assert!(text.starts_with("// Format: Brawl (MTG Arena)"), "{text}");
+        let json = serde_json::to_string(&deck).unwrap();
+        assert!(json.contains("brawl") || json.contains("Brawl"), "{json}");
     }
 }

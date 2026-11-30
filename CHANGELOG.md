@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0
+
+- **Build decks for MTG Arena.** On the Build screen, with Commander picked, turn on **MTG Arena** to build for Arena's Brawl (100 singleton cards in the commander's colors). Every card has to be on MTG Arena and not banned there, using Scryfall's Brawl legality. Run **Settings → Update card data** once first so your card data knows which cards are on Arena.
+  - Commander search only offers Arena-legal commanders, and legendary planeswalkers can lead (Nissa, Who Shakes the World, for example).
+  - Your requested cards are checked too: asking for Sol Ring says "not on MTG Arena".
+  - The research, AI draft, power levels, combos and win lines work as for Commander. The deck check, editor and analysis flag any card that isn't on Arena.
+  - Arena has no dollar prices, so there's no dollar budget. The deck notes list roughly how many mythic, rare, uncommon and common wildcards the deck takes.
+  - **Export → MTG Arena** copies the list in Arena's import format ("Commander" then "Deck", Arena's names for double-faced cards) and warns about any card Arena won't accept. It's the default export for Arena decks.
+  - Arena decks keep their format when saved, shared or edited as text ("// Format: Brawl (MTG Arena)"), start at 25 life, and have no commander damage.
+
 ## 0.38.0
 
 - **The AI model drafts the deck.** With **Let the AI model help** on, Commander Lab does its research first, then gives the AI model the researched candidates and has it choose the deck's spells, with a reason for each. The research covers EDHREC play rate and synergy for the commander, reference decklists, each card's roles, tier, price and Game Changer status, plus the bracket rules, budget, role targets and how the commander's decks usually win. Every pick is checked (a real candidate, legal, in colors, within the Game Changer limit and budget). Commander Lab fills whatever the AI leaves, builds the mana base, and still checks bracket, budget and deck integrity at the end. The build log, deck notes and Sources tab show how many cards the AI chose, its plan, and each pick's reason. The small built-in AI model drafts the core 25 spells.

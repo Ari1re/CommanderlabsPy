@@ -268,7 +268,7 @@ pub fn sources_for_existing_deck(
                 "The 10-point limit and each card's points.",
             ),
         ],
-        crate::format::Format::Commander => standard_sources(commanders, "", bracket),
+        crate::format::Format::Commander | crate::format::Format::Brawl => standard_sources(commanders, "", bracket),
     };
 
     if deck

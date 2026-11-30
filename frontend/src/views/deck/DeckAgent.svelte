@@ -14,7 +14,7 @@ Things to work on:
   import { onMount, tick } from 'svelte';
   import { api, runJob, type Job } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { BRACKETS, POWER_LEVELS, type FormatId } from '../../lib/util';
+  import { BRACKETS, hasBrackets, POWER_LEVELS, type FormatId } from '../../lib/util';
   import Icon from '../../components/Icon.svelte';
 
   let {
@@ -25,8 +25,8 @@ Things to work on:
   }: { name: string; bracket: number; format?: FormatId; onsaved: (name: string) => void } = $props();
 
   /** Commander decks are tuned to a bracket; Pauper Commander and Highlander use power levels. */
-  let levels = $derived(format === 'commander' ? BRACKETS : POWER_LEVELS[format]);
-  let levelWord = $derived(format === 'commander' ? 'bracket' : 'power level');
+  let levels = $derived(hasBrackets(format) ? BRACKETS : POWER_LEVELS[format as 'pdh' | 'canlander']);
+  let levelWord = $derived(hasBrackets(format) ? 'bracket' : 'power level');
   /** A Highlander rebuild the agent saved this visit. */
   let rebuilt = $state<string | null>(null);
 
@@ -122,7 +122,7 @@ Things to work on:
   /** A bracket (or, outside Commander, power level) the message names ("bracket 3", "B4", "cEDH", "power 4"), if any. */
   function namedBracket(text: string): number | null {
     const t = text.toLowerCase();
-    if (format !== 'commander') {
+    if (!hasBrackets(format)) {
       const p = /\bpower(?: level)?\s*([1-5])\b/.exec(t);
       return p ? Number(p[1]) : null;
     }
@@ -169,7 +169,7 @@ Things to work on:
       brief = text;
       const n = namedBracket(text);
       if (n) {
-        note(format === 'canlander' ? `Rebuilding at power ${n}.` : `Rebuilding and testing for ${format === 'commander' ? 'Bracket' : 'power'} ${n}.`);
+        note(format === 'canlander' ? `Rebuilding at power ${n}.` : `Rebuilding and testing for ${hasBrackets(format) ? 'Bracket' : 'power'} ${n}.`);
         startRun(n);
       } else {
         pending = text;
@@ -329,7 +329,7 @@ Things to work on:
       <div class="msg assistant ask">
         <div class="starters">
           {#each levels as b (b.n)}
-            {@const now = format === 'commander' && b.n === bracket}
+            {@const now = hasBrackets(format) && b.n === bracket}
             <button class="chip" class:current={now} onclick={() => startRun(b.n)} title={b.blurb}>
               {b.n} · {b.name}{now ? ' (now)' : ''}
             </button>

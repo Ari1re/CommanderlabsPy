@@ -93,9 +93,14 @@ export const BRACKETS: { n: number; name: string; blurb: string }[] = [
   { n: 5, name: 'cEDH', blurb: 'Competitive. The fastest, most consistent lists.' },
 ];
 
-export type FormatId = 'commander' | 'pdh' | 'canlander';
+export type FormatId = 'commander' | 'pdh' | 'canlander' | 'brawl';
 
-export const FORMATS: { id: FormatId; label: string; short: string; summary: string }[] = [
+/** Formats with Commander brackets: Commander and MTG Arena Brawl. */
+export function hasBrackets(id: string | undefined | null): boolean {
+  return !id || id === 'commander' || id === 'brawl';
+}
+
+export const FORMATS: { id: FormatId; label: string; short: string; summary: string; arena?: boolean }[] = [
   { id: 'commander', label: 'Commander', short: 'EDH', summary: '100 cards led by a legendary commander. 40 life, 21 commander damage.' },
   {
     id: 'pdh',
@@ -108,6 +113,14 @@ export const FORMATS: { id: FormatId; label: string; short: string; summary: str
     label: 'Canadian Highlander',
     short: 'CH',
     summary: '100+ singleton cards, no commander or sideboard, one-on-one at 20 life. Vintage banned list and at most 10 points from the points list.',
+  },
+  {
+    id: 'brawl',
+    label: 'Brawl (MTG Arena)',
+    short: 'Arena',
+    arena: true,
+    summary:
+      "MTG Arena's Brawl: Commander deckbuilding (100 singleton cards in the commander's colors) with only cards that are on Arena and not banned there. Legendary planeswalkers can lead. 25 life, no commander damage.",
   },
 ];
 

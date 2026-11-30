@@ -161,7 +161,7 @@ export interface Deck {
   entries: Entry[];
   plan: GamePlan | null;
   plan_markdown: string | null;
-  format: 'commander' | 'pdh' | 'canlander';
+  format: 'commander' | 'pdh' | 'canlander' | 'brawl';
   format_label: string;
   format_check: FormatCheck;
 }

@@ -376,9 +376,9 @@ for entry in &deck.sideboard {
         &tags,
     )?;
 
-    // Pauper Commander and Canadian Highlander have their own rules; the
-    // Commander checks above don't apply to them.
-    if !deck.format.is_commander() {
+    // Pauper Commander, Canadian Highlander and Arena Brawl have their own
+    // card pools; the paper Commander checks above don't apply to them.
+    if deck.format != crate::format::Format::Commander {
         let commanders: Vec<Card> = deck
             .commanders
             .iter()

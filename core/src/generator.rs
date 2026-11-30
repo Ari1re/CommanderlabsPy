@@ -971,6 +971,37 @@ where
     )
 }
 
+/// Look up MTG Arena Brawl commanders ("A" or "A + B"): each must be on
+/// Arena, not banned there, and a legendary creature or planeswalker.
+pub fn resolve_brawl_commanders(spec: &str, db: &CardDb) -> Result<Vec<Card>> {
+    let mut out = Vec::new();
+    for (i, name) in spec.split(" + ").map(str::trim).filter(|n| !n.is_empty()).enumerate() {
+        let card = db
+            .get_card(name)?
+            .ok_or_else(|| anyhow!("Couldn't find a card named \"{name}\"."))?;
+        Format::Brawl
+            .commander_allowed(&card, i > 0)
+            .map_err(|why| anyhow!("{} can't lead an MTG Arena Brawl deck: {why}.", card.name))?;
+        out.push(card);
+    }
+    if out.is_empty() {
+        return Err(anyhow!("Pick a commander first."));
+    }
+    if out.len() == 2 {
+        let a = out[0].oracle_text.to_ascii_lowercase();
+        let b = out[1].oracle_text.to_ascii_lowercase();
+        let bg = out[1].type_line.to_ascii_lowercase().contains("background");
+        let ok = (a.contains("partner") && b.contains("partner"))
+            || (a.contains("choose a background") && bg)
+            || (a.contains("friends forever") && b.contains("friends forever"))
+            || (a.contains("doctor's companion") || b.contains("doctor's companion"));
+        if !ok {
+            return Err(anyhow!("{} and {} can't be paired as commanders.", out[0].name, out[1].name));
+        }
+    }
+    Ok(out)
+}
+
 /// Look up PDH commanders ("A" or "A + B") and check them against the PDH
 /// commander rules.
 pub fn resolve_pdh_commanders(spec: &str, db: &CardDb) -> Result<Vec<Card>> {
@@ -1034,6 +1065,11 @@ where
             format.label()
         ));
     }
+    if format.is_arena() && !db.has_arena_data() {
+        return Err(anyhow!(
+            "Update card data (Settings → Update card data) to build MTG Arena decks: your card data doesn't say which cards are on Arena yet."
+        ));
+    }
     let budget = options.budget;
 
     progress(GenerationProgress::new(
@@ -1045,6 +1081,8 @@ where
     // Step 1: commanders. PDH has its own commander rule (uncommon creature).
     let commanders = if format == Format::Pdh {
         resolve_pdh_commanders(commander_specification, db)?
+    } else if format == Format::Brawl {
+        resolve_brawl_commanders(commander_specification, db)?
     } else {
         resolve_generation_commanders(commander_specification, db)?
     };
@@ -3098,6 +3136,24 @@ notes.insert(
             edhrec_core_cards
         ),
     );
+    // Arena has no dollar prices: say roughly what the deck costs in
+    // wildcards (by each card's usual rarity; Arena's own can differ).
+    if format.is_arena() {
+        let (mut mythic, mut rare, mut uncommon, mut common) = (0, 0, 0, 0);
+        for entry in deck.commanders.iter().chain(deck.main.iter()) {
+            if let Some(card) = db.get_card(&entry.name)?.filter(|c| !c.is_basic) {
+                match card.rarity.to_ascii_lowercase().as_str() {
+                    "mythic" => mythic += entry.quantity,
+                    "rare" | "special" | "bonus" => rare += entry.quantity,
+                    "uncommon" => uncommon += entry.quantity,
+                    _ => common += entry.quantity,
+                }
+            }
+        }
+        notes.push(format!(
+            "MTG Arena Brawl: every card is on Arena and legal in Brawl. Wildcards if you own none of it (roughly; Arena's rarity can differ): {mythic} mythic, {rare} rare, {uncommon} uncommon, {common} common."
+        ));
+    }
     if let Some(draft) = &ai_draft {
         let kept = ai_drafted
             .iter()
