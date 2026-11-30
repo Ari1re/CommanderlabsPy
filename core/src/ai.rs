@@ -406,6 +406,20 @@ fn api_error(status: reqwest::StatusCode, body: &str, model: &str) -> anyhow::Er
     }
 }
 
+/// A replacement model named in an error message: Google answers a retired
+/// model with "…Please update your code to use models/gemini-3.8-flash…".
+fn suggested_model(body: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    let at = lower.find("to use ")? + "to use ".len();
+    let name: String = body[at..]
+        .trim_start_matches('`')
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '/' | ':'))
+        .collect();
+    let name = name.trim_end_matches(['.', ':']).trim_start_matches("models/").to_string();
+    (name.len() > 2 && name.chars().any(|c| c.is_ascii_digit())).then_some(name)
+}
+
 /// Version numbers in a model name: "gemini-3.8-flash" → [3, 8].
 fn model_version(name: &str) -> Vec<u32> {
     name.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
@@ -429,12 +443,13 @@ fn replacement_model(retired: &str, available: &[String]) -> Option<String> {
         "embedding", "embed", "tts", "image", "live", "audio", "transcribe", "veo", "imagen", "aqa", "omni", "robotics", "computer",
     ];
     const UNSTABLE: &[&str] = &["preview", "exp", "experimental", "latest"];
+    let retired = retired.trim().trim_start_matches("models/");
     let wanted: std::collections::BTreeSet<String> =
         model_words(retired).into_iter().filter(|w| !UNSTABLE.contains(&w.as_str())).collect();
     if wanted.is_empty() {
         return None;
     }
-    let retired_key = retired.trim().trim_start_matches("models/").to_ascii_lowercase();
+    let retired_key = retired.to_ascii_lowercase();
     available
         .iter()
         .map(|name| name.trim().trim_start_matches("models/").to_string())
@@ -498,6 +513,19 @@ mod model_tests {
         assert_eq!(replacement_model("gemini-2.5-flash-lite", &names).as_deref(), Some("gemini-3.5-flash-lite"));
         assert_eq!(replacement_model("gemini-2.5-pro", &names).as_deref(), Some("gemini-3.1-pro"));
         assert_eq!(replacement_model("mistral-small", &names), None);
+    }
+
+    #[test]
+    fn saved_names_with_the_models_prefix_still_match() {
+        let names = list(&["models/gemini-2.5-flash", "models/gemini-3.8-flash", "models/gemini-3.5-flash-lite"]);
+        assert_eq!(replacement_model("models/gemini-2.5-flash", &names).as_deref(), Some("gemini-3.8-flash"));
+    }
+
+    #[test]
+    fn replacement_named_in_googles_error() {
+        let body = r#"[{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.","status":"NOT_FOUND"}}]"#;
+        assert_eq!(super::suggested_model(body).as_deref(), Some("gemini-3.8-flash"));
+        assert_eq!(super::suggested_model("model not found"), None);
     }
 
     #[test]
@@ -766,8 +794,15 @@ impl LocalAi {
         match self.api_chat_with(&current, api_messages)? {
             ApiReply::Text(text) => Ok(text),
             ApiReply::Failed(status, body) if status.as_u16() == 404 => {
+                // The service's own suggestion first ("…update your code to
+                // use models/gemini-3.8-flash"), then its model list.
+                let suggested = suggested_model(&body);
                 let names = list_api_models(&self.config.base_url, &self.config.api_key).unwrap_or_default();
-                let Some(next) = replacement_model(&current, &names) else {
+                let listed = replacement_model(&current, &names);
+                if suggested.is_none() && names.is_empty() {
+                    logging::record("AI", "MODEL RETIRED • could not list the service's models");
+                }
+                let Some(next) = suggested.or(listed) else {
                     return Err(api_error(status, &body, &current)).context(
                         "The AI service doesn't have this model any more. Pick another in Settings → AI model (List models shows what your key can use).",
                     );
