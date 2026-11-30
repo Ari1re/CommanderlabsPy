@@ -2083,6 +2083,165 @@ for template in relevant_templates
     };
     let mut deep_obscure_picked = 0usize;
 
+    // 6-AI: the AI draft. With "Let the AI model help" on, the AI model
+    // chooses the spells from the researched candidates (each with its EDHREC
+    // play rate and synergy, reference-deck count, roles, tier and price),
+    // around the play styles, bracket, budget, role targets and the ways this
+    // commander's decks win. Every pick is checked here (in the legal,
+    // in-colour, in-budget pool; Game Changer limit); the staples and greedy
+    // passes below only fill what the AI leaves, and the integrity gate,
+    // bracket lock and budget still have the last word.
+    let mut ai_draft: Option<crate::ai::AiDraft> = None;
+    let mut ai_drafted: Vec<String> = Vec::new();
+    if options.ai_assist && main.len() < spell_target {
+        let small = crate::ai::uses_small_model();
+        let slots = spell_target - main.len();
+        // The small built-in model gets a short list and drafts the core;
+        // the algorithm fills the rest.
+        let (candidate_count, ask_for) = if small { (70, slots.min(25)) } else { (220, slots) };
+        let mut order: Vec<usize> = (0..spell_pool.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(spell_pool[i].2));
+        let mut chosen: Vec<usize> = order.iter().copied().take(candidate_count).collect();
+        // Cards the AI named earlier are always on the list.
+        for (i, (card, ..)) in spell_pool.iter().enumerate() {
+            if ai_key.contains(&card.name.to_ascii_lowercase()) && !chosen.contains(&i) {
+                chosen.push(i);
+            }
+        }
+        let candidates: Vec<String> = chosen
+            .iter()
+            .map(|&i| {
+                let (card, roles, _, direct_theme, engine_match, refs, _) = spell_pool[i];
+                let mut ev = Vec::new();
+                if let Some(sig) = edhrec_signals.get(&card.name.to_ascii_lowercase()) {
+                    ev.push(format!("EDHREC {:.0}% syn {:+.0}%", sig.inclusion_pct(), sig.synergy * 100.0));
+                }
+                if refs > 0 {
+                    ev.push(format!("refs {refs}/{}", reference_snapshot.deck_count()));
+                }
+                if let Some((Some(tier), _)) = evidence.get(&card.name) {
+                    ev.push(format!("tier {}", tier.label()));
+                }
+                if direct_theme {
+                    ev.push("theme".into());
+                }
+                if engine_match {
+                    ev.push("commander engine".into());
+                }
+                if card.game_changer {
+                    ev.push("GC".into());
+                }
+                let price = crate::budget::known_price(card).map(|p| format!("${p:.2}")).unwrap_or_else(|| "?".into());
+                let mut role_list = crate::deck_chat::role_names(roles);
+                if role_list.is_empty() {
+                    role_list.push("value");
+                }
+                format!(
+                    "{} | {} | {} | {} | {} | {} | {}",
+                    card.name,
+                    card.cmc,
+                    card.type_line,
+                    role_list.join(", "),
+                    if ev.is_empty() { "-".into() } else { ev.join(", ") },
+                    price,
+                    crate::deck_chat::one_line(&card.oracle_text, if small { 90 } else { 160 }),
+                )
+            })
+            .collect();
+        let rt = &intelligence.role_targets;
+        let max_gc = target_bracket.max_game_changers();
+        let brief = crate::ai::DraftBrief {
+            commanders: &commanders,
+            format: format.label(),
+            bracket: target_bracket.bracket,
+            bracket_rules: format!(
+                "{} — Game Changers: {}, at least {}; tutors at least {}; fast mana at least {}{}.",
+                target_bracket.label(),
+                if max_gc == 0 { "none".to_string() } else if max_gc >= 99 { "any number".to_string() } else { format!("at most {max_gc}") },
+                target_bracket.minimum_game_changers(),
+                target_bracket.minimum_tutors(),
+                target_bracket.minimum_fast_mana(),
+                if target_bracket.bracket <= 2 { "; no early two-card combos, extra turns or mass land destruction" } else { "" },
+            ),
+            themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
+            budget: if budget.is_set() { budget.describe() } else { String::new() },
+            role_targets: format!(
+                "ramp {}, card draw {}, interaction {}, tutors {}, board wipes {}, protection {}, recursion {}",
+                rt.ramp, rt.draw, rt.interaction, rt.tutor, rt.wipe, rt.protection, rt.recursion
+            ),
+            already_in: main.iter().map(|e| e.name.clone()).collect(),
+            win_lines: win_lines
+                .iter()
+                .take(6)
+                .map(|l| format!("{} ({}) in {:.0}% of decks", l.label, l.cards.join(" + "), l.share * 100.0))
+                .collect(),
+            instructions: requests.instructions.clone(),
+            exclude: requests.exclude.clone(),
+            candidates,
+            slots: ask_for,
+        };
+        progress(GenerationProgress::new(
+            45,
+            "AI draft",
+            format!("The AI model is choosing {ask_for} spells from {} researched candidates", brief.candidates.len()),
+        ));
+        match crate::ai::draft_spells(&brief) {
+            Ok(draft) => {
+                let mut rejected: Vec<String> = Vec::new();
+                for (name, why) in &draft.picks {
+                    if ai_drafted.len() >= ask_for || main.len() >= spell_target {
+                        break;
+                    }
+                    let key = name.to_ascii_lowercase();
+                    let Some(index) = spell_pool.iter().position(|(c, ..)| c.name.eq_ignore_ascii_case(name)) else {
+                        rejected.push(format!("{name} (not a legal candidate)"));
+                        continue;
+                    };
+                    let (card, roles, _, direct_theme, engine_match, _, edhrec_core) = spell_pool[index];
+                    if used.contains(&card.name.to_ascii_lowercase()) || used.contains(&key) {
+                        continue;
+                    }
+                    if card.game_changer && role_counts.game_changers as usize >= max_gc {
+                        rejected.push(format!("{} (over the bracket's Game Changer limit)", card.name));
+                        continue;
+                    }
+                    used.insert(card.name.to_ascii_lowercase());
+                    role_counts.add_card(card, roles);
+                    if is_deep_obscure(card) {
+                        deep_obscure_picked += 1;
+                    }
+                    if direct_theme {
+                        theme_cards += 1;
+                    }
+                    if engine_match {
+                        commander_engine_cards += 1;
+                    }
+                    if edhrec_core {
+                        edhrec_core_cards += 1;
+                    }
+                    let reason = if why.is_empty() { "chosen by the AI model".to_string() } else { format!("chosen by the AI model: {why}") };
+                    evidence.entry(card.name.clone()).or_insert((None, Vec::new())).1.insert(0, reason);
+                    main.push(DeckEntry { quantity: 1, name: card.name.clone(), ..Default::default() });
+                    ai_drafted.push(card.name.clone());
+                }
+                progress(GenerationProgress::new(
+                    47,
+                    "AI draft checked",
+                    format!(
+                        "[AI] {} • drafted {} of {} • {}{}",
+                        draft.model,
+                        ai_drafted.len(),
+                        ask_for,
+                        if draft.strategy.is_empty() { "no plan given".to_string() } else { draft.strategy.clone() },
+                        if rejected.is_empty() { String::new() } else { format!(" • left out: {}", rejected.join(", ")) },
+                    ),
+                ));
+                ai_draft = Some(draft);
+            }
+            Err(err) => progress(GenerationProgress::new(47, "AI draft", format!("[AI] skipped: {err:#} • the generator picks on its own"))),
+        }
+    }
+
     // Deep learning: a power floor. Before synergy picks, reserve slots for
     // the format's most-played staples and Game Changers in these colors,
     // more at higher brackets (the bracket's Game Changer limit holds).
@@ -2939,6 +3098,22 @@ notes.insert(
             edhrec_core_cards
         ),
     );
+    if let Some(draft) = &ai_draft {
+        let kept = ai_drafted
+            .iter()
+            .filter(|n| deck.main.iter().any(|e| e.name.eq_ignore_ascii_case(n)))
+            .count();
+        notes.insert(
+            2,
+            format!(
+                "AI draft: {} chose {} of the spells from Commander Lab's research (EDHREC play rate and synergy, reference decklists, roles, prices){}; {} are in the final list after the legality, bracket, budget and integrity checks. The generator filled the remaining slots.",
+                draft.model,
+                ai_drafted.len(),
+                if draft.strategy.is_empty() { String::new() } else { format!(", building toward: {}", draft.strategy) },
+                kept,
+            ),
+        );
+    }
     notes.insert(
         2,
         "The generator reserves structural slots for ramp, card advantage, interaction, tutors, protection and recursion before filling flexible value cards.".to_string(),
@@ -3155,11 +3330,26 @@ notes.insert(
         });
         report_sources.push(SourceLine {
             name: "AI model".into(),
-            status: if !options.ai_assist { "off".into() } else if ai_hints.is_some() { "used".into() } else { "skipped".into() },
-            detail: match &ai_hints {
-                Some(h) => format!("{} key card(s) usable of {}", ai_key.len(), h.key_cards.len()),
-                None if options.ai_assist => "didn't answer".into(),
-                None => "turn on \"Let the AI model help\" when building".into(),
+            status: if !options.ai_assist {
+                "off".into()
+            } else if ai_hints.is_some() || ai_draft.is_some() {
+                "used".into()
+            } else {
+                "skipped".into()
+            },
+            detail: {
+                let mut parts = Vec::new();
+                if let Some(d) = &ai_draft {
+                    parts.push(format!("{} drafted {} of the spells", d.model, ai_drafted.len()));
+                }
+                if let Some(h) = &ai_hints {
+                    parts.push(format!("{} key card(s) usable of {}", ai_key.len(), h.key_cards.len()));
+                }
+                if parts.is_empty() {
+                    if options.ai_assist { "didn't answer".into() } else { "turn on \"Let the AI model help\" when building".into() }
+                } else {
+                    parts.join("; ")
+                }
             },
         });
 

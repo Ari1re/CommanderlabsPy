@@ -509,9 +509,11 @@ Things to work on:
           <span>
             <b>Let the AI model help</b>{#if app.generation === 'deep'} <span class="badge brass">Recommended</span>{/if}
             <span class="small dim">
-              Before building, asks your AI model for play styles (when you haven't picked any), key cards for this
-              commander, and cards to avoid. Its picks still have to be real, legal cards in your colors, and they're a
-              nudge, not a takeover. Everything it suggested shows in the build log.
+              Your AI model drafts the deck. Commander Lab researches the commander first (EDHREC play rates and
+              synergy, reference decklists, roles, prices), then the AI picks the spells from those candidates around
+              your play styles, bracket and budget. Every pick is checked: legal, in your colors, within the bracket
+              and budget. Commander Lab fills anything it leaves and builds the mana base. Its picks and reasons show in
+              the build log and on the Sources tab.
             </span>
           </span>
         </label>

@@ -779,6 +779,12 @@ impl LocalAi {
         &self.model
     }
 
+    /// The model actually answering: the configured one, or what it was
+    /// switched to after the service retired it.
+    pub fn active_model(&self) -> String {
+        self.replacement_model.lock().ok().and_then(|m| m.clone()).unwrap_or_else(|| self.model.clone())
+    }
+
     /// One chat request to an OpenAI-compatible online API. When the service
     /// answers 404 (the model was retired or renamed, as Google did with
     /// gemini-2.5-flash), list the service's models, switch to the newest
@@ -1195,7 +1201,7 @@ feedback_preferences: array of strings
         };
 
     profile.enabled = true;
-    profile.model = ai.model().to_string();
+    profile.model = ai.active_model();
     profile.sources = web.sources;
 
     for source in user_references {
@@ -1836,7 +1842,7 @@ pub fn generation_hints(
         key_cards: names("key_cards"),
         avoid: names("avoid"),
         plan: value.get("plan").and_then(Value::as_str).unwrap_or_default().to_string(),
-        model: ai.model().to_string(),
+        model: ai.active_model(),
     };
     if hints.themes.is_empty() && hints.key_cards.is_empty() {
         return Err(anyhow!("The AI model's answer had no themes or cards in it."));
@@ -1845,6 +1851,126 @@ pub fn generation_hints(
     hints.key_cards.truncate(15);
     hints.avoid.truncate(5);
     Ok(hints)
+}
+
+/// Everything Commander Lab gathered for one build, for the AI draft: the
+/// commander, the rules the deck must follow and the scored candidates
+/// (one line each, with their evidence).
+pub struct DraftBrief<'a> {
+    pub commanders: &'a [crate::data::Card],
+    pub format: &'a str,
+    pub bracket: u8,
+    pub bracket_rules: String,
+    pub themes: Vec<String>,
+    pub budget: String,
+    pub role_targets: String,
+    /// Cards already in the deck (the player's requests, combos, finishers).
+    pub already_in: Vec<String>,
+    pub win_lines: Vec<String>,
+    pub instructions: String,
+    pub exclude: Vec<String>,
+    /// "Name | MV | type | roles | evidence | price | text" lines, best first.
+    pub candidates: Vec<String>,
+    pub slots: usize,
+}
+
+/// The AI model's draft: the spells it chose (name, why), best first, and
+/// the plan it built them around.
+#[derive(Debug, Clone, Default)]
+pub struct AiDraft {
+    pub picks: Vec<(String, String)>,
+    pub strategy: String,
+    pub model: String,
+}
+
+/// Is the configured AI the small built-in one? (It gets a shorter draft.)
+pub fn uses_small_model() -> bool {
+    let config = AiConfig::load_or_create();
+    config.provider == AiProvider::LlamaCpp && config.uses_built_in()
+}
+
+/// The AI draft: the model reads the candidates Commander Lab researched
+/// (EDHREC inclusion and synergy, reference decklists, roles, prices) and
+/// chooses the deck's spells, saying why for each. The generator then checks
+/// every pick (legal, in colours, in the pool, bracket, budget) and fills
+/// whatever is left; the integrity gate still has the final word.
+pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
+    let ai = LocalAi::connect()?;
+    let commander_text = brief
+        .commanders
+        .iter()
+        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let list = |items: &[String]| if items.is_empty() { "none".to_string() } else { items.join("; ") };
+    let system = "You are an expert Magic: The Gathering Commander deckbuilder drafting a deck from researched candidates. \
+        Choose only cards from the CANDIDATES list, written exactly as listed. Answer only with JSON.";
+    let prompt = format!(
+        "Format: {format}. Target bracket: {bracket}. Bracket rules: {rules}\n\
+         Commander:\n{commander_text}\n\n\
+         Play styles to build around: {themes}\n\
+         Budget: {budget}\n\
+         Role targets from how this commander's decks are built: {roles}\n\
+         Already in the deck (don't pick these): {already}\n\
+         How this commander's decks usually win: {wins}\n\
+         {instructions}{exclude}\n\
+         CANDIDATES (name | mana value | type | roles | evidence | price | rules text). Evidence: EDHREC = share of this \
+         commander's decks that run the card and its synergy with it; refs = reference decklists that run it; tier = \
+         Commander Lab's rating; GC = Game Changer.\n{candidates}\n\n\
+         Choose exactly {slots} spells for the deck from CANDIDATES. Use the evidence: favour cards with high synergy and \
+         play rate for this commander, cards that fit the play styles and how the deck wins, and meet the role targets \
+         (ramp, card draw, interaction, board wipes, protection, recursion, tutors). Keep the mana curve playable. \
+         Respect the bracket rules and the budget.\n\
+         Reply with JSON shaped like this example (different content):\n\
+         {{\"strategy\": \"One or two sentences on how the deck wins.\", \
+         \"picks\": [{{\"card\": \"Sol Ring\", \"why\": \"fast ramp\"}}, {{\"card\": \"Skullclamp\", \"why\": \"draws off the tokens\"}}]}}\n\
+         List the picks most important first.",
+        format = brief.format,
+        bracket = brief.bracket,
+        rules = brief.bracket_rules,
+        themes = list(&brief.themes),
+        budget = if brief.budget.is_empty() { "no limit".into() } else { brief.budget.clone() },
+        roles = brief.role_targets,
+        already = list(&brief.already_in),
+        wins = list(&brief.win_lines),
+        instructions = if brief.instructions.trim().is_empty() {
+            String::new()
+        } else {
+            format!("The player's instructions (follow them): {}\n", brief.instructions.trim())
+        },
+        exclude = if brief.exclude.is_empty() { String::new() } else { format!("Never pick: {}\n", brief.exclude.join(", ")) },
+        candidates = brief.candidates.join("\n"),
+        slots = brief.slots,
+    );
+    let value = ai.chat_json(system, &prompt)?;
+    // Accept {"card","why"} objects, plain names, or "Name — why" strings.
+    let picks: Vec<(String, String)> = value
+        .get("picks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| match p {
+            Value::String(s) => {
+                let (name, why) = s.split_once(" — ").or_else(|| s.split_once(" - ")).unwrap_or((s.as_str(), ""));
+                Some((name.trim().to_string(), why.trim().to_string()))
+            }
+            Value::Object(_) => {
+                let name = p.get("card").or_else(|| p.get("name")).and_then(Value::as_str)?;
+                let why = p.get("why").or_else(|| p.get("reason")).and_then(Value::as_str).unwrap_or_default();
+                Some((name.trim().to_string(), why.trim().to_string()))
+            }
+            _ => None,
+        })
+        .filter(|(name, _)| !name.is_empty())
+        .collect();
+    if picks.is_empty() {
+        return Err(anyhow!("The AI model's draft had no cards in it."));
+    }
+    Ok(AiDraft {
+        picks,
+        strategy: value.get("strategy").and_then(Value::as_str).unwrap_or_default().trim().to_string(),
+        model: ai.active_model(),
+    })
 }
 
 /// Send a one-word request to the configured AI and time it, so Settings can

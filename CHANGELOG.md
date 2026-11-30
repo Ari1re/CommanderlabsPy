@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0
+
+- **The AI model drafts the deck.** With **Let the AI model help** on, Commander Lab does its research first, then gives the AI model the researched candidates and has it choose the deck's spells, with a reason for each. The research covers EDHREC play rate and synergy for the commander, reference decklists, each card's roles, tier, price and Game Changer status, plus the bracket rules, budget, role targets and how the commander's decks usually win. Every pick is checked (a real candidate, legal, in colors, within the Game Changer limit and budget). Commander Lab fills whatever the AI leaves, builds the mana base, and still checks bracket, budget and deck integrity at the end. The build log, deck notes and Sources tab show how many cards the AI chose, its plan, and each pick's reason. The small built-in AI model drafts the core 25 spells.
+- **The deck agent knows how the deck was built.** It now gets the build record with every question: whether the AI model helped (which model, what it chose), where the play styles came from, the bracket and budget results, and the latest saved changes. Asking "did you help build this?" or "why is this card here?" now gets a real answer, and it no longer talks about its "system instructions".
+
 ## 0.37.1
 
 - **Fixed: budget decks picked up expensive cards priced at $0.** A card whose default printing has no market price (a promo, a Secret Lair drop, a brand-new set) counted as free, so a $150 deck could come back with Chrome Mox or Mox Diamond in it. Now:

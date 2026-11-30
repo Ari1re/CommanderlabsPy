@@ -33,6 +33,8 @@ pub struct DeckFacts {
     pub analysis: DeckAnalysis,
     pub guide: Option<PlayGuide>,
     pub combos: Option<ComboReport>,
+    /// How the deck was built and changed since (see [`build_story`]).
+    pub build: String,
 }
 
 /// Collect everything a question might need: the full analysis, the play
@@ -60,7 +62,95 @@ pub fn gather(deck: &ParsedDeck, db: &CardDb, combos: Option<ComboReport>, plan:
         analysis,
         guide,
         combos,
+        build: build_story(plan, &[]),
     })
+}
+
+/// "How this deck was built", for the agent: whether Commander Lab
+/// generated it, whether the AI model took part (which model, which play
+/// styles and cards it suggested), the bracket and budget results, and the
+/// latest saved changes. Without it the agent can only guess, and told the
+/// player it had no part in a deck the AI helped build.
+pub fn build_story(plan: Option<&GamePlan>, versions: &[crate::versions::VersionMeta]) -> String {
+    let mut out = String::new();
+    match plan {
+        None => out.push_str(
+            "No build record: the deck was imported, typed in, or built before Commander Lab kept one. The AI model did not build it.\n",
+        ),
+        Some(plan) => {
+            out.push_str("Commander Lab's deck generator built this deck.\n");
+            match &plan.report {
+                Some(report) => {
+                    if !report.engine.is_empty() {
+                        out.push_str(&format!("Engine: {}\n", report.engine));
+                    }
+                    match report.sources.iter().find(|s| s.name.eq_ignore_ascii_case("AI model")) {
+                        Some(ai) => {
+                            let role = match ai.status.as_str() {
+                                "used" => "the AI model helped build it: working from Commander Lab's research (EDHREC, reference decklists, roles, prices), it chose play styles and drafted spells, and the generator checked every card it chose against the format, colours, bracket and budget",
+                                "skipped" => "\"Let the AI model help\" was on, but the AI model couldn't be reached, so the deck was built without it",
+                                "off" => "\"Let the AI model help\" was off: the AI model took no part in the build",
+                                other => other,
+                            };
+                            out.push_str(&format!("AI model's part: {role}"));
+                            if !ai.detail.trim().is_empty() {
+                                out.push_str(&format!(" ({})", ai.detail.trim()));
+                            }
+                            out.push_str(".\n");
+                        }
+                        None => out.push_str("AI model's part: none recorded.\n"),
+                    }
+                    let used: Vec<String> = report
+                        .sources
+                        .iter()
+                        .filter(|s| s.status == "used" && !s.name.eq_ignore_ascii_case("AI model"))
+                        .map(|s| s.name.clone())
+                        .collect();
+                    if !used.is_empty() {
+                        out.push_str(&format!("Other sources used: {}\n", used.join(", ")));
+                    }
+                    if !report.themes.is_empty() {
+                        let themes: Vec<String> = report.themes.iter().map(|t| format!("{} (from {})", t.name, t.from)).collect();
+                        out.push_str(&format!("Play styles: {}\n", themes.join(", ")));
+                    }
+                    let ai_cards: Vec<&str> = report
+                        .picks
+                        .iter()
+                        .filter(|p| p.reasons.iter().any(|r| r.contains("AI model")))
+                        .map(|p| p.card.as_str())
+                        .collect();
+                    if !ai_cards.is_empty() {
+                        out.push_str(&format!("Cards in the deck the AI model suggested: {}\n", ai_cards.join(", ")));
+                    }
+                }
+                None => out.push_str("No detailed report was saved for this build.\n"),
+            }
+            for note in plan.notes.iter().filter(|n| {
+                let l = n.to_ascii_lowercase();
+                l.starts_with("target power") || l.starts_with("ai draft") || l.starts_with("budget") || l.contains("validates as") || l.starts_with("selected play-style")
+            }) {
+                out.push_str(&format!("Note: {}\n", one_line(note, 400)));
+            }
+        }
+    }
+    let recent: Vec<&crate::versions::VersionMeta> = versions.iter().rev().take(8).collect();
+    if !recent.is_empty() {
+        out.push_str("Saved changes since, newest first:\n");
+        for v in recent {
+            let changed: Vec<String> = v
+                .changes
+                .iter()
+                .take(6)
+                .map(|c| format!("{}{} {}", if c.delta > 0 { "+" } else { "" }, c.delta, c.name))
+                .collect();
+            out.push_str(&format!("- {}", one_line(&v.message, 160)));
+            if !changed.is_empty() {
+                out.push_str(&format!(" ({}{})", changed.join(", "), if v.changes.len() > 6 { ", …" } else { "" }));
+            }
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// A card's roles as words ("ramp", "card draw"…).
@@ -181,7 +271,12 @@ pub fn ai_answer(
     }
     progress.step(&format!("Playbook: {}", playbook.title), playbook.goal.to_string());
 
-    let data = playbooks::gather_data(playbook, facts, db, question, |label| progress.step(label, String::new()));
+    let mut data = playbooks::gather_data(playbook, facts, db, question, |label| progress.step(label, String::new()));
+    // Every task gets the build record, so "did you help build this?" or
+    // "why is this card here?" has a grounded answer.
+    if !facts.build.trim().is_empty() {
+        data.push_str(&format!("## How this deck was built\n{}\n", facts.build.trim_end()));
+    }
     let system = playbooks::prompt(playbook, &data, notes);
 
     // The playbook carries the context, so a few recent turns are enough
@@ -190,7 +285,7 @@ pub fn ai_answer(
     turns.push(("user".into(), question.to_string()));
     let model = crate::local_llm::preset(ai.model())
         .map(|p| format!("the built-in AI ({})", p.name))
-        .unwrap_or_else(|| ai.model().to_string());
+        .unwrap_or_else(|| ai.active_model());
     progress.step(&format!("Asking {model}"), "Writing the answer".into());
     let answer = ai.chat_streaming(&system, &turns, &|text| progress.text(text))?;
 
@@ -285,6 +380,12 @@ pub fn offline_answer(facts: &DeckFacts, question: &str) -> String {
     let q = normalize(question);
     let a = &facts.analysis;
     let mut parts: Vec<String> = Vec::new();
+
+    if has_word(&q, &["built", "build", "made", "generated", "generate", "take part", "help build", "helped", "who made"])
+        && !facts.build.trim().is_empty()
+    {
+        parts.push(format!("**How this deck was built**\n{}", facts.build.trim_end()));
+    }
 
     let cards = mentioned(facts, question);
     for c in cards.iter().take(3) {

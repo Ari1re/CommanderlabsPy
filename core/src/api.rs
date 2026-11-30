@@ -2511,7 +2511,9 @@ impl Engine {
                 bail!("Download the card database first (Update card data).");
             }
             let history = load_history(&path);
-            let facts = crate::deck_chat::gather(&deck, &db, engine.cached_combos(&name), engine.cached_plan(&name).as_ref())?;
+            let plan = engine.cached_plan(&name);
+            let mut facts = crate::deck_chat::gather(&deck, &db, engine.cached_combos(&name), plan.as_ref())?;
+            facts.build = crate::deck_chat::build_story(plan.as_ref(), &versions::list(&name));
             let turns: Vec<(String, String)> = history
                 .agent_chat
                 .iter()
