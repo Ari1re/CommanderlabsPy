@@ -19,6 +19,7 @@ Things to work on:
   import Identity from '../components/Identity.svelte';
   import Icon from '../components/Icon.svelte';
   import CardInput from '../components/CardInput.svelte';
+  import SuggestInput from '../components/SuggestInput.svelte';
 
   interface Theme {
     name: string;
@@ -102,6 +103,7 @@ Things to work on:
   // or the custom box is focused. Filtered by what's typed in that box.
   let archetypes = $state<Archetype[] | null>(null);
   let browsing = $state(false);
+  let archetypeNames = $derived((archetypes ?? []).map((a) => a.name));
   let browseFilter = $derived(customTheme.trim().toLowerCase());
   let browseList = $derived(
     (archetypes ?? []).filter((a) => !browseFilter || a.name.toLowerCase().includes(browseFilter)),
@@ -348,19 +350,15 @@ Things to work on:
 
       {#if format === 'canlander' || commanders.length}
         <form class="custom" onsubmit={(e) => { e.preventDefault(); addCustomTheme(); }}>
-          <input
-            class="input"
+          <SuggestInput
             bind:value={customTheme}
+            options={archetypeNames}
             onfocus={loadArchetypes}
-            list="archetype-list"
             placeholder="Add your own (e.g. -1/-1 Counters, Elves, Landfall)"
-            aria-label="Add your own play style"
+            label="Add your own play style"
           />
           <button class="btn" disabled={!customTheme.trim()}>Add</button>
         </form>
-        <datalist id="archetype-list">
-          {#each archetypes ?? [] as a (a.name)}<option value={a.name}></option>{/each}
-        </datalist>
         <button class="btn ghost browse" onclick={toggleBrowse} aria-expanded={browsing}>
           {browsing ? 'Hide' : 'Browse'} all EDHREC play styles{archetypes?.length ? ` (${archetypes.length})` : ''}
         </button>
@@ -628,7 +626,7 @@ Things to work on:
     display: flex;
     gap: 0.5rem;
   }
-  .custom .input {
+  .custom :global(.input) {
     flex: 1;
     min-width: 0;
   }

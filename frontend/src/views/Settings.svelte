@@ -14,6 +14,7 @@ Things to work on:
   import { api, runJob } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from '../components/Icon.svelte';
+  import SuggestInput from '../components/SuggestInput.svelte';
 
   let checking = $state(false);
 
@@ -160,7 +161,7 @@ Things to work on:
   const ONLINE = [
     { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', keys: 'https://platform.openai.com/api-keys' },
     { id: 'anthropic', name: 'Anthropic (Claude)', base: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', keys: 'https://console.anthropic.com/settings/keys' },
-    { id: 'gemini', name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', keys: 'https://aistudio.google.com/apikey' },
+    { id: 'gemini', name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.8-flash', keys: 'https://aistudio.google.com/apikey' },
     { id: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openrouter/auto', keys: 'https://openrouter.ai/keys' },
     { id: 'groq', name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', keys: 'https://console.groq.com/keys' },
     { id: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', keys: 'https://console.mistral.ai/api-keys' },
@@ -458,10 +459,9 @@ Things to work on:
         {@const o = ONLINE.find((x) => x.id === onlineId)}
         <div class="setting">
           <label class="field grow"><span>API address</span><input class="input" bind:value={apiBase} placeholder="https://…/v1" /></label>
-          <label class="field grow"><span>Model</span>
-            <input class="input" bind:value={apiModel} list="api-models" placeholder={o?.model ?? 'model name'} />
-            <datalist id="api-models">{#each apiModels as name (name)}<option value={name}></option>{/each}</datalist>
-          </label>
+          <div class="field grow"><span>Model</span>
+            <SuggestInput bind:value={apiModel} options={apiModels} placeholder={o?.model ?? 'model name'} label="Model" />
+          </div>
         </div>
         <div class="setting">
           <label class="field grow"><span>API key {ai.config.has_api_key ? '(one is saved)' : ''}</span>

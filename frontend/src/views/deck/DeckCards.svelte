@@ -26,6 +26,7 @@ Also like Moxfield:
   import { entryImage, KIND_ORDER, money, price } from '../../lib/util';
   import Icon from '../../components/Icon.svelte';
   import Mana from '../../components/Mana.svelte';
+  import SuggestInput from '../../components/SuggestInput.svelte';
 
   let { deck, onchange }: { deck: Deck; onchange: (d: Deck) => void } = $props();
 
@@ -161,6 +162,7 @@ Also like Moxfield:
     for (const e of deck.entries) for (const t of e.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + e.quantity);
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   });
+  let tagNames = $derived(allTags.map(([t]) => t));
 
   async function add(card: CardView, zone: Zone = 'main') {
     const { qty, tags } = parseAdd(query);
@@ -442,7 +444,7 @@ Also like Moxfield:
   <div class="bulk panel" role="toolbar" aria-label="Selected cards">
     <b class="small">{selected.size} selected</b>
     <form class="row" onsubmit={(ev) => { ev.preventDefault(); if (bulkTag.trim()) bulk('add_tag', { tag: bulkTag.trim() }); }}>
-      <input class="input small-input" list="deck-tags" placeholder="Tag" bind:value={bulkTag} aria-label="Tag to add or remove" />
+      <SuggestInput class="input small-input" options={tagNames} placeholder="Tag" bind:value={bulkTag} label="Tag to add or remove" />
       <button class="btn small" disabled={!bulkTag.trim()}>Add tag</button>
       <button type="button" class="btn small ghost" disabled={!bulkTag.trim()} onclick={() => bulk('remove_tag', { tag: bulkTag.trim() })}>Remove tag</button>
     </form>
@@ -454,7 +456,6 @@ Also like Moxfield:
     <button class="btn small ghost" onclick={() => (selected = new Set())}>Clear</button>
   </div>
 {/if}
-<datalist id="deck-tags">{#each allTags as [t] (t)}<option value={t}></option>{/each}</datalist>
 
 <div class="layout" class:visual={view === 'visual'}>
   <div class="groups">
@@ -526,7 +527,7 @@ Also like Moxfield:
                             <button class="tag removable small" aria-label="Remove tag {t}" onclick={() => setTags(e, (e.tags ?? []).filter((x) => x !== t))}>#{t} ×</button>
                           {/each}
                           <form onsubmit={(ev) => { ev.preventDefault(); if (tagDraft.trim()) { setTags(e, [...(e.tags ?? []), tagDraft.trim()]); tagDraft = ''; } }}>
-                            <input class="input small-input" list="deck-tags" placeholder="Add a tag" bind:value={tagDraft} aria-label="Add a tag to {e.name}" />
+                            <SuggestInput class="input small-input" options={tagNames} placeholder="Add a tag" bind:value={tagDraft} label="Add a tag to {e.name}" />
                           </form>
                         </div>
                         <button role="menuitem" class="danger" onclick={() => edit({ action: 'remove', card: e.name, zone: e.zone }, `Removed ${e.name}.`)}>Remove</button>
@@ -744,7 +745,7 @@ Also like Moxfield:
   .bulk .danger {
     color: var(--danger);
   }
-  .small-input {
+  :global(.small-input) {
     padding: 0.25rem 0.5rem;
     font-size: 0.85rem;
     width: 9rem;

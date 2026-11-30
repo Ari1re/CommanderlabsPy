@@ -375,6 +375,87 @@ pub struct LocalAi {
     config: AiConfig,
     client: Client,
     model: String,
+    /// Online APIs: the model switched to after the configured one came back
+    /// "not found" (retired by the service), for the rest of this session.
+    replacement_model: std::sync::Mutex<Option<String>>,
+}
+
+enum ApiReply {
+    Text(String),
+    Failed(reqwest::StatusCode, String),
+}
+
+/// An HTTP error from an online AI with the service's own message (Google,
+/// OpenAI and others explain the problem in the body: bad key, no quota…).
+fn api_error(status: reqwest::StatusCode, body: &str, model: &str) -> anyhow::Error {
+    let detail = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| {
+            let v = if v.is_array() { v.get(0).cloned()? } else { v };
+            v.get("error")
+                .and_then(|e| e.get("message").or(Some(e)))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| body.chars().take(300).collect());
+    let detail = detail.trim();
+    if detail.is_empty() {
+        anyhow!("AI API returned HTTP {status} for model {model}")
+    } else {
+        anyhow!("AI API returned HTTP {status} for model {model}: {detail}")
+    }
+}
+
+/// Version numbers in a model name: "gemini-3.8-flash" → [3, 8].
+fn model_version(name: &str) -> Vec<u32> {
+    name.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+}
+
+/// The word parts of a model name: "gemini-2.5-flash-lite" → {gemini, flash, lite}.
+fn model_words(name: &str) -> std::collections::BTreeSet<String> {
+    name.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The newest model of the same kind as a retired one, from a service's
+/// model list: same name words (gemini + flash, not flash-lite or image),
+/// a stable release over previews, then the highest version. None when
+/// nothing of that kind is listed.
+fn replacement_model(retired: &str, available: &[String]) -> Option<String> {
+    const NOT_CHAT: &[&str] = &[
+        "embedding", "embed", "tts", "image", "live", "audio", "transcribe", "veo", "imagen", "aqa", "omni", "robotics", "computer",
+    ];
+    const UNSTABLE: &[&str] = &["preview", "exp", "experimental", "latest"];
+    let wanted: std::collections::BTreeSet<String> =
+        model_words(retired).into_iter().filter(|w| !UNSTABLE.contains(&w.as_str())).collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    let retired_key = retired.trim().trim_start_matches("models/").to_ascii_lowercase();
+    available
+        .iter()
+        .map(|name| name.trim().trim_start_matches("models/").to_string())
+        .filter(|name| name.to_ascii_lowercase() != retired_key)
+        .filter_map(|name| {
+            let words = model_words(&name);
+            if words.iter().any(|w| NOT_CHAT.contains(&w.as_str())) {
+                return None;
+            }
+            let core: std::collections::BTreeSet<String> =
+                words.iter().filter(|w| !UNSTABLE.contains(&w.as_str())).cloned().collect();
+            if core != wanted {
+                return None;
+            }
+            let stable = !words.iter().any(|w| UNSTABLE.contains(&w.as_str()));
+            // Dated snapshots ("-001", "-09-2025") rank below the plain name.
+            let plain = !name.chars().rev().take(3).all(|c| c.is_ascii_digit());
+            Some(((stable, model_version(&name), plain), name))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, name)| name)
 }
 
 /// The chat completions URL for an OpenAI-compatible service, whether its
@@ -388,6 +469,41 @@ fn openai_chat_url(base_url: &str) -> String {
         format!("{base}/chat/completions")
     } else {
         format!("{base}/v1/chat/completions")
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::replacement_model;
+
+    fn list(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn retired_gemini_flash_moves_to_newest_stable_flash() {
+        let names = list(&[
+            "models/gemini-2.5-flash",
+            "models/gemini-2.5-flash-lite",
+            "models/gemini-3.5-flash",
+            "models/gemini-3.5-flash-lite",
+            "models/gemini-3.8-flash",
+            "models/gemini-3.9-flash-preview",
+            "models/gemini-3.1-flash-image",
+            "models/gemini-3.8-flash-tts",
+            "models/gemini-embedding-2",
+            "models/gemini-3.1-pro",
+        ]);
+        assert_eq!(replacement_model("gemini-2.5-flash", &names).as_deref(), Some("gemini-3.8-flash"));
+        assert_eq!(replacement_model("gemini-2.5-flash-lite", &names).as_deref(), Some("gemini-3.5-flash-lite"));
+        assert_eq!(replacement_model("gemini-2.5-pro", &names).as_deref(), Some("gemini-3.1-pro"));
+        assert_eq!(replacement_model("mistral-small", &names), None);
+    }
+
+    #[test]
+    fn previews_only_when_nothing_stable() {
+        let names = list(&["gemini-3.9-flash-preview"]);
+        assert_eq!(replacement_model("gemini-2.5-flash", &names).as_deref(), Some("gemini-3.9-flash-preview"));
     }
 }
 
@@ -626,12 +742,84 @@ impl LocalAi {
             config,
             client,
             model,
+            replacement_model: std::sync::Mutex::new(None),
         })
     }
 
     /// The model in use.
     pub fn model(&self) -> &str {
         &self.model
+    }
+
+    /// One chat request to an OpenAI-compatible online API. When the service
+    /// answers 404 (the model was retired or renamed, as Google did with
+    /// gemini-2.5-flash), list the service's models, switch to the newest
+    /// one of the same kind, retry once and save it to the AI settings.
+    fn api_chat(&self, api_messages: &[Value]) -> Result<String> {
+        let current = self
+            .replacement_model
+            .lock()
+            .ok()
+            .and_then(|m| m.clone())
+            .unwrap_or_else(|| self.model.clone());
+
+        match self.api_chat_with(&current, api_messages)? {
+            ApiReply::Text(text) => Ok(text),
+            ApiReply::Failed(status, body) if status.as_u16() == 404 => {
+                let names = list_api_models(&self.config.base_url, &self.config.api_key).unwrap_or_default();
+                let Some(next) = replacement_model(&current, &names) else {
+                    return Err(api_error(status, &body, &current)).context(
+                        "The AI service doesn't have this model any more. Pick another in Settings → AI model (List models shows what your key can use).",
+                    );
+                };
+                logging::record("AI", format!("MODEL RETIRED • {current} → {next} • retrying"));
+                match self.api_chat_with(&next, api_messages)? {
+                    ApiReply::Text(text) => {
+                        if let Ok(mut slot) = self.replacement_model.lock() {
+                            *slot = Some(next.clone());
+                        }
+                        let mut config = AiConfig::load_or_create();
+                        if config.provider == AiProvider::Api && config.model.eq_ignore_ascii_case(&current) {
+                            config.model = next.clone();
+                            config.api_model = next.clone();
+                            let _ = config.save();
+                        }
+                        Ok(text)
+                    }
+                    ApiReply::Failed(status, body) => Err(api_error(status, &body, &next)),
+                }
+            }
+            ApiReply::Failed(status, body) => Err(api_error(status, &body, &current)),
+        }
+    }
+
+    fn api_chat_with(&self, model: &str, api_messages: &[Value]) -> Result<ApiReply> {
+        let url = openai_chat_url(&self.config.base_url);
+        let request = json!({
+            "model": model,
+            "temperature": self.config.temperature,
+            "messages": api_messages,
+        });
+        let mut builder = self.client.post(&url).json(&request);
+        if !self.config.api_key.trim().is_empty() {
+            builder = builder.bearer_auth(self.config.api_key.trim());
+        }
+        let response = builder.send().context("AI API request failed")?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().unwrap_or_default();
+            return Ok(ApiReply::Failed(status, body));
+        }
+        let response = response.json::<Value>().context("Could not parse AI API response")?;
+        response
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("message"))
+            .and_then(|message| message.get("content"))
+            .and_then(Value::as_str)
+            .map(|text| ApiReply::Text(text.to_string()))
+            .ok_or_else(|| anyhow!("AI API response did not include choices[0].message.content"))
     }
 
     /// The provider in use.
@@ -749,52 +937,12 @@ impl LocalAi {
             }
 
             AiProvider::Api => {
-                let url = openai_chat_url(&self.config.base_url);
-
-                let request = json!({
-                    "model": self.model,
-                    "temperature": self.config.temperature,
-                    "messages": api_messages,
-                });
-
                 // Keep the API path broadly OpenAI-compatible. Some
                 // providers reject response_format even though they support
                 // chat completions; the grounded prompt plus robust JSON
                 // extraction handles structured responses instead.
                 let _ = json_mode;
-
-                let mut builder = self
-                    .client
-                    .post(&url)
-                    .json(&request);
-
-                if !self.config.api_key.trim().is_empty() {
-                    builder = builder.bearer_auth(
-                        self.config.api_key.trim(),
-                    );
-                }
-
-                let response = builder
-                    .send()
-                    .context("AI API request failed")?
-                    .error_for_status()
-                    .context("AI API returned an HTTP error")?
-                    .json::<Value>()
-                    .context("Could not parse AI API response")?;
-
-                response
-                    .get("choices")
-                    .and_then(Value::as_array)
-                    .and_then(|choices| choices.first())
-                    .and_then(|choice| choice.get("message"))
-                    .and_then(|message| message.get("content"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "AI API response did not include choices[0].message.content"
-                        )
-                    })
+                self.api_chat(&api_messages)
             }
 
             AiProvider::Ollama => {
