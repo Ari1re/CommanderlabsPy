@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.40.0
+
+- **Faster AI Agent answers with Google Gemini.** Answers now stream into the chat as they're written instead of appearing all at once at the end. Chat answers also ask Gemini for less "thinking" (`reasoning_effort: low`). Gemini otherwise thinks at length first, which is where most of the wait went. Deck drafts and other structured tasks keep Gemini's full thinking. If a service doesn't accept the setting, the request is sent again without it.
+- **Your play styles now shape decks for new commanders.** Building around a play style you chose didn't work well for a brand-new commander. There was little EDHREC data, new-set cards had no EDHREC rank so they weren't candidates, and the generator turned theme bonuses down when evidence was thin. Now:
+  - A play style you pick keeps its full weight however little build data there is.
+  - When Commander Lab has fewer than 40 cards for the play style, it searches Scryfall. With **Let the AI model help** on, the AI model writes the searches (rules text, types, Scryfall Tagger tags). Commander Lab adds searches from the play style's own words ("Mounts" → whole-word "mount", Mount type). Results are limited to the commander's colors and the format, join the pool even without an EDHREC rank, and count as fitting the play style. Each pick's reason shows the search that found it.
+  - A Scryfall search containing a term Scryfall doesn't understand is skipped. Scryfall would otherwise drop the term and return every card in your colors.
+  - The AI draft always sees every card that fits your play style (up to 150) and is told how many of its picks must fit. Play styles you chose come first.
+
 ## 0.39.0
 
 - **Build decks for MTG Arena.** On the Build screen, with Commander picked, turn on **MTG Arena** to build for Arena's Brawl (100 singleton cards in the commander's colors). Every card has to be on MTG Arena and not banned there, using Scryfall's Brawl legality. Run **Settings → Update card data** once first so your card data knows which cards are on Arena.

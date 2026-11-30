@@ -789,7 +789,11 @@ impl LocalAi {
     /// answers 404 (the model was retired or renamed, as Google did with
     /// gemini-2.5-flash), list the service's models, switch to the newest
     /// one of the same kind, retry once and save it to the AI settings.
-    fn api_chat(&self, api_messages: &[Value]) -> Result<String> {
+    ///
+    /// `quick` asks for little "thinking" (chat answers; Google Gemini
+    /// otherwise thinks at length before replying). `on_text` streams the
+    /// answer so far, so the chat shows it as it's written.
+    fn api_chat(&self, api_messages: &[Value], quick: bool, on_text: Option<&dyn Fn(&str)>) -> Result<String> {
         let current = self
             .replacement_model
             .lock()
@@ -797,7 +801,7 @@ impl LocalAi {
             .and_then(|m| m.clone())
             .unwrap_or_else(|| self.model.clone());
 
-        match self.api_chat_with(&current, api_messages)? {
+        match self.api_chat_with(&current, api_messages, quick, on_text)? {
             ApiReply::Text(text) => Ok(text),
             ApiReply::Failed(status, body) if status.as_u16() == 404 => {
                 // The service's own suggestion first ("…update your code to
@@ -814,7 +818,7 @@ impl LocalAi {
                     );
                 };
                 logging::record("AI", format!("MODEL RETIRED • {current} → {next} • retrying"));
-                match self.api_chat_with(&next, api_messages)? {
+                match self.api_chat_with(&next, api_messages, quick, on_text)? {
                     ApiReply::Text(text) => {
                         if let Ok(mut slot) = self.replacement_model.lock() {
                             *slot = Some(next.clone());
@@ -834,13 +838,45 @@ impl LocalAi {
         }
     }
 
-    fn api_chat_with(&self, model: &str, api_messages: &[Value]) -> Result<ApiReply> {
+    fn api_chat_with(
+        &self,
+        model: &str,
+        api_messages: &[Value],
+        quick: bool,
+        on_text: Option<&dyn Fn(&str)>,
+    ) -> Result<ApiReply> {
+        // Only Google takes this here: OpenAI's non-reasoning models reject it.
+        let low_thinking = quick && self.config.base_url.contains("generativelanguage.googleapis.com");
+        let reply = self.api_request(model, api_messages, low_thinking, on_text)?;
+        // A model that won't take a thinking setting: ask again without it.
+        if let ApiReply::Failed(status, body) = &reply {
+            if low_thinking && status.as_u16() == 400 && body.to_ascii_lowercase().contains("reasoning") {
+                logging::record("AI", format!("THINKING SETTING REFUSED • {model} • retrying without it"));
+                return self.api_request(model, api_messages, false, on_text);
+            }
+        }
+        Ok(reply)
+    }
+
+    fn api_request(
+        &self,
+        model: &str,
+        api_messages: &[Value],
+        low_thinking: bool,
+        on_text: Option<&dyn Fn(&str)>,
+    ) -> Result<ApiReply> {
         let url = openai_chat_url(&self.config.base_url);
-        let request = json!({
+        let mut request = json!({
             "model": model,
             "temperature": self.config.temperature,
             "messages": api_messages,
         });
+        if low_thinking {
+            request["reasoning_effort"] = json!("low");
+        }
+        if on_text.is_some() {
+            request["stream"] = json!(true);
+        }
         let mut builder = self.client.post(&url).json(&request);
         if !self.config.api_key.trim().is_empty() {
             builder = builder.bearer_auth(self.config.api_key.trim());
@@ -851,13 +887,42 @@ impl LocalAi {
             let body = response.text().unwrap_or_default();
             return Ok(ApiReply::Failed(status, body));
         }
+        let streamed = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.contains("event-stream"));
+        if let (true, Some(on_text)) = (streamed, on_text) {
+            // Server-sent events: "data: {chunk}" lines, then "data: [DONE]".
+            use std::io::BufRead;
+            let mut text = String::new();
+            for line in std::io::BufReader::new(response).lines() {
+                let line = line.context("The AI API stream broke off")?;
+                let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue };
+                if data == "[DONE]" {
+                    break;
+                }
+                let Ok(chunk) = serde_json::from_str::<Value>(data) else { continue };
+                if let Some(err) = chunk.get("error") {
+                    return Ok(ApiReply::Failed(reqwest::StatusCode::BAD_GATEWAY, json!({ "error": err }).to_string()));
+                }
+                if let Some(piece) = chunk
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
+                {
+                    text.push_str(piece);
+                    on_text(&text);
+                }
+            }
+            if text.trim().is_empty() {
+                return Err(anyhow!("The AI API sent an empty answer"));
+            }
+            return Ok(ApiReply::Text(text));
+        }
         let response = response.json::<Value>().context("Could not parse AI API response")?;
         response
-            .get("choices")
-            .and_then(Value::as_array)
-            .and_then(|choices| choices.first())
-            .and_then(|choice| choice.get("message"))
-            .and_then(|message| message.get("content"))
+            .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
             .map(|text| ApiReply::Text(text.to_string()))
             .ok_or_else(|| anyhow!("AI API response did not include choices[0].message.content"))
@@ -982,8 +1047,9 @@ impl LocalAi {
                 // providers reject response_format even though they support
                 // chat completions; the grounded prompt plus robust JSON
                 // extraction handles structured responses instead.
-                let _ = json_mode;
-                self.api_chat(&api_messages)
+                // Chat answers think briefly and stream; JSON tasks (the
+                // deck draft, hints) keep the model's full thinking.
+                self.api_chat(&api_messages, !json_mode, on_text)
             }
 
             AiProvider::Ollama => {
@@ -1862,6 +1928,10 @@ pub struct DraftBrief<'a> {
     pub bracket: u8,
     pub bracket_rules: String,
     pub themes: Vec<String>,
+    /// True when the player chose the play styles (not picked automatically).
+    pub player_themes: bool,
+    /// How many picks should fit the play styles (cards marked "theme").
+    pub theme_target: usize,
     pub budget: String,
     pub role_targets: String,
     /// Cards already in the deck (the player's requests, combos, finishers).
@@ -1881,6 +1951,40 @@ pub struct AiDraft {
     pub picks: Vec<(String, String)>,
     pub strategy: String,
     pub model: String,
+}
+
+/// Scryfall searches for play styles Commander Lab has too few cards for
+/// (often a new commander, or a play style you typed in). The AI writes
+/// them in Scryfall's search syntax; Commander Lab adds the colour,
+/// legality and no-lands filters and runs them.
+pub fn scryfall_queries(commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
+    let ai = LocalAi::connect()?;
+    let commander_text = commanders
+        .iter()
+        .map(|c| format!("{} — {}\n{}", c.name, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let prompt = format!(
+        "Commander:\n{commander_text}\n\nThe player wants the deck built around: {themes}.\n\
+         Commander Lab doesn't have enough cards for this yet, so search Scryfall for them. \
+         Write 3 to 6 Scryfall search queries that find nonland cards for these play styles with this commander. \
+         Use Scryfall syntax: o:\"rules text\" (quote phrases), t:type, kw:keyword, otag:tag (Scryfall Tagger oracle tags such as \
+         otag:sacrifice-outlet or otag:counters-matter), and or / parentheses. Don't add colour, legality, format or price filters: \
+         they're added for you.\n\
+         Reply with JSON shaped like: {{\"queries\": [\"o:\\\"-1/-1 counter\\\"\", \"otag:counters-matter\"]}}",
+        themes = themes.join(", "),
+    );
+    let value = ai.chat_json("You write Scryfall search queries. Answer only with JSON.", &prompt)?;
+    Ok(value
+        .get("queries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty() && q.len() <= 200)
+        .take(6)
+        .collect())
 }
 
 /// Is the configured AI the small built-in one? (It gets a shorter draft.)
@@ -1908,7 +2012,7 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
     let prompt = format!(
         "Format: {format}. Target bracket: {bracket}. Bracket rules: {rules}\n\
          Commander:\n{commander_text}\n\n\
-         Play styles to build around: {themes}\n\
+         Play styles to build around: {themes}{theme_rule}\n\
          Budget: {budget}\n\
          Role targets from how this commander's decks are built: {roles}\n\
          Already in the deck (don't pick these): {already}\n\
@@ -1929,6 +2033,15 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
         bracket = brief.bracket,
         rules = brief.bracket_rules,
         themes = list(&brief.themes),
+        theme_rule = if brief.themes.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". {}At least {} of your picks must be cards marked \"theme\" in the evidence (they fit these play styles); fill the rest with the support the deck needs",
+                if brief.player_themes { "The player chose these, so they come first. " } else { "" },
+                brief.theme_target
+            )
+        },
         budget = if brief.budget.is_empty() { "no limit".into() } else { brief.budget.clone() },
         roles = brief.role_targets,
         already = list(&brief.already_in),

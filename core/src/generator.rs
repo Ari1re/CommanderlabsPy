@@ -1292,6 +1292,9 @@ where
         theme_lines.retain(|t| seen.insert(t.name.to_ascii_lowercase()));
         theme_lines.truncate(3);
     }
+    // The player's own play styles keep their full weight even when there's
+    // little build data (a new commander); automatic ones are toned down then.
+    let player_chose_theme = !selected_theme.trim().is_empty();
     let auto_theme_spec;
     let selected_theme = if selected_theme.trim().is_empty() && !theme_lines.is_empty() {
         auto_theme_spec = theme_lines.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(crate::archetype::THEME_SEPARATOR);
@@ -1525,6 +1528,101 @@ where
             "Deep card search",
             format!("{} matching cards found by rules text", deep_finds.len()),
         ));
+    }
+
+    // Step 4c: Scryfall theme search. When the pool has too few cards for the
+    // play styles (a new commander whose set has no EDHREC ranks yet, or a
+    // play style Commander Lab doesn't know), search Scryfall for them: the
+    // AI model writes the searches when it's on, plus searches built from the
+    // play styles' own words. Results are limited to the commander's colours
+    // and the format, join the pool, and count as fitting the play style.
+    let mut scryfall_theme: HashMap<String, String> = HashMap::new();
+    let wanted_themes: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+    let scryfall_legal = match format {
+        Format::Commander => Some("commander"),
+        Format::Brawl => Some("brawl"),
+        Format::Pdh => Some("paupercommander"),
+        Format::Canlander => None,
+    };
+    if let (false, Some(legal)) = (wanted_themes.is_empty(), scryfall_legal) {
+        let theme_in_pool = pool
+            .iter()
+            .filter(|c| {
+                identity_subset(&c.color_identity, &identity)
+                    && !c.type_line.to_ascii_lowercase().contains("land")
+                    && (card_matches_theme(c, selected_theme) || deep_finds.contains_key(&c.name.to_ascii_lowercase()))
+            })
+            .count();
+        if theme_in_pool < 40 {
+            progress(GenerationProgress::new(
+                32,
+                "Searching Scryfall",
+                format!("Only {theme_in_pool} cards here fit {}; searching Scryfall for more", wanted_themes.join(", ")),
+            ));
+            let mut queries: Vec<String> = Vec::new();
+            if options.ai_assist {
+                match crate::ai::scryfall_queries(&commanders, &wanted_themes) {
+                    Ok(q) => queries.extend(q),
+                    Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("[AI] couldn't write searches: {err:#}"))),
+                }
+            }
+            queries.extend(theme_queries(&wanted_themes));
+            let mut seen_queries = HashSet::new();
+            queries.retain(|q| seen_queries.insert(q.to_ascii_lowercase()));
+            let colors = if identity.is_empty() { "c".to_string() } else { identity.to_ascii_lowercase() };
+            let filter = format!(
+                "legal:{legal} id<={colors} -t:land{}",
+                if format == Format::Pdh { " r:common" } else { "" }
+            );
+            match crate::scryfall_search::client() {
+                Ok(client) => {
+                    let mut added = 0usize;
+                    for query in &queries {
+                        let full = crate::scryfall_search::compose(query, &filter);
+                        for page in 1..=2 {
+                            let body = match crate::scryfall_search::search_page(&client, &full, "edhrec", "auto", "cards", page) {
+                                Ok(Some(body)) => body,
+                                Ok(None) => break,
+                                Err(err) => {
+                                    logging::record("SCRYFALL", format!("THEME SEARCH FAILED • {full} • {err:#}"));
+                                    break;
+                                }
+                            };
+                            // Scryfall drops terms it doesn't understand
+                            // ("kw:mount") and searches with the rest, which
+                            // would match every card in the colours.
+                            if let Some(warn) = body.get("warnings").and_then(serde_json::Value::as_array).filter(|w| !w.is_empty()) {
+                                logging::record("SCRYFALL", format!("THEME SEARCH SKIPPED • {query} • {warn:?}"));
+                                break;
+                            }
+                            for name in body.get("data").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|c| c.get("name").and_then(serde_json::Value::as_str)) {
+                                let Some(card) = db.get_card(name)?.filter(|c| allowed(c)) else { continue };
+                                let key = card.name.to_ascii_lowercase();
+                                scryfall_theme.entry(key).or_insert_with(|| query.clone());
+                                if !pool.iter().any(|c| c.name.eq_ignore_ascii_case(&card.name)) {
+                                    pool.push(card);
+                                    added += 1;
+                                }
+                            }
+                            if !body.get("has_more").and_then(serde_json::Value::as_bool).unwrap_or(false) || scryfall_theme.len() >= 300 {
+                                break;
+                            }
+                        }
+                    }
+                    progress(GenerationProgress::new(
+                        32,
+                        "Searching Scryfall",
+                        format!(
+                            "{} searches • {} cards fit the play styles • {added} new to the pool • {}",
+                            queries.len(),
+                            scryfall_theme.len(),
+                            queries.join(" | ")
+                        ),
+                    ));
+                }
+                Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("skipped: {err:#}"))),
+            }
+        }
     }
 
     progress(GenerationProgress::new(
@@ -2026,7 +2124,8 @@ for template in relevant_templates
         .map(|card| {
             let roles = classify_card(card);
             let direct_theme = card_matches_theme(card, selected_theme)
-                || deep_finds.contains_key(&card.name.to_ascii_lowercase());
+                || deep_finds.contains_key(&card.name.to_ascii_lowercase())
+                || scryfall_theme.contains_key(&card.name.to_ascii_lowercase());
             let mechanic_match = mechanic_matchers.iter().any(|m| m.matches(card));
             let engine_match =
                 card_matches_engine(card, &commander_engine_terms) || mechanic_match;
@@ -2042,13 +2141,18 @@ for template in relevant_templates
                     reference_decks: reference_snapshot.deck_count(),
                     deep_find: deep_finds.get(&card.name.to_ascii_lowercase()).map(|f| f.score),
                     mechanic: mechanic_match,
-                    theme: card_matches_theme(card, selected_theme),
+                    theme: card_matches_theme(card, selected_theme)
+                        || scryfall_theme.contains_key(&card.name.to_ascii_lowercase()),
                     ai_key: ai_key.contains(&card.name.to_ascii_lowercase()),
                     roles,
                     bracket: target_bracket.bracket,
                     card_data: if format == Format::Pdh { "PDHREC" } else { "EDHREC" },
                 },
             );
+            let mut reasons = reasons;
+            if let Some(query) = scryfall_theme.get(&card.name.to_ascii_lowercase()) {
+                reasons.push(format!("found on Scryfall for the play style ({query})"));
+            }
             evidence.insert(card.name.clone(), (tier, reasons));
             let learned_support =
                 intelligence.support_for_card(card, roles);
@@ -2140,6 +2244,13 @@ for template in relevant_templates
         let mut order: Vec<usize> = (0..spell_pool.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(spell_pool[i].2));
         let mut chosen: Vec<usize> = order.iter().copied().take(candidate_count).collect();
+        // Every card that fits the play styles is on the list (best first, up
+        // to 150), even when little build data means it scores low.
+        for &i in order.iter().filter(|&&i| spell_pool[i].3).take(if small { 40 } else { 150 }) {
+            if !chosen.contains(&i) {
+                chosen.push(i);
+            }
+        }
         // Cards the AI named earlier are always on the list.
         for (i, (card, ..)) in spell_pool.iter().enumerate() {
             if ai_key.contains(&card.name.to_ascii_lowercase()) && !chosen.contains(&i) {
@@ -2202,6 +2313,8 @@ for template in relevant_templates
                 if target_bracket.bracket <= 2 { "; no early two-card combos, extra turns or mass land destruction" } else { "" },
             ),
             themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
+            player_themes: player_chose_theme,
+            theme_target: theme_preference_target.min(ask_for),
             budget: if budget.is_set() { budget.describe() } else { String::new() },
             role_targets: format!(
                 "ramp {}, card draw {}, interaction {}, tutors {}, board wipes {}, protection {}, recursion {}",
@@ -2356,7 +2469,7 @@ for template in relevant_templates
                 if *direct_theme && theme_cards < theme_preference_target {
                     90
                 } else if *direct_theme {
-                    if thin_evidence { 10 } else { 45 }
+                    if thin_evidence && !player_chose_theme { 10 } else { 45 }
                 } else {
                     0
                 };
@@ -4538,6 +4651,40 @@ fn theme_matcher(theme: &str) -> std::rc::Rc<ThemeMatcher> {
 
 /// Does the card fit any of the chosen themes ("Tokens + Treasure")?
 /// True when the card fits any of the selected play styles.
+/// Scryfall searches built from play-style names alone: the words in rules
+/// text, as a creature type for typal styles ("Elves" → t:elf), and as a
+/// Scryfall Tagger oracle tag ("Sacrifice Outlet" → otag:sacrifice-outlet).
+fn theme_queries(themes: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for theme in themes {
+        let t = theme.trim().to_ascii_lowercase();
+        let base = t.trim_end_matches(" typal").trim_end_matches(" tribal").trim();
+        if base.len() < 3 {
+            continue;
+        }
+        let singular = if let Some(stem) = base.strip_suffix("ves") {
+            format!("{stem}f")
+        } else if let Some(stem) = base.strip_suffix("ies") {
+            format!("{stem}y")
+        } else if base.ends_with("ss") {
+            base.to_string()
+        } else {
+            base.trim_end_matches('s').to_string()
+        };
+        let phrase = singular.replace(['"', '/', '\\'], "");
+        if phrase.contains(' ') {
+            out.push(format!("o:\"{phrase}\""));
+        } else {
+            // Whole word, so "mount" doesn't match "Mountain".
+            out.push(format!("o:/\\b{phrase}s?\\b/"));
+            out.push(format!("t:{phrase}"));
+            out.push(format!("kw:{phrase}"));
+        }
+        out.push(format!("otag:{}", base.replace(' ', "-").replace(['/', '+'], "")));
+    }
+    out
+}
+
 fn card_matches_theme(card: &Card, selected_theme: &str) -> bool {
     theme_list(selected_theme)
         .iter()
