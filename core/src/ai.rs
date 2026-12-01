@@ -1939,6 +1939,8 @@ pub struct DraftBrief<'a> {
     pub win_lines: Vec<String>,
     pub instructions: String,
     pub exclude: Vec<String>,
+    /// cEDH: the current tournament meta (Bracket 5), or empty.
+    pub meta: String,
     /// "Name | MV | type | roles | evidence | price | text" lines, best first.
     pub candidates: Vec<String>,
     pub slots: usize,
@@ -2048,7 +2050,7 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
          Role targets from how this commander's decks are built: {roles}\n\
          Already in the deck (don't pick these): {already}\n\
          How this commander's decks usually win: {wins}\n\
-         {instructions}{exclude}\n\
+         {instructions}{exclude}{meta}\n\
          CANDIDATES (name | mana value | type | roles | evidence | price | rules text). Evidence: EDHREC = share of this \
          commander's decks that run the card and its synergy with it; refs = reference decklists that run it; tier = \
          Commander Lab's rating; GC = Game Changer.\n{candidates}\n\n\
@@ -2083,6 +2085,15 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
             format!("The player's instructions (follow them): {}\n", brief.instructions.trim())
         },
         exclude = if brief.exclude.is_empty() { String::new() } else { format!("Never pick: {}\n", brief.exclude.join(", ")) },
+        meta = if brief.meta.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "cEDH meta check (EDHTop16 tournament results): {}\nBuild to beat this field: enough cheap interaction for the top decks' \
+                 win lines (cards marked \"meta answer\" are what those lists run), and a win as fast and resilient as theirs.\n",
+                brief.meta
+            )
+        },
         candidates = brief.candidates.join("\n"),
         slots = brief.slots,
     );

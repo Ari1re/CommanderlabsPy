@@ -165,6 +165,15 @@ pub fn standard_sources(
                 "Tournament-proven competitive lists. At Bracket 5 these are the primary evidence; casual decklists and EDHREC only break ties.",
             ),
         );
+        out.insert(
+            0,
+            DeckSource::automatic(
+                "EDHTop16",
+                "EDHTop16 (cEDH meta)",
+                "https://edhtop16.com/",
+                "cEDH tournament results: the commander's best tournament lists, its meta share and conversion, and the current meta's top decks and the interaction they run.",
+            ),
+        );
     }
 
     let themes = crate::archetype::theme_list(selected_theme);

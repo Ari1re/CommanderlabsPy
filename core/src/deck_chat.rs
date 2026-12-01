@@ -127,7 +127,7 @@ pub fn build_story(plan: Option<&GamePlan>, versions: &[crate::versions::Version
             }
             for note in plan.notes.iter().filter(|n| {
                 let l = n.to_ascii_lowercase();
-                l.starts_with("target power") || l.starts_with("ai draft") || l.starts_with("budget") || l.contains("validates as") || l.starts_with("selected play-style")
+                l.starts_with("target power") || l.starts_with("ai draft") || l.starts_with("cedh meta") || l.starts_with("budget") || l.contains("validates as") || l.starts_with("selected play-style")
             }) {
                 out.push_str(&format!("Note: {}\n", one_line(note, 400)));
             }

@@ -1782,6 +1782,37 @@ where
         }
     }
 
+    // Step 4d: the cEDH meta check (Bracket 5, paper Commander). EDHTop16's
+    // tournament results: the most-played decks, this commander's record,
+    // and the interaction the top decks' lists run. That interaction (in
+    // these colours) joins the pool and is favoured as "meta answers"; the
+    // AI draft is told what the field looks like.
+    let mut meta: Option<crate::cedh_meta::MetaReport> = None;
+    let mut meta_answers: HashMap<String, usize> = HashMap::new();
+    if target_bracket.bracket >= 5 && format == Format::Commander {
+        progress(GenerationProgress::new(32, "Checking the cEDH meta", "Reading tournament results on EDHTop16".to_string()));
+        let names: Vec<String> = commanders.iter().map(|c| c.name.clone()).collect();
+        let report = crate::cedh_meta::meta_report(&names, &identity, db, 6, 2);
+        for (name, lists) in &report.answers {
+            if let Some(card) = db.get_card(name)?.filter(|c| allowed(c)) {
+                meta_answers.insert(card.name.to_ascii_lowercase(), *lists);
+                if !pool.iter().any(|c| c.name.eq_ignore_ascii_case(&card.name)) {
+                    pool.push(card);
+                }
+            }
+        }
+        progress(GenerationProgress::new(
+            32,
+            "Checking the cEDH meta",
+            if report.field.is_empty() && report.decks_read == 0 {
+                format!("skipped: {}", report.problems.join("; "))
+            } else {
+                format!("{} • {} meta lists read • {} meta answers in these colours", report.summary(), report.decks_read, meta_answers.len())
+            },
+        ));
+        meta = Some(report);
+    }
+
     progress(GenerationProgress::new(
         32,
         "Candidate pool ready",
@@ -2310,6 +2341,9 @@ for template in relevant_templates
             if let Some(query) = scryfall_theme.get(&card.name.to_ascii_lowercase()) {
                 reasons.push(format!("found on Scryfall for the play style ({query})"));
             }
+            if let (Some(n), Some(m)) = (meta_answers.get(&card.name.to_ascii_lowercase()), &meta) {
+                reasons.push(format!("meta answer: in {n} of {} tournament lists of the top cEDH decks", m.decks_read));
+            }
             evidence.insert(card.name.clone(), (tier, reasons));
             let learned_support =
                 intelligence.support_for_card(card, roles);
@@ -2342,6 +2376,8 @@ for template in relevant_templates
             // EDHREC-core bonus; avoided cards drop below most utility.
             let key = card.name.to_ascii_lowercase();
             let ai_bonus = if ai_key.contains(&key) { 120 } else if ai_avoid.contains(&key) { -120 } else { 0 };
+            // cEDH: interaction the meta's top lists run, by how many run it.
+            let meta_bonus = meta_answers.get(&key).map(|n| 40 + (*n as i32 * 8).min(60)).unwrap_or(0);
 
             // The fixed part of a card's score, summed from independent pieces:
             // AI key/avoid (±120) + evidence tiers (deep learning only) + popularity
@@ -2351,6 +2387,7 @@ for template in relevant_templates
             // `support`, the tiers and again as `edhrec_need` below). A per-card
             // breakdown in the report would make re-tuning much easier.
             let score = ai_bonus
+                + meta_bonus
                 + if deep { tier_bonus } else { 0 }
                 + base_card_score(card, &tags)
                 + target_bracket.fast_mana_score(card, roles)
@@ -2437,6 +2474,9 @@ for template in relevant_templates
                 if card.game_changer {
                     ev.push("GC".into());
                 }
+                if let (Some(n), Some(m)) = (meta_answers.get(&card.name.to_ascii_lowercase()), &meta) {
+                    ev.push(format!("meta answer {n}/{}", m.decks_read));
+                }
                 let price = crate::budget::known_price(card).map(|p| format!("${p:.2}")).unwrap_or_else(|| "?".into());
                 let mut role_list = crate::deck_chat::role_names(roles);
                 if role_list.is_empty() {
@@ -2485,6 +2525,7 @@ for template in relevant_templates
                 .collect(),
             instructions: requests.instructions.clone(),
             exclude: requests.exclude.clone(),
+            meta: meta.as_ref().map(|m| m.summary()).unwrap_or_default(),
             candidates,
             slots: ask_for,
         };
@@ -3406,6 +3447,30 @@ notes.insert(
             edhrec_core_cards
         ),
     );
+    // cEDH: the meta check, and which meta answers made the final list.
+    if let Some(m) = &meta {
+        if m.field.is_empty() && m.decks_read == 0 {
+            notes.push(format!(
+                "cEDH meta check: couldn't read EDHTop16 ({}), so this list isn't checked against the current tournament meta.",
+                m.problems.join("; ")
+            ));
+        } else {
+            let in_deck: Vec<String> = m
+                .answers
+                .iter()
+                .filter(|(n, _)| deck.main.iter().any(|e| e.name.eq_ignore_ascii_case(n)))
+                .map(|(n, _)| n.clone())
+                .collect();
+            notes.push(format!(
+                "cEDH meta check (EDHTop16): {} The deck runs {} of the {} meta answers{}.",
+                m.summary(),
+                in_deck.len(),
+                m.answers.len(),
+                if in_deck.is_empty() { String::new() } else { format!(": {}", in_deck.join(", ")) },
+            ));
+        }
+    }
+
     // Arena has no dollar prices: say roughly what the deck costs in
     // wildcards (by each card's usual rarity; Arena's own can differ).
     if format.is_arena() {
@@ -3648,6 +3713,17 @@ notes.insert(
             status: spellbook_status.to_string(),
             detail: format!("{spellbook_found} combo(s) with this commander"),
         });
+        if let Some(m) = &meta {
+            report_sources.push(SourceLine {
+                name: "EDHTop16 (cEDH meta)".into(),
+                status: if m.decks_read > 0 || !m.field.is_empty() { "used".into() } else { "failed".into() },
+                detail: if m.problems.is_empty() {
+                    format!("{} top decks • {} meta lists • {} meta answers", m.field.len(), m.decks_read, m.answers.len())
+                } else {
+                    m.problems.join("; ")
+                },
+            });
+        }
         report_sources.push(SourceLine { name: "Rules-text search".into(), status: status(deep_finds.len()), detail: format!("{} matching cards", deep_finds.len()) });
         report_sources.push(SourceLine {
             name: "Commander's rules text".into(),

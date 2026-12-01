@@ -573,6 +573,12 @@ pub fn gather_reference_decks(
     }
 
     if bracket >= 5 && !pdh {
+        // The commander's best tournament lists (EDHTop16) come first: they
+        // show what wins in the current meta.
+        let tournament = crate::cedh_meta::commander_reference_decks(commander_names, 12);
+        logging::record("REF", format!("EDHTOP16 TOURNAMENT LISTS • usable={}", tournament.len()));
+        decks.extend(tournament);
+
         let cedh = fetch_cedh_ddb_references(
             commander_names,
             CEDH_REFERENCE_LIMIT,

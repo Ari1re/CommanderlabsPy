@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.41.0
+
+- **cEDH decks are checked against the tournament meta.** Bracket 5 builds (Commander) now read EDHTop16's cEDH tournament results:
+  - **This commander's best tournament lists** are the main evidence for the build, ahead of the cEDH Decklist Database and casual lists.
+  - **Its record:** meta share, entries and top-cut conversion, or a plain note when it hasn't shown up in recent large events.
+  - **The field:** the most-played decks of the last 6 months (events of 50+ players), with tournament lists sampled from the top 6.
+  - **Meta answers:** the interaction those lists run most (counterspells, removal, protection) in your colors joins the pool and is favored by how many lists run it. Each pick's reason says so ("meta answer: in 9 of 12 tournament lists").
+  - **AI draft:** it's told the field and asked to build to beat it, with enough cheap interaction for the top decks' wins and a win as fast as theirs.
+  - **Deck notes and the deck agent** get a cEDH meta check: the top decks, this commander's record, and which meta answers made the list.
+  - **Meta matchups:** the agent's matchup test now uses the sampled meta lists as opponents, not just other lists of your own commander.
+  - **Reliability:** EDHTop16's API only takes query ids from the site's own code, which change when the site updates, so Commander Lab reads its public pages instead. Card names count only when they match your card data. Pages are cached (the meta for 12 hours, tournament lists for good). If EDHTop16 can't be reached, the deck is still built and the notes say it wasn't checked against the meta.
+
 ## 0.40.1
 
 - **Fixed: commanders with no play styles, or only "Legends".** Being legendary counted as a play style, and every commander is legendary. So when EDHREC had nothing for a commander (new, or rarely played), the Build screen often offered just "Legends", and a deck built with no play style picked could end up built around legends. Now:
