@@ -1082,6 +1082,11 @@ pub struct GenerationOptions {
     pub engine: crate::deep_generation::GenerationEngine,
     /// Cards, combos and instructions the player asked for.
     pub requests: BuildRequests,
+    /// Unique generation: no popularity data (EDHREC, decklists, staples);
+    /// the AI model finds cards with Scryfall searches from the commander's
+    /// rules text and drafts the deck from rules text alone. Turns AI help
+    /// on. Slower.
+    pub unique: bool,
 }
 
 /// Shortcut: Commander format, no budget, default engine (deep learning).
@@ -1188,6 +1193,8 @@ pub fn generate_deck_with_options<F>(
 where
     F: FnMut(GenerationProgress),
 {
+    // Unique generation is the AI model's build: it needs the AI on.
+    let options = GenerationOptions { ai_assist: options.ai_assist || options.unique, ..options };
     // Step 0: refuse what this builder can't do (Highlander has its own
     // builder; PDH needs the newer card data with format legalities).
     let format = options.format;
@@ -1451,7 +1458,7 @@ where
     }
     // The player's own play styles keep their full weight even when there's
     // little build data (a new commander); automatic ones are toned down then.
-    let player_chose_theme = !selected_theme.trim().is_empty();
+    let player_chose_theme = !selected_theme.trim().is_empty() || options.unique;
     let auto_theme_spec;
     let selected_theme = if selected_theme.trim().is_empty() && !theme_lines.is_empty() {
         auto_theme_spec = theme_lines.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(crate::archetype::THEME_SEPARATOR);
@@ -1544,10 +1551,15 @@ where
         )
     }))?;
 
-    // Generation and AI Agent share the learned commander model.
-    let reference_snapshot = intelligence.references.clone();
-    let edhrec_build_cards = intelligence.edhrec_cards.clone();
-    let edhrec_signals = intelligence.edhrec_by_name.clone();
+    // Generation and AI Agent share the learned commander model. Unique
+    // generation drops what other players run (EDHREC, reference decks), so
+    // nothing pulls the list toward the usual build; role targets and the
+    // commander's engine terms stay.
+    let (reference_snapshot, edhrec_build_cards, edhrec_signals) = if options.unique {
+        (Default::default(), Default::default(), Default::default())
+    } else {
+        (intelligence.references.clone(), intelligence.edhrec_cards.clone(), intelligence.edhrec_by_name.clone())
+    };
     let commander_engine_terms = intelligence.engine_terms.clone();
 
     progress(GenerationProgress::new(
@@ -1694,6 +1706,9 @@ where
     // play styles' own words. Results are limited to the commander's colours
     // and the format, join the pool, and count as fitting the play style.
     let mut scryfall_theme: HashMap<String, String> = HashMap::new();
+    // Unique generation: every card its searches found (synergy and roles),
+    // which is what the AI drafts from.
+    let mut unique_found: HashMap<String, String> = HashMap::new();
     let wanted_themes: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
     let scryfall_legal = match format {
         Format::Commander => Some("commander"),
@@ -1701,31 +1716,49 @@ where
         Format::Pdh => Some("paupercommander"),
         Format::Canlander => None,
     };
-    if let (false, Some(legal)) = (wanted_themes.is_empty(), scryfall_legal) {
-        let theme_in_pool = pool
-            .iter()
-            .filter(|c| {
-                identity_subset(&c.color_identity, &identity)
-                    && !c.type_line.to_ascii_lowercase().contains("land")
-                    && (card_matches_theme(c, selected_theme) || deep_finds.contains_key(&c.name.to_ascii_lowercase()))
-            })
-            .count();
-        if theme_in_pool < 40 {
+    if let Some(legal) = scryfall_legal {
+        let theme_in_pool = if wanted_themes.is_empty() {
+            0
+        } else {
+            pool.iter()
+                .filter(|c| {
+                    identity_subset(&c.color_identity, &identity)
+                        && !c.type_line.to_ascii_lowercase().contains("land")
+                        && (card_matches_theme(c, selected_theme) || deep_finds.contains_key(&c.name.to_ascii_lowercase()))
+                })
+                .count()
+        };
+        let thin_theme = !wanted_themes.is_empty() && theme_in_pool < 40;
+        if thin_theme || options.unique {
             progress(GenerationProgress::new(
                 32,
                 "Searching Scryfall",
-                format!("Only {theme_in_pool} cards here fit {}; searching Scryfall for more", wanted_themes.join(", ")),
+                if options.unique {
+                    "Unique generation: the AI model is reading the commander's rules text and writing Scryfall searches".to_string()
+                } else {
+                    format!("Only {theme_in_pool} cards here fit {}; searching Scryfall for more", wanted_themes.join(", "))
+                },
             ));
-            let mut queries: Vec<String> = Vec::new();
-            if options.ai_assist {
+            // (search, Scryfall sort order, counts as fitting the play style)
+            let mut queries: Vec<(String, &str, bool)> = Vec::new();
+            if options.unique {
+                match crate::ai::unique_scryfall_queries(&commanders, &wanted_themes) {
+                    Ok(q) => queries.extend(q.into_iter().map(|q| (q, "released", true))),
+                    Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("[AI] couldn't write searches: {err:#}"))),
+                }
+                // Every role the deck needs, cheapest first rather than most
+                // played, so the AI sees options beyond the usual staples.
+                queries.extend(UNIQUE_ROLE_QUERIES.iter().map(|q| (q.to_string(), "cmc", false)));
+            } else if options.ai_assist {
                 match crate::ai::scryfall_queries(&commanders, &wanted_themes) {
-                    Ok(q) => queries.extend(q),
+                    Ok(q) => queries.extend(q.into_iter().map(|q| (q, "edhrec", true))),
                     Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("[AI] couldn't write searches: {err:#}"))),
                 }
             }
-            queries.extend(theme_queries(&wanted_themes));
+            let theme_order = if options.unique { "released" } else { "edhrec" };
+            queries.extend(theme_queries(&wanted_themes).into_iter().map(|q| (q, theme_order, true)));
             let mut seen_queries = HashSet::new();
-            queries.retain(|q| seen_queries.insert(q.to_ascii_lowercase()));
+            queries.retain(|(q, ..)| seen_queries.insert(q.to_ascii_lowercase()));
             let colors = if identity.is_empty() { "c".to_string() } else { identity.to_ascii_lowercase() };
             let filter = format!(
                 "legal:{legal} id<={colors} -t:land{}",
@@ -1734,10 +1767,11 @@ where
             match crate::scryfall_search::client() {
                 Ok(client) => {
                     let mut added = 0usize;
-                    for query in &queries {
+                    for (query, order, theme) in &queries {
                         let full = crate::scryfall_search::compose(query, &filter);
-                        for page in 1..=2 {
-                            let body = match crate::scryfall_search::search_page(&client, &full, "edhrec", "auto", "cards", page) {
+                        let pages = if *theme { 2 } else { 1 };
+                        for page in 1..=pages {
+                            let body = match crate::scryfall_search::search_page(&client, &full, order, "auto", "cards", page) {
                                 Ok(Some(body)) => body,
                                 Ok(None) => break,
                                 Err(err) => {
@@ -1755,13 +1789,19 @@ where
                             for name in body.get("data").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|c| c.get("name").and_then(serde_json::Value::as_str)) {
                                 let Some(card) = db.get_card(name)?.filter(|c| allowed(c)) else { continue };
                                 let key = card.name.to_ascii_lowercase();
-                                scryfall_theme.entry(key).or_insert_with(|| query.clone());
+                                if *theme {
+                                    scryfall_theme.entry(key.clone()).or_insert_with(|| query.clone());
+                                }
+                                if options.unique {
+                                    unique_found.entry(key).or_insert_with(|| query.clone());
+                                }
                                 if !pool.iter().any(|c| c.name.eq_ignore_ascii_case(&card.name)) {
                                     pool.push(card);
                                     added += 1;
                                 }
                             }
-                            if !body.get("has_more").and_then(serde_json::Value::as_bool).unwrap_or(false) || scryfall_theme.len() >= 300 {
+                            let cap = if options.unique { 400 } else { 300 };
+                            if !body.get("has_more").and_then(serde_json::Value::as_bool).unwrap_or(false) || scryfall_theme.len() >= cap {
                                 break;
                             }
                         }
@@ -1770,10 +1810,11 @@ where
                         32,
                         "Searching Scryfall",
                         format!(
-                            "{} searches • {} cards fit the play styles • {added} new to the pool • {}",
+                            "{} searches • {} cards fit the play styles{} • {added} new to the pool • {}",
                             queries.len(),
                             scryfall_theme.len(),
-                            queries.join(" | ")
+                            if options.unique { format!(" • {} cards found in all", unique_found.len()) } else { String::new() },
+                            queries.iter().map(|(q, ..)| q.as_str()).collect::<Vec<_>>().join(" | ")
                         ),
                     ));
                 }
@@ -2434,10 +2475,36 @@ for template in relevant_templates
         let slots = spell_target - main.len();
         // The small built-in model gets a short list and drafts the core;
         // the algorithm fills the rest.
-        let (candidate_count, ask_for) = if small { (70, slots.min(25)) } else { (220, slots) };
+        let (candidate_count, ask_for) = if small { (70, slots.min(25)) } else if options.unique { (360, slots) } else { (220, slots) };
         let mut order: Vec<usize> = (0..spell_pool.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(spell_pool[i].2));
-        let mut chosen: Vec<usize> = order.iter().copied().take(candidate_count).collect();
+        let mut chosen: Vec<usize> = if options.unique {
+            // What the searches found, plus cards fitting the play styles or
+            // the commander's engine, in no particular order (a stable
+            // shuffle), so list position says nothing about popularity.
+            let mut picked: Vec<usize> = (0..spell_pool.len())
+                .filter(|&i| {
+                    let (card, _, _, theme, engine, ..) = spell_pool[i];
+                    unique_found.contains_key(&card.name.to_ascii_lowercase()) || theme || engine
+                })
+                .collect();
+            let hash = |s: &str| s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+            picked.sort_by_key(|&i| hash(&spell_pool[i].0.name));
+            picked.truncate(candidate_count);
+            if picked.len() < 120 {
+                for &i in order.iter() {
+                    if picked.len() >= 200 {
+                        break;
+                    }
+                    if !picked.contains(&i) {
+                        picked.push(i);
+                    }
+                }
+            }
+            picked
+        } else {
+            order.iter().copied().take(candidate_count).collect()
+        };
         // Every card that fits the play styles is on the list (best first, up
         // to 150), even when little build data means it scores low.
         for &i in order.iter().filter(|&&i| spell_pool[i].3).take(if small { 40 } else { 150 }) {
@@ -2490,7 +2557,7 @@ for template in relevant_templates
                     role_list.join(", "),
                     if ev.is_empty() { "-".into() } else { ev.join(", ") },
                     price,
-                    crate::deck_chat::one_line(&card.oracle_text, if small { 90 } else { 160 }),
+                    crate::deck_chat::one_line(&card.oracle_text, if small { 90 } else if options.unique { 260 } else { 160 }),
                 )
             })
             .collect();
@@ -2526,6 +2593,7 @@ for template in relevant_templates
             instructions: requests.instructions.clone(),
             exclude: requests.exclude.clone(),
             meta: meta.as_ref().map(|m| m.summary()).unwrap_or_default(),
+            unique: options.unique,
             candidates,
             slots: ask_for,
         };
@@ -2594,7 +2662,7 @@ for template in relevant_templates
     // Deep learning: a power floor. Before synergy picks, reserve slots for
     // the format's most-played staples and Game Changers in these colors,
     // more at higher brackets (the bracket's Game Changer limit holds).
-    if deep {
+    if deep && !options.unique {
         let quota = match target_bracket.bracket {
             1 => 0,
             2 => 4,
@@ -3447,6 +3515,38 @@ notes.insert(
             edhrec_core_cards
         ),
     );
+    // Unique generation: how it was built and how far it is from the usual
+    // list (the commander's EDHREC cards were left out of the build but are
+    // still known, so the deck can be compared with them).
+    if options.unique {
+        let spells: Vec<&DeckEntry> = deck
+            .main
+            .iter()
+            .filter(|e| db.get_card(&e.name).ok().flatten().is_some_and(|c| !c.type_line.to_ascii_lowercase().contains("land")))
+            .collect();
+        let off_list = spells.iter().filter(|e| !intelligence.edhrec_by_name.contains_key(&e.name.to_ascii_lowercase())).count();
+        notes.insert(
+            2.min(notes.len()),
+            match &ai_draft {
+                Some(draft) => format!(
+                    "Unique generation: built without popularity data (no EDHREC or decklists). {} wrote Scryfall searches from the commander's rules text ({} cards found) and drafted {} of the spells from their rules text. {}",
+                    draft.model,
+                    unique_found.len(),
+                    ai_drafted.len(),
+                    if intelligence.edhrec_by_name.is_empty() {
+                        "EDHREC has no list for this commander to compare with.".to_string()
+                    } else {
+                        format!("{off_list} of the deck's {} spells aren't on EDHREC's list for this commander.", spells.len())
+                    },
+                ),
+                None => format!(
+                    "Unique generation: the AI model couldn't draft the deck, so Commander Lab built it from the Scryfall searches without popularity data. {off_list} of the deck's {} spells aren't on EDHREC's list for this commander.",
+                    spells.len()
+                ),
+            },
+        );
+    }
+
     // cEDH: the meta check, and which meta answers made the final list.
     if let Some(m) = &meta {
         if m.field.is_empty() && m.decks_read == 0 {
@@ -3713,6 +3813,13 @@ notes.insert(
             status: spellbook_status.to_string(),
             detail: format!("{spellbook_found} combo(s) with this commander"),
         });
+        if options.unique {
+            report_sources.push(SourceLine {
+                name: "Unique generation".into(),
+                status: "used".into(),
+                detail: format!("{} cards from Scryfall searches; EDHREC and decklists left out", unique_found.len()),
+            });
+        }
         if let Some(m) = &meta {
             report_sources.push(SourceLine {
                 name: "EDHTop16 (cEDH meta)".into(),
@@ -4884,6 +4991,26 @@ fn theme_matcher(theme: &str) -> std::rc::Rc<ThemeMatcher> {
 
 /// Does the card fit any of the chosen themes ("Tokens + Treasure")?
 /// True when the card fits any of the selected play styles.
+/// Unique generation's role searches: every job a deck needs, so the AI
+/// has real options for each (Scryfall Tagger tags, with rules-text
+/// fallbacks; a search Scryfall can't read is skipped).
+const UNIQUE_ROLE_QUERIES: &[&str] = &[
+    "otag:ramp",
+    "otag:draw",
+    "otag:removal",
+    "otag:counterspell",
+    "otag:sweeper",
+    "otag:tutor",
+    "otag:recursion",
+    "otag:protection",
+    "o:\"add {\" -t:creature mv<=3",
+    "o:\"draw a card\" mv<=3",
+    "o:\"destroy target\" mv<=3",
+    "o:\"exile target\" mv<=3",
+    "o:\"counter target spell\"",
+    "o:\"search your library\" mv<=3",
+];
+
 /// Scryfall searches built from play-style names alone: the words in rules
 /// text, as a creature type for typal styles ("Elves" → t:elf), and as a
 /// Scryfall Tagger oracle tag ("Sacrifice Outlet" → otag:sacrifice-outlet).

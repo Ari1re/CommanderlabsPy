@@ -42,6 +42,8 @@ Things to work on:
   let buildFormat = $derived<FormatId>(format === 'commander' && arena ? 'brawl' : format);
   let deep = $state(false);
   let aiAssist = $state(false);
+  /** Unique generation: the AI builds from Scryfall and rules text only. */
+  let unique = $state(false);
   /** Your requests: pet cards, combos to include, cards to leave out, instructions. */
   let include = $state<string[]>([]);
   let combos = $state<string[][]>([]);
@@ -219,7 +221,8 @@ Things to work on:
           bracket,
           format: buildFormat,
           deep_search: deep,
-          ai_assist: aiReady && aiAssist && format !== 'canlander',
+          ai_assist: aiReady && (aiAssist || unique) && format !== 'canlander',
+          unique: aiReady && unique && format !== 'canlander',
           colors: colorSpec,
           budget_total: arena ? null : total,
           budget_card: arena ? null : cardCap,
@@ -545,6 +548,27 @@ Things to work on:
             </span>
           </span>
         </label>
+        <label class="deep panel">
+          <input
+            type="checkbox"
+            bind:checked={unique}
+            onchange={() => {
+              if (unique) aiAssist = true;
+            }}
+          />
+          <span>
+            <b>Unique generation</b>
+            <span class="small dim">
+              Skips what other players run (EDHREC, decklists, the usual staples). The AI model reads your commander's
+              rules text, searches Scryfall for cards that work with it, including unusual ones, and builds the deck
+              from their rules text, so you get your own take instead of the cookie-cutter list. Legality, colors,
+              bracket and budget are still checked. Turns on "Let the AI model help".
+            </span>
+            {#if unique}
+              <span class="warn small">Takes longer: a dozen or more Scryfall searches and a bigger AI draft, often a few minutes.</span>
+            {/if}
+          </span>
+        </label>
       {/if}
 
       {#if failed}
@@ -710,6 +734,13 @@ Things to work on:
   }
   .input-wrap .input {
     width: 8rem;
+  }
+  .warn {
+    color: var(--warn, var(--brass));
+    display: inline-flex;
+    gap: 0.3rem;
+    align-items: center;
+    margin-top: 0.2rem;
   }
   .deep {
     display: flex;

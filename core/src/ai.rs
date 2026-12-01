@@ -1941,6 +1941,8 @@ pub struct DraftBrief<'a> {
     pub exclude: Vec<String>,
     /// cEDH: the current tournament meta (Bracket 5), or empty.
     pub meta: String,
+    /// Unique generation: no popularity data; build from rules text.
+    pub unique: bool,
     /// "Name | MV | type | roles | evidence | price | text" lines, best first.
     pub candidates: Vec<String>,
     pub slots: usize,
@@ -2020,6 +2022,42 @@ pub fn suggest_play_styles(commanders: &[crate::data::Card]) -> Result<Vec<(Stri
         .collect())
 }
 
+/// Unique generation's searches: the AI reads the commander's rules text and
+/// writes Scryfall searches for its synergies, including unusual angles a
+/// typical list misses (8 to 12). Commander Lab adds the colour, legality
+/// and no-lands filters, and searches for each role the deck needs.
+pub fn unique_scryfall_queries(commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
+    let ai = LocalAi::connect()?;
+    let commander_text = commanders
+        .iter()
+        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let prompt = format!(
+        "Commander:\n{commander_text}\n\nPlay styles: {themes}.\n\
+         We're building a UNIQUE deck for this commander from the rules text, not the usual popular list. Read the \
+         commander's abilities and write 8 to 12 Scryfall search queries that find nonland cards that work with them: \
+         direct payoffs and enablers, cards that trigger or abuse its abilities, and less obvious angles (odd card \
+         types, older or overlooked mechanics, cards that combine with each other around this commander).\n\
+         Use Scryfall syntax: o:\"rules text\" (quote phrases), o:/regex/, t:type, kw:keyword, otag:tag (Scryfall Tagger \
+         oracle tags), mv<=3, pow>=4, and or / parentheses. Don't add colour, legality, format or price filters: they're \
+         added for you. Keep each query focused enough to return under a few hundred cards.\n\
+         Reply with JSON shaped like: {{\"queries\": [\"o:\\\"whenever you sacrifice\\\"\", \"otag:sacrifice-outlet\"]}}",
+        themes = if themes.is_empty() { "none chosen — find the commander's own".to_string() } else { themes.join(", ") },
+    );
+    let value = ai.chat_json("You write Scryfall search queries for deckbuilding. Answer only with JSON.", &prompt)?;
+    Ok(value
+        .get("queries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty() && q.len() <= 200)
+        .take(12)
+        .collect())
+}
+
 /// Is the configured AI the small built-in one? (It gets a shorter draft.)
 pub fn uses_small_model() -> bool {
     let config = AiConfig::load_or_create();
@@ -2054,8 +2092,7 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
          CANDIDATES (name | mana value | type | roles | evidence | price | rules text). Evidence: EDHREC = share of this \
          commander's decks that run the card and its synergy with it; refs = reference decklists that run it; tier = \
          Commander Lab's rating; GC = Game Changer.\n{candidates}\n\n\
-         Choose exactly {slots} spells for the deck from CANDIDATES. Use the evidence: favour cards with high synergy and \
-         play rate for this commander, cards that fit the play styles and how the deck wins, and meet the role targets \
+         Choose exactly {slots} spells for the deck from CANDIDATES. {approach} Meet the role targets \
          (ramp, card draw, interaction, board wipes, protection, recursion, tutors). Keep the mana curve playable. \
          Respect the bracket rules and the budget.\n\
          Reply with JSON shaped like this example (different content):\n\
@@ -2096,6 +2133,16 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
         },
         candidates = brief.candidates.join("\n"),
         slots = brief.slots,
+        approach = if brief.unique {
+            "This is a UNIQUE build: popularity data (EDHREC, other players' decklists) was left out on purpose and the list \
+             is in no particular order. Build from the rules text: find synergies with the commander and between cards, \
+             including unusual ones a typical list would miss, and give the deck its own identity. Don't fill it with the \
+             usual staples just because they're common; use a well-known staple only when nothing else in the list does \
+             that job as well for this deck. The deck must still work: a clear way to win and enough support to get there."
+        } else {
+            "Use the evidence: favour cards with high synergy and play rate for this commander, cards that fit the play \
+             styles and how the deck wins."
+        },
     );
     let value = ai.chat_json(system, &prompt)?;
     // Accept {"card","why"} objects, plain names, or "Name — why" strings.

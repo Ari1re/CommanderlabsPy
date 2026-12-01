@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.0
+
+- **Unique generation.** A new toggle on the Build screen for a deck that's your own take instead of the cookie-cutter list:
+  - What other players run is left out: EDHREC's card data, reference decklists and the "most-played staples" floor.
+  - The AI model reads the commander's rules text and writes 8–12 Scryfall searches for cards that work with it, including unusual angles. Commander Lab adds searches for every role a deck needs (ramp, draw, removal, counterspells, sweepers, tutors, recursion, protection), cheapest first rather than most played.
+  - The AI drafts the deck from those cards' rules text, in no popularity order, and is told to give it its own identity and to use a well-known staple only when nothing else does the job as well.
+  - Legality, colors, bracket, budget and deck integrity are still checked. The notes say how many cards the searches found and, when EDHREC knows the commander, how many spells aren't on its usual list.
+  - It turns on **Let the AI model help** and takes longer: a dozen or more Scryfall searches and a bigger AI draft, often a few minutes. In a test, a unique Krenko deck shared 6 of 65 spells with a normal build, and its spells averaged an EDHREC rank of about 6,900 against about 1,550.
+
 ## 0.41.0
 
 - **cEDH decks are checked against the tournament meta.** Bracket 5 builds (Commander) now read EDHTop16's cEDH tournament results:

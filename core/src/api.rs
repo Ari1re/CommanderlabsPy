@@ -495,6 +495,7 @@ impl Engine {
                             .unwrap_or_else(|| read_settings().get("generation").and_then(Value::as_str).unwrap_or_default().to_string()),
                     ),
                     requests: opt(a, "requests").unwrap_or_default(),
+                    unique: opt(a, "unique").unwrap_or(false),
                 },
                 opt(a, "colors").unwrap_or_default(),
             )? })),
