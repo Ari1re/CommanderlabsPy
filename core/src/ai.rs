@@ -2058,6 +2058,58 @@ pub fn unique_scryfall_queries(commanders: &[crate::data::Card], themes: &[Strin
         .collect())
 }
 
+/// Unique generation, pass 1: from everything the Scryfall searches found
+/// (top 500 by value, short rules text), the AI shortlists the `keep`
+/// strongest for this deck, judged on the rules text. Pass 2
+/// ([`draft_spells`]) builds the deck from the shortlist.
+pub fn shortlist_spells(
+    commanders: &[crate::data::Card],
+    themes: &[String],
+    role_targets: &str,
+    instructions: &str,
+    candidates: &[String],
+    keep: usize,
+) -> Result<Vec<String>> {
+    let ai = LocalAi::connect()?;
+    let commander_text = commanders
+        .iter()
+        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let prompt = format!(
+        "Commander:\n{commander_text}\n\nPlay styles: {themes}\nRole targets for the finished deck: {role_targets}\n{instructions}\n\
+         This is pass 1 of 2 of a UNIQUE build (no popularity data on purpose). Below are {n} cards found by searching \
+         Scryfall for this commander (name | mana value | type | roles | notes | price | rules text), in no particular order.\n\
+         {list}\n\n\
+         Shortlist the {keep} strongest cards for this deck, judged on their rules text: how well they work with the \
+         commander and the play styles, how they combine with each other, power for their mana cost, and enough options \
+         for every role (ramp, card draw, interaction, board wipes, protection, ways to win). Prefer interesting, \
+         effective cards over generic filler. Use the names exactly as listed.\n\
+         Reply with JSON like: {{\"shortlist\": [\"Card Name\", \"Another Card\"]}}",
+        themes = if themes.is_empty() { "the commander's own".to_string() } else { themes.join(", ") },
+        instructions = if instructions.trim().is_empty() { String::new() } else { format!("The player's instructions: {}\n", instructions.trim()) },
+        n = candidates.len(),
+        list = candidates.join("\n"),
+    );
+    let value = ai.chat_json(
+        "You are an expert Magic: The Gathering Commander deckbuilder evaluating cards by their rules text. Answer only with JSON.",
+        &prompt,
+    )?;
+    let names: Vec<String> = value
+        .get("shortlist")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().or_else(|| v.get("card").and_then(Value::as_str)))
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Err(anyhow!("The AI model's shortlist was empty."));
+    }
+    Ok(names)
+}
+
 /// Is the configured AI the small built-in one? (It gets a shorter draft.)
 pub fn uses_small_model() -> bool {
     let config = AiConfig::load_or_create();

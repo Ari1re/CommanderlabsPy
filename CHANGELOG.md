@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.1
+
+- **Unique generation judges every card it finds, in two passes.** When the Scryfall searches found more cards than the AI's list could hold, the list used to be cut by a fixed shuffle, so strong synergy cards could be dropped unseen. Now:
+  - **Value ranking.** Every card found is scored with no popularity in it: fit to your play styles and the commander's engine, how many of the AI's synergy searches found it (several means it fits from several angles), the roles the deck needs, and mana efficiency.
+  - **Pass 1, shortlist.** The AI reviews the top 500 by value (short rules text each) and shortlists the ~130 strongest for this deck. Commander Lab then makes sure every role (ramp, draw, interaction, wipes, protection) still has options on the shortlist.
+  - **Pass 2, draft.** The AI builds the deck from the shortlist with full rules text, as before.
+  - If the shortlist step fails, the draft uses the 360 most valuable cards. In a test, 869 cards were found, 500 reviewed, 141 shortlisted and 63 drafted.
+
 ## 0.42.0
 
 - **Unique generation.** A new toggle on the Build screen for a deck that's your own take instead of the cookie-cutter list:

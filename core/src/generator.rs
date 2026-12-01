@@ -1709,6 +1709,9 @@ where
     // Unique generation: every card its searches found (synergy and roles),
     // which is what the AI drafts from.
     let mut unique_found: HashMap<String, String> = HashMap::new();
+    // How many of the AI's synergy searches found each card: a card several
+    // searches turn up fits the commander from several angles.
+    let mut synergy_hits: HashMap<String, u32> = HashMap::new();
     let wanted_themes: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
     let scryfall_legal = match format {
         Format::Commander => Some("commander"),
@@ -1791,6 +1794,9 @@ where
                                 let key = card.name.to_ascii_lowercase();
                                 if *theme {
                                     scryfall_theme.entry(key.clone()).or_insert_with(|| query.clone());
+                                    if page == 1 {
+                                        *synergy_hits.entry(key.clone()).or_default() += 1;
+                                    }
                                 }
                                 if options.unique {
                                     unique_found.entry(key).or_insert_with(|| query.clone());
@@ -2478,19 +2484,178 @@ for template in relevant_templates
         let (candidate_count, ask_for) = if small { (70, slots.min(25)) } else if options.unique { (360, slots) } else { (220, slots) };
         let mut order: Vec<usize> = (0..spell_pool.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(spell_pool[i].2));
+        // One candidate line: name | MV | type | roles | evidence | price | text.
+        let line = |i: usize, text_len: usize| -> String {
+            let (card, roles, _, direct_theme, engine_match, refs, _) = spell_pool[i];
+            let mut ev = Vec::new();
+            if let Some(sig) = edhrec_signals.get(&card.name.to_ascii_lowercase()) {
+                ev.push(format!("EDHREC {:.0}% syn {:+.0}%", sig.inclusion_pct(), sig.synergy * 100.0));
+            }
+            if refs > 0 {
+                ev.push(format!("refs {refs}/{}", reference_snapshot.deck_count()));
+            }
+            if let Some((Some(tier), _)) = evidence.get(&card.name) {
+                ev.push(format!("tier {}", tier.label()));
+            }
+            if direct_theme {
+                ev.push("theme".into());
+            }
+            if engine_match {
+                ev.push("commander engine".into());
+            }
+            if card.game_changer {
+                ev.push("GC".into());
+            }
+            if let (Some(n), Some(m)) = (meta_answers.get(&card.name.to_ascii_lowercase()), &meta) {
+                ev.push(format!("meta answer {n}/{}", m.decks_read));
+            }
+            let price = crate::budget::known_price(card).map(|p| format!("${p:.2}")).unwrap_or_else(|| "?".into());
+            let mut role_list = crate::deck_chat::role_names(roles);
+            if role_list.is_empty() {
+                role_list.push("value");
+            }
+            format!(
+                "{} | {} | {} | {} | {} | {} | {}",
+                card.name,
+                card.cmc,
+                card.type_line,
+                role_list.join(", "),
+                if ev.is_empty() { "-".into() } else { ev.join(", ") },
+                price,
+                crate::deck_chat::one_line(&card.oracle_text, text_len),
+            )
+        };
+        let hash = |s: &str| s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+        let rt = &intelligence.role_targets;
         let mut chosen: Vec<usize> = if options.unique {
-            // What the searches found, plus cards fitting the play styles or
-            // the commander's engine, in no particular order (a stable
-            // shuffle), so list position says nothing about popularity.
-            let mut picked: Vec<usize> = (0..spell_pool.len())
+            // Rank everything the searches found by its value to this deck,
+            // with no popularity in it: fit to the play styles and the
+            // commander's engine, how many of the AI's synergy searches found
+            // it, roles the deck needs, and mana efficiency.
+            let value = |i: usize| -> i32 {
+                let (card, roles, _, theme, engine, ..) = spell_pool[i];
+                let key = card.name.to_ascii_lowercase();
+                let mut v = 0;
+                if theme {
+                    v += 35;
+                }
+                if engine {
+                    v += 40;
+                }
+                if let Some(hits) = synergy_hits.get(&key) {
+                    v += 25 + ((*hits as i32 - 1) * 10).min(30);
+                }
+                let role = [
+                    (roles.ramp, 12),
+                    (roles.draw, 12),
+                    (roles.removal, 10),
+                    (roles.counter, 8),
+                    (roles.wipe, 6),
+                    (roles.tutor, 6),
+                    (roles.protection, 6),
+                    (roles.recursion, 5),
+                ]
+                .iter()
+                .filter(|(has, _)| *has)
+                .map(|(_, w)| w)
+                .sum::<i32>();
+                v += role.min(20);
+                v += match card.cmc {
+                    c if c <= 1.0 => 14,
+                    c if c <= 2.0 => 12,
+                    c if c <= 3.0 => 9,
+                    c if c <= 4.0 => 5,
+                    c if c <= 5.0 => 2,
+                    c => -4 * (c - 5.0) as i32,
+                };
+                v
+            };
+            let mut ranked: Vec<(i32, usize)> = (0..spell_pool.len())
                 .filter(|&i| {
                     let (card, _, _, theme, engine, ..) = spell_pool[i];
                     unique_found.contains_key(&card.name.to_ascii_lowercase()) || theme || engine
                 })
+                .map(|i| (value(i), i))
                 .collect();
-            let hash = |s: &str| s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-            picked.sort_by_key(|&i| hash(&spell_pool[i].0.name));
-            picked.truncate(candidate_count);
+            ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| hash(&spell_pool[a.1].0.name).cmp(&hash(&spell_pool[b.1].0.name))));
+            let ranked: Vec<usize> = ranked.into_iter().map(|(_, i)| i).collect();
+
+            // Pass 1: the AI shortlists the strongest ~130 from the top 500
+            // (short rules text each); Commander Lab then makes sure every
+            // role has options on the shortlist. Pass 2 (below) drafts the
+            // deck from the shortlist with full rules text.
+            let mut picked: Vec<usize> = if !small && ranked.len() > 200 {
+                let mut first: Vec<usize> = ranked.iter().copied().take(500).collect();
+                first.sort_by_key(|&i| hash(&spell_pool[i].0.name));
+                let lines: Vec<String> = first.iter().map(|&i| line(i, 110)).collect();
+                progress(GenerationProgress::new(
+                    44,
+                    "AI shortlist",
+                    format!("Pass 1 of 2: the AI model is shortlisting the strongest cards from {} found", lines.len()),
+                ));
+                let role_text = format!(
+                    "ramp {}, card draw {}, interaction {}, tutors {}, board wipes {}, protection {}, recursion {}",
+                    rt.ramp, rt.draw, rt.interaction, rt.tutor, rt.wipe, rt.protection, rt.recursion
+                );
+                let themes: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+                match crate::ai::shortlist_spells(&commanders, &themes, &role_text, &requests.instructions, &lines, 130) {
+                    Ok(names) => {
+                        let mut short: Vec<usize> = names
+                            .iter()
+                            .filter_map(|n| first.iter().copied().find(|&i| spell_pool[i].0.name.eq_ignore_ascii_case(n)))
+                            .collect();
+                        short.dedup();
+                        let from_ai = short.len();
+                        // Every role needs real options: top up from the
+                        // value ranking where the shortlist is thin.
+                        let role_checks: [(&str, fn(&CardRoles) -> bool, usize); 5] = [
+                            ("ramp", |r| r.ramp, rt.ramp as usize),
+                            ("draw", |r| r.draw, rt.draw as usize),
+                            ("interaction", |r| r.removal || r.counter, rt.interaction as usize),
+                            ("wipes", |r| r.wipe, rt.wipe as usize),
+                            ("protection", |r| r.protection, rt.protection as usize),
+                        ];
+                        for (_, has, target) in role_checks {
+                            let want = target + target / 2 + 2;
+                            let mut have = short.iter().filter(|&&i| has(&spell_pool[i].1)).count();
+                            for &i in ranked.iter() {
+                                if have >= want {
+                                    break;
+                                }
+                                if has(&spell_pool[i].1) && !short.contains(&i) {
+                                    short.push(i);
+                                    have += 1;
+                                }
+                            }
+                        }
+                        // Enough to choose from.
+                        for &i in ranked.iter() {
+                            if short.len() >= ask_for + 50 {
+                                break;
+                            }
+                            if !short.contains(&i) {
+                                short.push(i);
+                            }
+                        }
+                        progress(GenerationProgress::new(
+                            45,
+                            "AI shortlist",
+                            format!("[AI] shortlisted {from_ai} of {}; {} after making sure every role has options", lines.len(), short.len()),
+                        ));
+                        short
+                    }
+                    Err(err) => {
+                        progress(GenerationProgress::new(
+                            45,
+                            "AI shortlist",
+                            format!("[AI] skipped: {err:#} • drafting from the 360 most valuable cards instead"),
+                        ));
+                        ranked.iter().copied().take(360).collect()
+                    }
+                }
+            } else {
+                ranked.iter().copied().take(candidate_count).collect()
+            };
             if picked.len() < 120 {
                 for &i in order.iter() {
                     if picked.len() >= 200 {
@@ -2501,13 +2666,15 @@ for template in relevant_templates
                     }
                 }
             }
+            // Shown in no particular order, so list position says nothing.
+            picked.sort_by_key(|&i| hash(&spell_pool[i].0.name));
             picked
         } else {
             order.iter().copied().take(candidate_count).collect()
         };
         // Every card that fits the play styles is on the list (best first, up
         // to 150), even when little build data means it scores low.
-        for &i in order.iter().filter(|&&i| spell_pool[i].3).take(if small { 40 } else { 150 }) {
+        for &i in order.iter().filter(|&&i| spell_pool[i].3).take(if small { 40 } else if options.unique { 0 } else { 150 }) {
             if !chosen.contains(&i) {
                 chosen.push(i);
             }
@@ -2518,50 +2685,8 @@ for template in relevant_templates
                 chosen.push(i);
             }
         }
-        let candidates: Vec<String> = chosen
-            .iter()
-            .map(|&i| {
-                let (card, roles, _, direct_theme, engine_match, refs, _) = spell_pool[i];
-                let mut ev = Vec::new();
-                if let Some(sig) = edhrec_signals.get(&card.name.to_ascii_lowercase()) {
-                    ev.push(format!("EDHREC {:.0}% syn {:+.0}%", sig.inclusion_pct(), sig.synergy * 100.0));
-                }
-                if refs > 0 {
-                    ev.push(format!("refs {refs}/{}", reference_snapshot.deck_count()));
-                }
-                if let Some((Some(tier), _)) = evidence.get(&card.name) {
-                    ev.push(format!("tier {}", tier.label()));
-                }
-                if direct_theme {
-                    ev.push("theme".into());
-                }
-                if engine_match {
-                    ev.push("commander engine".into());
-                }
-                if card.game_changer {
-                    ev.push("GC".into());
-                }
-                if let (Some(n), Some(m)) = (meta_answers.get(&card.name.to_ascii_lowercase()), &meta) {
-                    ev.push(format!("meta answer {n}/{}", m.decks_read));
-                }
-                let price = crate::budget::known_price(card).map(|p| format!("${p:.2}")).unwrap_or_else(|| "?".into());
-                let mut role_list = crate::deck_chat::role_names(roles);
-                if role_list.is_empty() {
-                    role_list.push("value");
-                }
-                format!(
-                    "{} | {} | {} | {} | {} | {} | {}",
-                    card.name,
-                    card.cmc,
-                    card.type_line,
-                    role_list.join(", "),
-                    if ev.is_empty() { "-".into() } else { ev.join(", ") },
-                    price,
-                    crate::deck_chat::one_line(&card.oracle_text, if small { 90 } else if options.unique { 260 } else { 160 }),
-                )
-            })
-            .collect();
-        let rt = &intelligence.role_targets;
+        let text_len = if small { 90 } else if options.unique { 260 } else { 160 };
+        let candidates: Vec<String> = chosen.iter().map(|&i| line(i, text_len)).collect();
         let max_gc = target_bracket.max_game_changers();
         let brief = crate::ai::DraftBrief {
             commanders: &commanders,
@@ -3529,7 +3654,7 @@ notes.insert(
             2.min(notes.len()),
             match &ai_draft {
                 Some(draft) => format!(
-                    "Unique generation: built without popularity data (no EDHREC or decklists). {} wrote Scryfall searches from the commander's rules text ({} cards found) and drafted {} of the spells from their rules text. {}",
+                    "Unique generation: built without popularity data (no EDHREC or decklists). {} wrote Scryfall searches from the commander's rules text ({} cards found). The cards were ranked by value to this deck (no popularity), the AI shortlisted the strongest, then drafted {} of the spells from the shortlist, judging them on rules text. {}",
                     draft.model,
                     unique_found.len(),
                     ai_drafted.len(),
