@@ -143,9 +143,105 @@ impl GenerationProgress {
 /// Ranked: EDHREC's own theme tags first, then themes the commander's text
 /// suggests, then a small bump for themes with lots of playable cards in
 /// these colors. Falls back to a few generic themes if nothing is found.
+/// Play styles the rules-text matchers know, for reading a commander's own
+/// text and for the "popular in these colours" fallback.
+const COMMON_PLAY_STYLES: &[&str] = &[
+    "Tokens", "+1/+1 Counters", "-1/-1 Counters", "Treasure", "Clues", "Food", "Blood", "Aristocrats",
+    "Lifegain", "Landfall", "Reanimator", "Graveyard", "Mill", "Spellslinger", "Storm", "Artifacts",
+    "Equipment", "Auras", "Enchantments", "Blink", "Wheels", "Stax", "Infect", "Flying", "Burn",
+    "Extra Turns", "Extra Combat", "Group Hug", "Politics", "Superfriends", "Discard", "Theft", "Clones",
+    "Spell Copy", "Vehicles", "Energy", "Snow", "Sagas", "Cycling", "X Spells", "Chaos", "Pillowfort",
+    "Dungeon", "Outlaws", "Party", "Ninjutsu", "Big Mana", "Legends",
+];
+
+/// Combat keywords every deck has; not play styles on their own.
+const EVERGREEN_KEYWORDS: &[&str] = &[
+    "flying", "vigilance", "trample", "haste", "reach", "first strike", "double strike", "deathtouch", "lifelink",
+    "menace", "ward", "defender", "hexproof", "indestructible", "flash", "protection", "shroud", "fear",
+    "intimidate", "partner", "choose a background", "friends forever", "companion", "equip", "enchant",
+    "eminence",
+];
+
+/// The card with only its rules text: no type line, keywords or reminder
+/// text ("Menace (This creature can't be blocked except by…)" isn't an
+/// unblockable payoff, and every commander's type line says Legendary).
+fn rules_text_only(card: &Card) -> Card {
+    let mut text = String::with_capacity(card.oracle_text.len());
+    let mut depth = 0usize;
+    for ch in card.oracle_text.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => text.push(ch),
+            _ => {}
+        }
+    }
+    // Drop keyword-only lines ("Flying, vigilance, deathtouch, lifelink").
+    let keywords: Vec<String> = card.keywords.split(',').map(|k| k.trim().to_ascii_lowercase()).filter(|k| !k.is_empty()).collect();
+    let text = text
+        .lines()
+        .filter(|line| {
+            let parts: Vec<String> = line.split(',').map(|p| p.trim().to_ascii_lowercase()).filter(|p| !p.is_empty()).collect();
+            parts.is_empty() || !parts.iter().all(|p| keywords.iter().any(|k| p == k || p.starts_with(&format!("{k} "))))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Card { type_line: String::new(), keywords: String::new(), oracle_text: text, ..card.clone() }
+}
+
+/// Play styles a commander's own rules text asks for: known play styles its
+/// text matches, its mechanics ("Saddle", "Offspring") and the creature
+/// types it mentions ("Elves you control" → "Elf Typal").
+pub fn commander_text_play_styles(card: &Card) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // Rules text only: "Legendary Creature — Elf Warrior" on the type line
+    // would otherwise read as Legends and Party for nearly every commander.
+    // Its keywords are handled below (flying alone isn't a play style).
+    let text_only = rules_text_only(card);
+    let lower_text = card.oracle_text.to_ascii_lowercase();
+    for style in COMMON_PLAY_STYLES {
+        // Party only when the text says party (any "Warrior token" matches the rule).
+        if *style == "Party" && !lower_text.contains("party") {
+            continue;
+        }
+        if theme_matcher(style).matches(&text_only) {
+            out.push(style.to_string());
+        }
+    }
+    for kw in card.keywords.split(',').map(str::trim).filter(|k| k.len() >= 4) {
+        let lower = kw.to_ascii_lowercase();
+        if !EVERGREEN_KEYWORDS.contains(&lower.as_str()) && !out.iter().any(|o| o.eq_ignore_ascii_case(kw)) {
+            out.push(kw.to_string());
+        }
+    }
+    // Creature types named in its text ("other Elves", "Dragon spells").
+    // "non-Human creature card" doesn't care about Humans.
+    let oracle: String = card
+        .oracle_text
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .filter(|w| !w.starts_with("non-") && !w.starts_with("non"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let words: HashSet<String> = oracle
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| w.len() >= 3)
+        .map(|w| crate::oracle_search::singular(w))
+        .collect();
+    for ty in crate::oracle_search::CREATURE_TYPES {
+        if words.contains(*ty) {
+            let mut name = ty.to_string();
+            name[..1].make_ascii_uppercase();
+            out.push(format!("{name} Typal"));
+        }
+    }
+    out
+}
+
 pub fn suggest_generation_themes(
     commanders: &[Card],
     db: &CardDb,
+    use_ai: bool,
 ) -> Result<Vec<GenerationTheme>> {
     use std::collections::HashMap;
 
@@ -181,19 +277,30 @@ pub fn suggest_generation_themes(
     // Local commander-text inference supplements EDHREC, rather than
     // replacing it. It is especially useful if EDHREC is unavailable or for
     // a brand-new commander with little submitted data.
-    // 2. Themes read from the commander's own text (`archetype.rs` rules).
+    // 2. Themes read from the commander's own text: the archetype tags, the
+    // rules-text matchers for every known play style, its mechanics
+    // (Saddle, Offspring…) and the creature types it cares about. Being
+    // legendary isn't a play style (every commander is), so "Legends" only
+    // counts when the text rewards legends.
     for commander in commanders {
-        for tag in tag_names_for_card(commander) {
+        let mut found: Vec<String> = tag_names_for_card(&rules_text_only(commander))
+            .into_iter()
+            .filter(|t| t != "Legends" && t != "Typal")
+            .collect();
+        found.extend(commander_text_play_styles(commander));
+        let mut seen = HashSet::new();
+        found.retain(|t| seen.insert(t.to_ascii_lowercase()));
+        // The general tag only when no specific counters style was found.
+        if found.iter().any(|t| t.ends_with("1 Counters")) {
+            found.retain(|t| t != "Counters");
+        }
+        for tag in found {
             let slot = scores
                 .entry(tag.clone())
                 .or_insert_with(|| {
                     (
                         if edhrec_count >= 10 { 100 } else { 1_500 },
-                        format!(
-                            "Local inference: {} directly supports {}",
-                            commander.name,
-                            tag
-                        ),
+                        format!("Read from {}'s rules text", commander.name),
                     )
                 });
 
@@ -228,22 +335,50 @@ pub fn suggest_generation_themes(
         }
     }
 
-    if scores.is_empty() {
-        for fallback in [
-            "Big Mana",
-            "Legends",
-            "Artifacts",
-            "Spellslinger",
-            "Tokens",
-            "Control",
-        ] {
-            scores.insert(
-                fallback.to_string(),
-                (
-                    10,
-                    "Local fallback theme".to_string(),
-                ),
-            );
+    // 4. Still short (a new commander EDHREC has nothing on, a vanilla or
+    // odd one): ask the AI model, when the player has it on.
+    if use_ai && scores.len() < 4 {
+        match crate::ai::suggest_play_styles(commanders) {
+            Ok(styles) => {
+                for (i, (name, why)) in styles.into_iter().enumerate() {
+                    scores.entry(name).or_insert((1_200 - i as i32 * 10, format!("AI model: {why}")));
+                }
+            }
+            Err(err) => { logging::record("THEMES", format!("AI SUGGESTIONS SKIPPED • {err:#}")); }
+        }
+    }
+
+    // 5. Never leave the list empty or near-empty: add the play styles with
+    // the most playable cards in the commander's colours.
+    if scores.len() < 6 {
+        let pool: Vec<Card> = db
+            .top_ranked_cards(5_000)?
+            .into_iter()
+            .filter(|c| {
+                c.commander_legal
+                    && identity_subset(&c.color_identity, &identity)
+                    && !c.type_line.to_ascii_lowercase().contains("land")
+            })
+            .collect();
+        let mut depth: Vec<(usize, &str)> = COMMON_PLAY_STYLES
+            .iter()
+            // These match on type lines (any Cleric is "Party") or rarely
+            // describe a whole deck.
+            .filter(|s| !matches!(**s, "Legends" | "Party" | "Chaos"))
+            .map(|s| {
+                let m = theme_matcher(s);
+                (pool.iter().filter(|c| m.matches(c)).count(), *s)
+            })
+            .filter(|(n, _)| *n >= 25)
+            .collect();
+        depth.sort_by(|a, b| b.0.cmp(&a.0));
+        for (n, style) in depth {
+            if scores.len() >= 8 {
+                break;
+            }
+            scores
+                .entry(style.to_string())
+                .or_insert((10 + n as i32 / 10, format!("Popular in these colours • {n} playable cards")));
         }
     }
 
@@ -1287,6 +1422,28 @@ where
         if deep {
             theme_lines.extend(mechanics.iter().map(|t| line(t, "the commander's rules text")));
             theme_lines.extend(commander_edhrec_themes.iter().take(2).map(|t| line(&t.name, "EDHREC")));
+        }
+        // Nothing yet (AI off, peer-based engine): EDHREC's top themes, then
+        // what the commander's own text asks for, so the deck always has a
+        // real plan rather than "Legends".
+        if theme_lines.is_empty() {
+            theme_lines.extend(commander_edhrec_themes.iter().take(2).map(|t| line(&t.name, "EDHREC")));
+            for commander in &commanders {
+                theme_lines.extend(
+                    commander_text_play_styles(commander)
+                        .iter()
+                        .filter(|t| t.as_str() != "Legends")
+                        .take(2)
+                        .map(|t| line(t, "the commander's rules text")),
+                );
+            }
+        }
+        // A commander with no text to read (a vanilla legend): the top play
+        // style the Build screen would offer for its colours.
+        if theme_lines.is_empty() {
+            if let Some(top) = suggest_generation_themes(&commanders, db, false)?.into_iter().next() {
+                theme_lines.push(line(&top.name, "popular in these colours"));
+            }
         }
         let mut seen = HashSet::new();
         theme_lines.retain(|t| seen.insert(t.name.to_ascii_lowercase()));
@@ -5005,5 +5162,50 @@ fn add_basics(main: &mut Vec<DeckEntry>, identity: &str, total: usize) {
                 quantity: quantity as u32,
                 name: (*basic).to_string(), ..Default::default() });
         }
+    }
+}
+
+#[cfg(test)]
+mod play_style_tests {
+    use super::{commander_text_play_styles, rules_text_only};
+    use crate::data::Card;
+
+    fn commander(name: &str, ty: &str, text: &str, keywords: &str) -> Card {
+        Card { name: name.into(), type_line: ty.into(), oracle_text: text.into(), keywords: keywords.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn being_legendary_is_not_a_play_style() {
+        let krenko = commander(
+            "Krenko, Mob Boss",
+            "Legendary Creature — Goblin Warrior",
+            "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.",
+            "",
+        );
+        let styles = commander_text_play_styles(&krenko);
+        assert!(styles.contains(&"Tokens".to_string()), "{styles:?}");
+        assert!(styles.contains(&"Goblin Typal".to_string()), "{styles:?}");
+        assert!(!styles.iter().any(|s| s == "Legends" || s == "Party"), "{styles:?}");
+    }
+
+    #[test]
+    fn reminder_text_keyword_lines_and_non_types_are_ignored() {
+        let lathril = commander(
+            "Lathril",
+            "Legendary Creature — Elf Noble",
+            "Menace (This creature can't be blocked except by two or more creatures.)\nFlying, vigilance\nLook at the top five cards. You may put a non-Human creature card onto the battlefield.",
+            "Menace, Flying, Vigilance",
+        );
+        let text = rules_text_only(&lathril).oracle_text;
+        assert!(!text.contains("can't be blocked") && !text.contains("Flying"), "{text}");
+        let styles = commander_text_play_styles(&lathril);
+        assert!(!styles.iter().any(|s| s == "Ninjutsu" || s == "Flying" || s == "Human Typal"), "{styles:?}");
+    }
+
+    #[test]
+    fn mechanics_become_play_styles() {
+        let miriam = commander("Miriam", "Legendary Creature — Human Druid", "Whenever a Mount you control attacks, put a +1/+1 counter on it.", "Saddle");
+        let styles = commander_text_play_styles(&miriam);
+        assert!(styles.contains(&"Saddle".to_string()) && styles.contains(&"Mount Typal".to_string()), "{styles:?}");
     }
 }

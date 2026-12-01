@@ -534,6 +534,7 @@ where
         for theme in suggest_generation_themes(
             &commander_cards,
             db,
+            false,
         )?
         .into_iter()
         .take(rounds.min(4) as usize)

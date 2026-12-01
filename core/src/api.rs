@@ -475,7 +475,11 @@ impl Engine {
 
             // --- generation -------------------------------------------------------
             "archetypes" => Ok(json!({ "archetypes": crate::archetype::catalog() })),
-            "generation_themes" => self.generation_themes(&opt::<String>(a, "commander").unwrap_or_default(), &opt::<String>(a, "format").unwrap_or_default()),
+            "generation_themes" => self.generation_themes(
+                &opt::<String>(a, "commander").unwrap_or_default(),
+                &opt::<String>(a, "format").unwrap_or_default(),
+                opt::<bool>(a, "ai").unwrap_or(false),
+            ),
             "generate" => Ok(json!({ "job": self.start_generate(
                 opt(a, "commander").unwrap_or_default(),
                 opt(a, "theme").unwrap_or_default(),
@@ -1705,8 +1709,10 @@ impl Engine {
 
     /// Play styles to offer on the Build screen: Highlander's fixed list, or
     /// the commander's suggestions (generator::suggest_generation_themes).
-    fn generation_themes(&self, commander: &str, format: &str) -> Result<Value> {
-        let db = self.db.lock().unwrap();
+    fn generation_themes(&self, commander: &str, format: &str, use_ai: bool) -> Result<Value> {
+        // Its own connection: asking the AI can take seconds, and the shared
+        // one would hold up card searches meanwhile.
+        let db = CardDb::open(DB_PATH)?;
         let format = Format::parse(format);
         if format == Format::Canlander {
             let themes: Vec<Value> = HIGHLANDER_THEMES
@@ -1723,7 +1729,7 @@ impl Engine {
         } else {
             resolve_generation_commanders(commander, &db)?
         };
-        let mut themes = suggest_generation_themes(&commanders, &db)?;
+        let mut themes = suggest_generation_themes(&commanders, &db, use_ai)?;
         if format == Format::Pdh && themes.len() < 8 {
             // EDHREC has little Pauper Commander data; offer common PDH plans.
             for name in ["Tokens", "+1/+1 Counters", "-1/-1 Counters", "Sacrifice", "Lifegain", "Graveyard", "Spellslinger", "Artifacts", "Flying", "Blink", "Ninjutsu", "Landfall"] {

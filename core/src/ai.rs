@@ -1987,6 +1987,37 @@ pub fn scryfall_queries(commanders: &[crate::data::Card], themes: &[String]) -> 
         .collect())
 }
 
+/// Play styles for a commander Commander Lab has little on (new, or EDHREC
+/// has no themes for it): the AI reads the commander and names 4–6, each
+/// with a short reason.
+pub fn suggest_play_styles(commanders: &[crate::data::Card]) -> Result<Vec<(String, String)>> {
+    let ai = LocalAi::connect()?;
+    let commander_text = commanders
+        .iter()
+        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let prompt = format!(
+        "Commander:\n{commander_text}\n\nName 4 to 6 play styles a Commander deck led by this commander could be built \
+         around, best first. Use short names players use (e.g. Tokens, +1/+1 Counters, Aristocrats, Spellslinger, Elf Typal, \
+         Saddle). Don't name \"Legends\" or \"Legendary\" just because the commander is legendary.\n\
+         Reply with JSON like: {{\"play_styles\": [{{\"name\": \"Tokens\", \"why\": \"makes a token each attack\"}}]}}"
+    );
+    let value = ai.chat_json("You are an expert Magic: The Gathering Commander deckbuilder. Answer only with JSON.", &prompt)?;
+    Ok(value
+        .get("play_styles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let name = p.get("name").and_then(Value::as_str).or_else(|| p.as_str())?.trim().to_string();
+            let why = p.get("why").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+            (!name.is_empty() && name.len() <= 40 && !name.to_ascii_lowercase().starts_with("legend")).then_some((name, why))
+        })
+        .take(6)
+        .collect())
+}
+
 /// Is the configured AI the small built-in one? (It gets a shorter draft.)
 pub fn uses_small_model() -> bool {
     let config = AiConfig::load_or_create();

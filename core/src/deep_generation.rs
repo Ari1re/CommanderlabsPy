@@ -90,7 +90,7 @@ pub fn commander_mechanics(commanders: &[Card]) -> Vec<String> {
         if let Some((_, subtypes)) = ty.split_once('—') {
             for sub in subtypes.split_whitespace() {
                 if sub.len() >= 3 && text.contains(sub) {
-                    found.push((5, format!("{}s", capitalize(sub))));
+                    found.push((5, format!("{} Typal", capitalize(sub))));
                 }
             }
         }
@@ -417,6 +417,6 @@ mod tests {
     #[test]
     fn typal_from_own_text() {
         let edgar = card("Edgar", "Legendary Creature — Vampire Noble", "Other Vampires you control get +1/+1.");
-        assert!(commander_mechanics(&[edgar]).iter().any(|t| t == "Vampires"));
+        assert!(commander_mechanics(&[edgar]).iter().any(|t| t == "Vampire Typal"));
     }
 }

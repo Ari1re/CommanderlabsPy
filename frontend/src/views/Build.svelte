@@ -178,7 +178,7 @@ Things to work on:
     picked = [];
     if (format !== 'canlander' && !commanders.length) return;
     try {
-      const res = await api<{ themes: Theme[] }>('generation_themes', { commander: spec, format: buildFormat });
+      const res = await api<{ themes: Theme[] }>('generation_themes', { commander: spec, format: buildFormat, ai: aiReady && aiAssist });
       themes = res.themes;
       picked = themes[0] && format !== 'canlander' ? [themes[0].name] : [];
     } catch (err) {

@@ -100,7 +100,13 @@ pub fn detect_deck_tags(deck: &ParsedDeck, db: &CardDb) -> Result<Vec<ArchetypeT
             1
         };
 
+        // Every commander is legendary; that alone isn't a legends deck.
+        let text = card.oracle_text.to_ascii_lowercase();
+        let rewards_legends = text.contains("legendary") || text.contains("historic");
         for tag in tags_for_card(&card) {
+            if weight == 8 && tag == "Legends" && !rewards_legends {
+                continue;
+            }
             let slot = scores.entry(tag).or_default();
             slot.0 += weight * entry.quantity as i32;
             slot.1 += entry.quantity;

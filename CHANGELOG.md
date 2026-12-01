@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.40.1
+
+- **Fixed: commanders with no play styles, or only "Legends".** Being legendary counted as a play style, and every commander is legendary. So when EDHREC had nothing for a commander (new, or rarely played), the Build screen often offered just "Legends", and a deck built with no play style picked could end up built around legends. Now:
+  - "Legends" only appears when the commander's rules text rewards legendary or historic cards.
+  - The commander's own text is read against ~45 known play styles, with reminder text, its type line and keyword lines ignored. Its mechanics (Saddle, Offspring, Investigate…) and the creature types it cares about (Krenko → Goblin Typal, Miriam → Mount Typal; "non-Human" doesn't count) are added too.
+  - Still fewer than 4 play styles, with **Let the AI model help** on: the AI model reads the commander and suggests some, each with a reason.
+  - The list is never empty: if it's still short, it adds the play styles with the most playable cards in the commander's colors, marked "Popular in these colours".
+  - With no play style picked, the generator always chooses one: EDHREC's top themes, then what the commander's text asks for, then the most popular style in its colors for a commander with no text.
+  - "Chaos" no longer matches cards that just put cards on the bottom "in a random order", and typal styles are named "Vampire Typal" rather than "Vampires" (no more "Elfs").
+
 ## 0.40.0
 
 - **Faster AI Agent answers with Google Gemini.** Answers now stream into the chat as they're written instead of appearing all at once at the end. Chat answers also ask Gemini for less "thinking" (`reasoning_effort: low`). Gemini otherwise thinks at length first, which is where most of the wait went. Deck drafts and other structured tasks keep Gemini's full thinking. If a service doesn't accept the setting, the request is sent again without it.

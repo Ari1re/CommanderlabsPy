@@ -55,7 +55,7 @@ fn r(pattern: &str, label: &'static str, weight: i32) -> Rule {
 }
 
 /// Plural → singular for creature types (Elves → Elf, Zombies → Zombie).
-fn singular(word: &str) -> String {
+pub(crate) fn singular(word: &str) -> String {
     let w = word.trim();
     let lower = w.to_ascii_lowercase();
     // Irregular plurals. Note "thalids" is misspelled (Thallids), so that one
@@ -86,7 +86,7 @@ fn singular(word: &str) -> String {
 
 /// Creature types common enough to be EDHREC themes. A theme that is one of
 /// these (in either number) is treated as typal.
-const CREATURE_TYPES: &[&str] = &[
+pub(crate) const CREATURE_TYPES: &[&str] = &[
     "angel", "ape", "artificer", "assassin", "avatar", "bat", "bear", "beast", "bird", "cat",
     "cleric", "construct", "demon", "devil", "dinosaur", "djinn", "dog", "dragon", "drake",
     "druid", "dwarf", "eldrazi", "elemental", "elephant", "elf", "faerie", "fish", "fox", "frog",
@@ -98,7 +98,7 @@ const CREATURE_TYPES: &[&str] = &[
     "sliver", "snake", "soldier", "sphinx", "spider", "spirit", "squirrel", "thopter", "treefolk",
     "troll", "turtle", "unicorn", "vampire", "vedalken", "warlock", "warrior", "werewolf",
     "wizard", "wolf", "wurm", "zombie", "cyclops", "dryad", "satyr", "centaur", "nightmare",
-    "hound", "salamander", "crab", "badger", "raccoon", "lemur", "mole", "bard", "detective",
+    "hound", "salamander", "crab", "badger", "raccoon", "lemur", "mole", "bard", "detective", "mount",
 ];
 
 impl ThemeMatcher {
@@ -283,7 +283,12 @@ impl ThemeMatcher {
                 r(r"search your library for (a|up to \w+) (basic )?lands? cards?.*battlefield", "ramps", 2),
             ],
             "x spells" | "x" => vec![r(r"\{x\}", "has X in its cost", 3)],
-            "chaos" => vec![r(r"\brandom\b|flip a coin|roll (a|\w+) d\d+", "random effects", 3)],
+            // "in a random order" (putting cards on the bottom) isn't chaos.
+            "chaos" => vec![r(
+                r"\bat random\b|random (card|player|opponent|target|creature|permanent|number|mode)|flip a coin|roll (a|\w+) d\d+",
+                "random effects",
+                3,
+            )],
             "pillowfort" => vec![
                 r(r"can't attack you( or planeswalkers you control)? unless|creatures can't attack you", "discourages attacks", 4),
                 r(r"prevent all (combat )?damage", "prevents damage", 3),
