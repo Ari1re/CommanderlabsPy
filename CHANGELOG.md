@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.45.5
+
+- **More reliable Android builds.** The APK build downloads its Android libraries on every build, and those servers sometimes fail for a moment (that's what stopped the 0.45.3 APK). The build now retries those download failures up to 3 times before giving up, so a brief outage no longer skips an update. Includes everything from 0.45.3 and 0.45.4 (scanner autofocus, smoother desktop scrolling).
+
 ## 0.45.4
 
 - **Smoother scrolling on desktop.** The theme's background gradient was pinned to the window in a way that made the desktop app's WebKit (Linux and macOS) redraw the whole window on every scroll frame, along with the large guild emblem and its shadow effect. Both now sit on their own layer that's drawn once and stays put while the page scrolls over it. The emblem's offset shadow is a flat second copy instead of a shadow filter, which looks the same and is much cheaper to draw. Themes look the same as before.

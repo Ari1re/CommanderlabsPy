@@ -237,8 +237,22 @@ jobs:
         working-directory: desktop
         run: |
           set -o pipefail
-          npm run tauri -- android build --apk --target aarch64 armv7 x86_64 --ci 2>&1 | tee build.log || {
-            echo "::error title=Android build failed::$(grep -iE 'error|failed|cannot|could not|exception' build.log | tail -n 40 | tr '\n' '|' | cut -c1-3500)"; exit 1; }
+          # Gradle downloads its libraries (Kotlin, AndroidX) from Maven on
+          # each build; those servers sometimes fail a request for a moment.
+          # Retry only those download failures (up to 3 tries); real build
+          # errors stop at once.
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --apk --target aarch64 armv7 x86_64 --ci 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qiE 'could not resolve|could not get|could not download|could not head|read timed out|connect timed out|connection reset|received status code 5[0-9][0-9]|remote host terminated' build.log; then
+              echo "::warning title=Android build retry::A library download failed (try $attempt of 3); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+              continue
+            fi
+            echo "::error title=Android build failed::$(grep -iE 'error|failed|cannot|could not|exception' build.log | tail -n 40 | tr '\n' '|' | cut -c1-3500)"
+            exit 1
+          done
       - name: Sign APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
