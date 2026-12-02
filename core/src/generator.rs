@@ -1182,6 +1182,20 @@ pub fn resolve_pdh_commanders(spec: &str, db: &CardDb) -> Result<Vec<Card>> {
 /// `commander_specification` ("A" or "A + B"). The steps below are marked
 /// "Step N" in comments; the percentages match the job log. The deep learning
 /// engine adds to steps 2, 3, 4, 5, 6 and 8 (search "deep").
+/// The bracket's limits as the generator enforces them, for the AI.
+fn bracket_rules_text(target_bracket: GenerationBracket) -> String {
+    let max_gc = target_bracket.max_game_changers();
+    format!(
+        "{} — Game Changers: {}, at least {}; tutors at least {}; fast mana at least {}{}.",
+        target_bracket.label(),
+        if max_gc == 0 { "none".to_string() } else if max_gc >= 99 { "any number".to_string() } else { format!("at most {max_gc}") },
+        target_bracket.minimum_game_changers(),
+        target_bracket.minimum_tutors(),
+        target_bracket.minimum_fast_mana(),
+        if target_bracket.bracket <= 2 { "; no early two-card combos, extra turns or mass land destruction" } else { "" },
+    )
+}
+
 /// The AI model failed during a build with "Let the AI model help" on: the
 /// build stops and the player sees why, instead of getting a deck built
 /// without the AI they asked for.
@@ -1265,6 +1279,17 @@ where
     // (they're included even over the per-card budget); left-out cards never
     // enter the pool, even through combos or the AI.
     let requests = options.requests.clone();
+    // What every AI step of this build is told (format, bracket, budget,
+    // the player's requests, the pipeline): see ai::BuildBrief.
+    let ai_brief = crate::ai::BuildBrief {
+        format,
+        bracket: target_bracket.bracket,
+        bracket_rules: bracket_rules_text(target_bracket),
+        budget: if budget.is_set() { budget.describe() } else { String::new() },
+        requests: requests.clone(),
+        unique: options.unique,
+        rule0: crate::api::allow_rule0(),
+    };
     let excluded: HashSet<String> = requests
         .exclude
         .iter()
@@ -1401,7 +1426,7 @@ where
     if options.ai_assist {
         progress(GenerationProgress::new(18, "Asking the AI model", "Themes, key cards and cards to avoid"));
         let edhrec_names: Vec<String> = commander_edhrec_themes.iter().take(6).map(|t| t.name.clone()).collect();
-        match crate::ai::generation_hints(&commanders, &edhrec_names, selected_theme, target_bracket.bracket, format.label(), &requests) {
+        match crate::ai::generation_hints(&ai_brief, &commanders, &edhrec_names, selected_theme) {
             Ok(hints) => {
                 progress(GenerationProgress::new(
                     20,
@@ -1755,7 +1780,7 @@ where
             // (search, Scryfall sort order, counts as fitting the play style)
             let mut queries: Vec<(String, &str, bool)> = Vec::new();
             if options.unique {
-                match crate::ai::unique_scryfall_queries(&commanders, &wanted_themes) {
+                match crate::ai::unique_scryfall_queries(&ai_brief, &commanders, &wanted_themes) {
                     Ok(q) => queries.extend(q.into_iter().map(|q| (q, "released", true))),
                     Err(err) => return Err(ai_failed("writing Scryfall searches", err)),
                 }
@@ -1763,7 +1788,7 @@ where
                 // played, so the AI sees options beyond the usual staples.
                 queries.extend(UNIQUE_ROLE_QUERIES.iter().map(|q| (q.to_string(), "cmc", false)));
             } else if options.ai_assist {
-                match crate::ai::scryfall_queries(&commanders, &wanted_themes) {
+                match crate::ai::scryfall_queries(&ai_brief, &commanders, &wanted_themes) {
                     Ok(q) => queries.extend(q.into_iter().map(|q| (q, "edhrec", true))),
                     Err(err) => return Err(ai_failed("writing Scryfall searches", err)),
                 }
@@ -2608,7 +2633,7 @@ for template in relevant_templates
                     rt.ramp, rt.draw, rt.interaction, rt.tutor, rt.wipe, rt.protection, rt.recursion
                 );
                 let themes: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
-                match crate::ai::shortlist_spells(&commanders, &themes, &role_text, &requests.instructions, &lines, 130) {
+                match crate::ai::shortlist_spells(&ai_brief, &commanders, &themes, &role_text, &lines, 130) {
                     Ok(names) => {
                         let mut short: Vec<usize> = names
                             .iter()
@@ -2692,22 +2717,11 @@ for template in relevant_templates
         let candidates: Vec<String> = chosen.iter().map(|&i| line(i, text_len)).collect();
         let max_gc = target_bracket.max_game_changers();
         let brief = crate::ai::DraftBrief {
+            build: &ai_brief,
             commanders: &commanders,
-            format: format.label(),
-            bracket: target_bracket.bracket,
-            bracket_rules: format!(
-                "{} — Game Changers: {}, at least {}; tutors at least {}; fast mana at least {}{}.",
-                target_bracket.label(),
-                if max_gc == 0 { "none".to_string() } else if max_gc >= 99 { "any number".to_string() } else { format!("at most {max_gc}") },
-                target_bracket.minimum_game_changers(),
-                target_bracket.minimum_tutors(),
-                target_bracket.minimum_fast_mana(),
-                if target_bracket.bracket <= 2 { "; no early two-card combos, extra turns or mass land destruction" } else { "" },
-            ),
             themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
             player_themes: player_chose_theme,
             theme_target: theme_preference_target.min(ask_for),
-            budget: if budget.is_set() { budget.describe() } else { String::new() },
             role_targets: format!(
                 "ramp {}, card draw {}, interaction {}, tutors {}, board wipes {}, protection {}, recursion {}",
                 rt.ramp, rt.draw, rt.interaction, rt.tutor, rt.wipe, rt.protection, rt.recursion
@@ -2718,10 +2732,7 @@ for template in relevant_templates
                 .take(6)
                 .map(|l| format!("{} ({}) in {:.0}% of decks", l.label, l.cards.join(" + "), l.share * 100.0))
                 .collect(),
-            instructions: requests.instructions.clone(),
-            exclude: requests.exclude.clone(),
             meta: meta.as_ref().map(|m| m.summary()).unwrap_or_default(),
-            unique: options.unique,
             candidates,
             slots: ask_for,
         };

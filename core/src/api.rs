@@ -105,7 +105,7 @@ pub struct Engine {
 
 /// Settings → "Allow rule 0 cards": banned and other not-legal cards count
 /// as legal in Commander builds and checks.
-fn allow_rule0() -> bool {
+pub fn allow_rule0() -> bool {
     read_settings().get("allow_rule0").and_then(Value::as_bool).unwrap_or(false)
 }
 

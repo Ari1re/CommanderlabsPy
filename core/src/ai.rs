@@ -1890,51 +1890,32 @@ pub struct GenerationHints {
 /// generator treats the answer as suggestions: cards are checked against
 /// the card database, format and colors before they count.
 pub fn generation_hints(
+    brief: &BuildBrief,
     commanders: &[crate::data::Card],
     edhrec_themes: &[String],
     user_themes: &str,
-    bracket: u8,
-    format: &str,
-    requests: &crate::generator::BuildRequests,
 ) -> Result<GenerationHints> {
     let ai = LocalAi::connect()?;
-    let commander_text = commanders
-        .iter()
-        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let system = "You are an expert Magic: The Gathering Commander deckbuilder. Answer only with JSON. \
-        Use exact English card names. Only suggest cards legal in the format and inside the commander's color identity.";
+    let system = brief.system(commanders, BuildStep::Hints);
     let prompt = format!(
-        "Format: {format}. Target bracket: {bracket} (1 casual … 5 cEDH).\n\
-         Commander:\n{commander_text}\n\n\
-         Popular themes on EDHREC: {}.\n\
-         Themes the player asked for: {}.\n\
-         {}\n\
-         Reply with JSON shaped like this example (different content):\n\
-         {{\"themes\": [\"Tokens\", \"Aristocrats\"], \
-         \"key_cards\": [\"Skullclamp\", \"Pitiless Plunderer\", \"Grave Pact\"], \
-         \"avoid\": [\"Card Name\"], \
-         \"plan\": \"Make many small creatures, then drain the table by sacrificing them.\"}}\n\
-         Give up to 3 themes, 10 to 15 key cards that make this commander's plan work, and up to 5 cards to avoid.",
-        if edhrec_themes.is_empty() { "unknown".to_string() } else { edhrec_themes.join(", ") },
-        if user_themes.trim().is_empty() { "none, choose for them" } else { user_themes },
-        {
-            let mut r = String::new();
-            if !requests.instructions.trim().is_empty() {
-                r.push_str(&format!("The player's instructions (follow them): {}\n", requests.instructions.trim()));
-            }
-            let wanted: Vec<String> = requests.include.iter().cloned().chain(requests.combos.iter().map(|c| c.join(" + "))).collect();
-            if !wanted.is_empty() {
-                r.push_str(&format!("Already in the deck at the player's request (build around them): {}\n", wanted.join(", ")));
-            }
-            if !requests.exclude.is_empty() {
-                r.push_str(&format!("Never suggest: {}\n", requests.exclude.join(", ")));
-            }
-            r
-        },
+        "STEP: suggest how to build this deck.\n\
+         Popular themes for this commander on EDHREC: {edhrec}.\n\
+         Play styles the player picked: {picked}.\n\n\
+         Give:\n\
+         - \"themes\": up to 3 play styles, best first. If the player picked some, keep theirs first and only add ones \
+           that fit with them.\n\
+         - \"key_cards\": 10 to 15 nonland cards that make this commander's plan work at the target bracket: the engines, \
+           payoffs and enablers specific to this commander, not generic staples the app adds anyway (Sol Ring, signets, \
+           Command Tower). Don't repeat cards the player already asked for.\n\
+         - \"avoid\": up to 5 cards that look like they fit but are traps for this commander or break the bracket.\n\
+         - \"plan\": one or two sentences on how this deck wins.\n\
+         Shape (example content):\n\
+         {{\"themes\": [\"Tokens\", \"Aristocrats\"], \"key_cards\": [\"Skullclamp\", \"Pitiless Plunderer\"], \
+         \"avoid\": [\"Card Name\"], \"plan\": \"Make many small creatures, then drain the table by sacrificing them.\"}}",
+        edhrec = if edhrec_themes.is_empty() { "unknown (new or rarely played commander)".to_string() } else { edhrec_themes.join(", ") },
+        picked = if user_themes.trim().is_empty() { "none; choose for them".to_string() } else { user_themes.to_string() },
     );
-    let value = ai.chat_json(system, &prompt)?;
+    let value = ai.chat_json(&system, &prompt)?;
     // Small models stray from the shape (numbers in a name list, a string
     // instead of a list); keep whatever text entries are there.
     let names = |key: &str| -> Vec<String> {
@@ -1960,30 +1941,161 @@ pub fn generation_hints(
     Ok(hints)
 }
 
+/// What every AI step of one build is told, so the model knows what's
+/// going on: who it's working for, the whole pipeline and where this step
+/// fits, what happens to its answer, the format's rules, the bracket in
+/// full, the budget, the commander's rules text and the player's requests.
+/// It goes in the system message, identical for every step of a build
+/// (hosted APIs can cache it); each step adds only its own task.
+#[derive(Debug, Clone, Default)]
+pub struct BuildBrief {
+    pub format: crate::format::Format,
+    pub bracket: u8,
+    /// This bracket's limits as the generator enforces them.
+    pub bracket_rules: String,
+    /// "Under $250 for the deck, at most $5 a card", or empty for no limit.
+    pub budget: String,
+    pub requests: crate::generator::BuildRequests,
+    /// Unique generation: popularity data is left out on purpose.
+    pub unique: bool,
+    /// Banned and not-legal cards are allowed (Settings → Allow rule 0 cards).
+    pub rule0: bool,
+}
+
+/// The step a prompt is for, to tell the model where it is in the build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildStep {
+    Hints,
+    Searches,
+    Shortlist,
+    Draft,
+}
+
+fn format_rules(format: crate::format::Format, rule0: bool) -> String {
+    use crate::format::Format;
+    let base = match format {
+        Format::Commander => "Commander (EDH): exactly 100 cards including the commander(s); singleton (one copy of each card except basic lands); every card's colour identity must be inside the commander's; 40 life, 21 commander damage; the Commander banned list applies.",
+        Format::Pdh => "Pauper Commander (PDH): the commander is an uncommon creature; the other 99 cards must each have been printed at common (in paper or on MTGO); singleton; colour identity as in Commander; 30 life; the PDH banned list applies. Never suggest a card that was only printed at uncommon or higher.",
+        Format::Brawl => "MTG Arena Brawl: exactly 100 cards including the commander; only cards available on MTG Arena and legal in Brawl (Arena's own banned list); singleton; colour identity as in Commander; the commander may be a legendary creature or a legendary planeswalker; 25 life, no commander damage. No dollar budget (Arena uses wildcards).",
+        Format::Canlander => "Canadian Highlander: 100-card singleton with no commander, any colours the player chose; Vintage-legal cards; at most 10 points from the Canadian Highlander points list (Sol Ring, tutors, power cards cost points); 20 life, one-on-one.",
+    };
+    if rule0 {
+        format!("{base} House rule (Rule 0): this playgroup allows banned and otherwise not-legal cards, so you may use them.")
+    } else {
+        base.to_string()
+    }
+}
+
+/// All five brackets, so the model can tell what "bracket 3" means.
+fn bracket_scale(target: u8) -> String {
+    const BRACKETS: [(u8, &str, &str); 5] = [
+        (1, "Exhibition", "ultra-casual and themed; winning matters less than the theme; no Game Changers, no two-card infinite combos, no mass land destruction, no chained extra turns"),
+        (2, "Core", "about the power of a preconstructed deck; no Game Changers; no early two-card infinite combos, mass land destruction or chained extra turns; games run long"),
+        (3, "Upgraded", "a tuned casual deck; up to 3 Game Changers; strong synergy and interaction; no two-card infinite combos before the late game, no mass land destruction, no chained extra turns"),
+        (4, "Optimized", "high power: any Game Changers, efficient tutors, fast mana and combos are fine, built to win quickly, but not tuned to the tournament meta"),
+        (5, "cEDH", "competitive tournament play: the most efficient cards, fast mana, cheap interaction and fast, resilient wins, built against the current meta"),
+    ];
+    BRACKETS
+        .iter()
+        .map(|(n, name, what)| format!("{}{n} {name}: {what}", if *n == target { ">> TARGET: " } else { "   " }))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn commander_block(commanders: &[crate::data::Card]) -> String {
+    if commanders.is_empty() {
+        return "No commander (Canadian Highlander).".into();
+    }
+    commanders
+        .iter()
+        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+impl BuildBrief {
+    /// The system message for one step of this build.
+    pub fn system(&self, commanders: &[crate::data::Card], step: BuildStep) -> String {
+        let steps: &[(BuildStep, &str)] = if self.unique {
+            &[
+                (BuildStep::Hints, "Suggest the play styles, key cards and cards to avoid."),
+                (BuildStep::Searches, "Write Scryfall searches that find cards for this commander from their rules text (popularity data is left out on purpose)."),
+                (BuildStep::Shortlist, "Shortlist the strongest of the cards those searches found."),
+                (BuildStep::Draft, "Choose the deck's spells from the shortlist."),
+            ]
+        } else {
+            &[
+                (BuildStep::Hints, "Suggest the play styles, key cards and cards to avoid."),
+                (BuildStep::Searches, "Write Scryfall searches for play styles the app has too few cards for (only some builds)."),
+                (BuildStep::Draft, "Choose the deck's spells from the candidates the app researched (EDHREC play rates and synergy, reference decklists, roles, prices, combos)."),
+            ]
+        };
+        let pipeline = steps
+            .iter()
+            .enumerate()
+            .map(|(i, (s, what))| format!("{}{}. {what}", if *s == step { ">> NOW: " } else { "   " }, i + 1))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let r = &self.requests;
+        let mut requests = Vec::new();
+        if !r.instructions.trim().is_empty() {
+            requests.push(format!("- In their own words (follow these; they win over your defaults, but never over the format's rules): {}", r.instructions.trim()));
+        }
+        if !r.include.is_empty() {
+            requests.push(format!("- Must be in the deck (already added; build around them): {}", r.include.join(", ")));
+        }
+        if !r.combos.is_empty() {
+            requests.push(format!(
+                "- Combos they want (already added): {}",
+                r.combos.iter().map(|c| c.join(" + ")).collect::<Vec<_>>().join("; ")
+            ));
+        }
+        if !r.exclude.is_empty() {
+            requests.push(format!("- Never use these cards: {}", r.exclude.join(", ")));
+        }
+        format!(
+            "You are the deckbuilding expert inside Commander Lab, an app that builds Magic: The Gathering decks for a player. \
+             The app researches the commander, then asks you for help at a few steps of the build:\n{pipeline}\n\
+             After you, the app checks every card you name (exact name, legal in the format, inside the colour identity, \
+             within the bracket and budget, not on the player's never-use list) and silently drops any that fail, so never \
+             invent cards and don't pad with cards that break the rules. The app fills any slots left over and builds the \
+             mana base itself (about 33 to 38 lands), so suggest nonland cards unless a step asks otherwise.\n\n\
+             FORMAT: {format}\n\n\
+             POWER LEVEL (Commander brackets; build to the target, neither weaker nor stronger):\n{scale}\n\
+             Limits the app enforces for this deck: {rules}\n\n\
+             BUDGET: {budget}\n\n\
+             COMMANDER:\n{commander}\n\n\
+             THE PLAYER'S REQUESTS:\n{requests}\n\n\
+             HOW TO ANSWER: your reply is read by a program. Reply with one JSON object only, exactly the shape the step \
+             asks for: no prose, no Markdown, no code fences. Write card names exactly as printed in English (for a \
+             double-faced or split card, the front face name is fine).",
+            format = format_rules(self.format, self.rule0),
+            scale = bracket_scale(self.bracket),
+            rules = if self.bracket_rules.is_empty() { "as above".into() } else { self.bracket_rules.clone() },
+            budget = if self.budget.is_empty() { "no limit".into() } else { self.budget.clone() },
+            commander = commander_block(commanders),
+            requests = if requests.is_empty() { "none".into() } else { requests.join("\n") },
+        )
+    }
+}
+
 /// Everything Commander Lab gathered for one build, for the AI draft: the
 /// commander, the rules the deck must follow and the scored candidates
 /// (one line each, with their evidence).
 pub struct DraftBrief<'a> {
+    pub build: &'a BuildBrief,
     pub commanders: &'a [crate::data::Card],
-    pub format: &'a str,
-    pub bracket: u8,
-    pub bracket_rules: String,
     pub themes: Vec<String>,
     /// True when the player chose the play styles (not picked automatically).
     pub player_themes: bool,
     /// How many picks should fit the play styles (cards marked "theme").
     pub theme_target: usize,
-    pub budget: String,
     pub role_targets: String,
     /// Cards already in the deck (the player's requests, combos, finishers).
     pub already_in: Vec<String>,
     pub win_lines: Vec<String>,
-    pub instructions: String,
-    pub exclude: Vec<String>,
     /// cEDH: the current tournament meta (Bracket 5), or empty.
     pub meta: String,
-    /// Unique generation: no popularity data; build from rules text.
-    pub unique: bool,
     /// "Name | MV | type | roles | evidence | price | text" lines, best first.
     pub candidates: Vec<String>,
     pub slots: usize,
@@ -1998,28 +2110,28 @@ pub struct AiDraft {
     pub model: String,
 }
 
+/// How to write Scryfall searches, for both search steps.
+const SCRYFALL_SYNTAX: &str = "Scryfall syntax: o:\"rules text\" (quote phrases; write ~ for the card's own name), \
+    o:/regex/, t:type (t:creature, t:\"legendary creature\"), kw:keyword, otag:tag (Scryfall Tagger oracle tags such as \
+    otag:sacrifice-outlet, otag:ramp, otag:counters-matter), mv<=3, pow>=4, and `or` / parentheses. \
+    Don't add colour, identity, legality, format, rarity or price filters, and don't exclude lands: the app adds \
+    `legal:<format> id<=<colours> -t:land` (and the format's rarity rule) to every search itself.";
+
 /// Scryfall searches for play styles Commander Lab has too few cards for
 /// (often a new commander, or a play style you typed in). The AI writes
 /// them in Scryfall's search syntax; Commander Lab adds the colour,
 /// legality and no-lands filters and runs them.
-pub fn scryfall_queries(commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
+pub fn scryfall_queries(brief: &BuildBrief, commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
     let ai = LocalAi::connect()?;
-    let commander_text = commanders
-        .iter()
-        .map(|c| format!("{} — {}\n{}", c.name, c.type_line, c.oracle_text))
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let system = brief.system(commanders, BuildStep::Searches);
     let prompt = format!(
-        "Commander:\n{commander_text}\n\nThe player wants the deck built around: {themes}.\n\
-         Commander Lab doesn't have enough cards for this yet, so search Scryfall for them. \
-         Write 3 to 6 Scryfall search queries that find nonland cards for these play styles with this commander. \
-         Use Scryfall syntax: o:\"rules text\" (quote phrases), t:type, kw:keyword, otag:tag (Scryfall Tagger oracle tags such as \
-         otag:sacrifice-outlet or otag:counters-matter), and or / parentheses. Don't add colour, legality, format or price filters: \
-         they're added for you.\n\
-         Reply with JSON shaped like: {{\"queries\": [\"o:\\\"-1/-1 counter\\\"\", \"otag:counters-matter\"]}}",
+        "STEP: the app has too few cards for these play styles: {themes}. Write 3 to 6 Scryfall searches that find \
+         nonland cards for them that work with this commander.\n\
+         {SCRYFALL_SYNTAX}\n\
+         Shape: {{\"queries\": [\"o:\\\"-1/-1 counter\\\"\", \"otag:counters-matter\"]}}",
         themes = themes.join(", "),
     );
-    let value = ai.chat_json("You write Scryfall search queries. Answer only with JSON.", &prompt)?;
+    let value = ai.chat_json(&system, &prompt)?;
     Ok(value
         .get("queries")
         .and_then(Value::as_array)
@@ -2067,26 +2179,22 @@ pub fn suggest_play_styles(commanders: &[crate::data::Card]) -> Result<Vec<(Stri
 /// writes Scryfall searches for its synergies, including unusual angles a
 /// typical list misses (8 to 12). Commander Lab adds the colour, legality
 /// and no-lands filters, and searches for each role the deck needs.
-pub fn unique_scryfall_queries(commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
+pub fn unique_scryfall_queries(brief: &BuildBrief, commanders: &[crate::data::Card], themes: &[String]) -> Result<Vec<String>> {
     let ai = LocalAi::connect()?;
-    let commander_text = commanders
-        .iter()
-        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let system = brief.system(commanders, BuildStep::Searches);
     let prompt = format!(
-        "Commander:\n{commander_text}\n\nPlay styles: {themes}.\n\
-         We're building a UNIQUE deck for this commander from the rules text, not the usual popular list. Read the \
-         commander's abilities and write 8 to 12 Scryfall search queries that find nonland cards that work with them: \
-         direct payoffs and enablers, cards that trigger or abuse its abilities, and less obvious angles (odd card \
-         types, older or overlooked mechanics, cards that combine with each other around this commander).\n\
-         Use Scryfall syntax: o:\"rules text\" (quote phrases), o:/regex/, t:type, kw:keyword, otag:tag (Scryfall Tagger \
-         oracle tags), mv<=3, pow>=4, and or / parentheses. Don't add colour, legality, format or price filters: they're \
-         added for you. Keep each query focused enough to return under a few hundred cards.\n\
-         Reply with JSON shaped like: {{\"queries\": [\"o:\\\"whenever you sacrifice\\\"\", \"otag:sacrifice-outlet\"]}}",
-        themes = if themes.is_empty() { "none chosen — find the commander's own".to_string() } else { themes.join(", ") },
+        "STEP: this is a UNIQUE build: the player wants their own take on the commander, not the usual popular list. \
+         Play styles: {themes}.\n\
+         Read the commander's abilities and write 8 to 12 Scryfall searches that find nonland cards that work with them: \
+         direct payoffs and enablers, cards that trigger or abuse its abilities, and less obvious angles (odd card types, \
+         older or overlooked mechanics, cards that combine with each other around this commander). The app separately \
+         searches for every role a deck needs (ramp, draw, removal…), so focus on synergy. Keep each search focused \
+         enough to return under a few hundred cards.\n\
+         {SCRYFALL_SYNTAX}\n\
+         Shape: {{\"queries\": [\"o:\\\"whenever you sacrifice\\\"\", \"otag:sacrifice-outlet\"]}}",
+        themes = if themes.is_empty() { "none chosen; find the commander's own".to_string() } else { themes.join(", ") },
     );
-    let value = ai.chat_json("You write Scryfall search queries for deckbuilding. Answer only with JSON.", &prompt)?;
+    let value = ai.chat_json(&system, &prompt)?;
     Ok(value
         .get("queries")
         .and_then(Value::as_array)
@@ -2104,38 +2212,30 @@ pub fn unique_scryfall_queries(commanders: &[crate::data::Card], themes: &[Strin
 /// strongest for this deck, judged on the rules text. Pass 2
 /// ([`draft_spells`]) builds the deck from the shortlist.
 pub fn shortlist_spells(
+    brief: &BuildBrief,
     commanders: &[crate::data::Card],
     themes: &[String],
     role_targets: &str,
-    instructions: &str,
     candidates: &[String],
     keep: usize,
 ) -> Result<Vec<String>> {
     let ai = LocalAi::connect()?;
-    let commander_text = commanders
-        .iter()
-        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let system = brief.system(commanders, BuildStep::Shortlist);
     let prompt = format!(
-        "Commander:\n{commander_text}\n\nPlay styles: {themes}\nRole targets for the finished deck: {role_targets}\n{instructions}\n\
-         This is pass 1 of 2 of a UNIQUE build (no popularity data on purpose). Below are {n} cards found by searching \
-         Scryfall for this commander (name | mana value | type | roles | notes | price | rules text), in no particular order.\n\
-         {list}\n\n\
+        "STEP: shortlist (pass 1 of 2 of a UNIQUE build; no popularity data on purpose).\n\
+         Play styles: {themes}\nRole targets for the finished deck: {role_targets}\n\
+         Below are {n} cards the Scryfall searches found, in no particular order \
+         (name | mana value | type | roles | notes | price | rules text):\n{list}\n\n\
          Shortlist the {keep} strongest cards for this deck, judged on their rules text: how well they work with the \
-         commander and the play styles, how they combine with each other, power for their mana cost, and enough options \
-         for every role (ramp, card draw, interaction, board wipes, protection, ways to win). Prefer interesting, \
-         effective cards over generic filler. Use the names exactly as listed.\n\
-         Reply with JSON like: {{\"shortlist\": [\"Card Name\", \"Another Card\"]}}",
+         commander and the play styles, how they combine with each other, power for their mana cost at the target \
+         bracket, and enough options for every role (ramp, card draw, interaction, board wipes, protection, ways to win). \
+         Prefer interesting, effective cards over generic filler. Use the names exactly as listed.\n\
+         Shape: {{\"shortlist\": [\"Card Name\", \"Another Card\"]}}",
         themes = if themes.is_empty() { "the commander's own".to_string() } else { themes.join(", ") },
-        instructions = if instructions.trim().is_empty() { String::new() } else { format!("The player's instructions: {}\n", instructions.trim()) },
         n = candidates.len(),
         list = candidates.join("\n"),
     );
-    let value = ai.chat_json(
-        "You are an expert Magic: The Gathering Commander deckbuilder evaluating cards by their rules text. Answer only with JSON.",
-        &prompt,
-    )?;
+    let value = ai.chat_json(&system, &prompt)?;
     let names: Vec<String> = value
         .get("shortlist")
         .and_then(Value::as_array)
@@ -2164,57 +2264,39 @@ pub fn uses_small_model() -> bool {
 /// whatever is left; the integrity gate still has the final word.
 pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
     let ai = LocalAi::connect()?;
-    let commander_text = brief
-        .commanders
-        .iter()
-        .map(|c| format!("{} — {} — {}\n{}", c.name, c.mana_cost, c.type_line, c.oracle_text))
-        .collect::<Vec<_>>()
-        .join("\n\n");
     let list = |items: &[String]| if items.is_empty() { "none".to_string() } else { items.join("; ") };
-    let system = "You are an expert Magic: The Gathering Commander deckbuilder drafting a deck from researched candidates. \
-        Choose only cards from the CANDIDATES list, written exactly as listed. Answer only with JSON.";
+    let system = brief.build.system(brief.commanders, BuildStep::Draft);
     let prompt = format!(
-        "Format: {format}. Target bracket: {bracket}. Bracket rules: {rules}\n\
-         Commander:\n{commander_text}\n\n\
+        "STEP: draft the deck. Choose exactly {slots} spells from CANDIDATES below.\n\
          Play styles to build around: {themes}{theme_rule}\n\
-         Budget: {budget}\n\
-         Role targets from how this commander's decks are built: {roles}\n\
-         Already in the deck (don't pick these): {already}\n\
+         Role targets (from how this commander's decks are built): {roles}\n\
+         Already in the deck (don't pick these again): {already}\n\
          How this commander's decks usually win: {wins}\n\
-         {instructions}{exclude}{meta}\n\
+         {meta}\
          CANDIDATES (name | mana value | type | roles | evidence | price | rules text). Evidence: EDHREC = share of this \
          commander's decks that run the card and its synergy with it; refs = reference decklists that run it; tier = \
-         Commander Lab's rating; GC = Game Changer.\n{candidates}\n\n\
-         Choose exactly {slots} spells for the deck from CANDIDATES. {approach} Meet the role targets \
-         (ramp, card draw, interaction, board wipes, protection, recursion, tutors). Keep the mana curve playable. \
-         Respect the bracket rules and the budget.\n\
-         Reply with JSON shaped like this example (different content):\n\
+         Commander Lab's rating; theme = fits the play styles; GC = Game Changer (counts against the bracket's limit).\n\
+         {candidates}\n\n\
+         {approach} Meet the role targets (ramp, card draw, interaction, board wipes, protection, recursion, tutors), keep \
+         the mana curve playable (mostly 1 to 4 mana), make sure the deck has a clear way to win, and respect the bracket \
+         limits and the budget. Only pick cards from CANDIDATES, written exactly as listed.\n\
+         Shape (example content):\n\
          {{\"strategy\": \"One or two sentences on how the deck wins.\", \
          \"picks\": [{{\"card\": \"Sol Ring\", \"why\": \"fast ramp\"}}, {{\"card\": \"Skullclamp\", \"why\": \"draws off the tokens\"}}]}}\n\
-         List the picks most important first.",
-        format = brief.format,
-        bracket = brief.bracket,
-        rules = brief.bracket_rules,
+         List the picks most important first; keep each \"why\" to a few words.",
         themes = list(&brief.themes),
         theme_rule = if brief.themes.is_empty() {
             String::new()
         } else {
             format!(
-                ". {}At least {} of your picks must be cards marked \"theme\" in the evidence (they fit these play styles); fill the rest with the support the deck needs",
+                ". {}At least {} of your picks must be cards marked \"theme\" in the evidence; fill the rest with the support the deck needs",
                 if brief.player_themes { "The player chose these, so they come first. " } else { "" },
                 brief.theme_target
             )
         },
-        budget = if brief.budget.is_empty() { "no limit".into() } else { brief.budget.clone() },
         roles = brief.role_targets,
         already = list(&brief.already_in),
         wins = list(&brief.win_lines),
-        instructions = if brief.instructions.trim().is_empty() {
-            String::new()
-        } else {
-            format!("The player's instructions (follow them): {}\n", brief.instructions.trim())
-        },
-        exclude = if brief.exclude.is_empty() { String::new() } else { format!("Never pick: {}\n", brief.exclude.join(", ")) },
         meta = if brief.meta.is_empty() {
             String::new()
         } else {
@@ -2226,18 +2308,17 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
         },
         candidates = brief.candidates.join("\n"),
         slots = brief.slots,
-        approach = if brief.unique {
-            "This is a UNIQUE build: popularity data (EDHREC, other players' decklists) was left out on purpose and the list \
-             is in no particular order. Build from the rules text: find synergies with the commander and between cards, \
-             including unusual ones a typical list would miss, and give the deck its own identity. Don't fill it with the \
-             usual staples just because they're common; use a well-known staple only when nothing else in the list does \
-             that job as well for this deck. The deck must still work: a clear way to win and enough support to get there."
+        approach = if brief.build.unique {
+            "This is a UNIQUE build: popularity data was left out on purpose and the list is in no particular order. Build from \
+             the rules text: find synergies with the commander and between cards, including unusual ones a typical list would \
+             miss, and give the deck its own identity. Use a well-known staple only when nothing else in the list does that \
+             job as well for this deck."
         } else {
             "Use the evidence: favour cards with high synergy and play rate for this commander, cards that fit the play \
              styles and how the deck wins."
         },
     );
-    let value = ai.chat_json(system, &prompt)?;
+    let value = ai.chat_json(&system, &prompt)?;
     // Accept {"card","why"} objects, plain names, or "Name — why" strings.
     let picks: Vec<(String, String)> = value
         .get("picks")
@@ -2362,5 +2443,52 @@ mod retry_tests {
         };
         assert!(t.elapsed() >= Duration::from_millis(5000), "waited between tries");
         assert!(err.contains("after 3 tries"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod brief_tests {
+    use super::*;
+
+    #[test]
+    fn briefing_tells_the_model_what_is_going_on() {
+        let brief = BuildBrief {
+            format: crate::format::Format::Pdh,
+            bracket: 3,
+            bracket_rules: "Upgraded — Game Changers: at most 3".into(),
+            budget: "Under $100 for the deck".into(),
+            requests: crate::generator::BuildRequests {
+                include: vec!["Kor Skyfisher".into()],
+                combos: vec![vec!["Ghostly Flicker".into(), "Mnemonic Wall".into()]],
+                exclude: vec!["Rhystic Study".into()],
+                instructions: "Lots of flicker".into(),
+            },
+            unique: false,
+            rule0: false,
+        };
+        let cmd = crate::data::Card {
+            name: "Glarb, Calamity's Augur".into(),
+            mana_cost: "{B}{G}{U}".into(),
+            type_line: "Legendary Creature — Frog Wizard".into(),
+            oracle_text: "Deathtouch. You may look at the top card of your library any time.".into(),
+            ..Default::default()
+        };
+        let s = brief.system(&[cmd], BuildStep::Draft);
+        for must in [
+            "Commander Lab",
+            ">> NOW: 3. Choose the deck's spells",
+            "printed at common",
+            ">> TARGET: 3 Upgraded",
+            "Under $100",
+            "Glarb, Calamity's Augur",
+            "Lots of flicker",
+            "Kor Skyfisher",
+            "Ghostly Flicker + Mnemonic Wall",
+            "Never use these cards: Rhystic Study",
+            "one JSON object only",
+        ] {
+            assert!(s.contains(must), "missing {must:?}");
+        }
+        eprintln!("{s}");
     }
 }

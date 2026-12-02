@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.45.1
+
+- **The AI now knows what it's helping with.** Every AI step of a build gets the same full briefing: that it's working inside Commander Lab, the whole build pipeline with the current step marked, what the app does with its answer (checks every card and drops invalid ones, builds the mana base itself), the format's real rules (PDH commons-only, Arena-only Brawl, Canadian Highlander points…), all five brackets with your target marked plus the limits the app enforces, your budget, the commander's full rules text, and all your requests (your instructions, must-include cards, wanted combos and never-use list). Before, most steps only saw part of this, so the AI could suggest uncommons for PDH, ignore your instructions while writing searches, or not know what "bracket 3" meant.
+- **Clearer step prompts.** Each step now says exactly what to return with an example; the hints step asks for commander-specific key cards (not staples the app adds anyway), cards to avoid and a one-line game plan; the Scryfall steps explain the search syntax and that the app adds the legality, colour and land filters itself.
+- With **Allow rule 0 cards** on, the AI is told banned cards are allowed.
+- The briefing is identical for every step of a build, so hosted services that cache prompts (Groq, OpenAI) answer faster.
+
 ## 0.45.0
 
 - **Moxfield-style editing workspace on desktop.** Turn on **Edit** on a deck's Cards tab on a wide screen and the page splits: your deck on the left, a panel on the right with three tabs:
