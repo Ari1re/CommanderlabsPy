@@ -315,6 +315,8 @@ export interface Status {
   ai_running: boolean;
   build?: number | null;
   format_data_ready?: boolean;
+  os?: string;
+  graphics?: string | null;
 }
 
 export interface UpdateInfo {

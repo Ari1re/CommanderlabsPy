@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45.6
+
+- **Fixes lag in the Linux desktop app on NVIDIA graphics.** WebKitGTK, the engine that draws the app on Linux, is very slow (and can flicker or go blank) with its default DMA-BUF renderer on NVIDIA's driver. The app now detects an NVIDIA driver at start-up and switches to the compatibility renderer automatically (and, on Wayland, turns off NVIDIA's explicit sync, which causes stutter and "Error 71" crashes).
+- **Settings → Graphics (Linux)**: Auto (recommended), GPU, Compatibility, X11 / XWayland, or Software. If the app still lags or flickers, try another mode and reopen the app; Settings shows which mode is in use. Environment variables you set yourself (like `WEBKIT_DISABLE_DMABUF_RENDERER`) always win.
+
 ## 0.45.5
 
 - **More reliable Android builds.** The APK build downloads its Android libraries on every build, and those servers sometimes fail for a moment (that's what stopped the 0.45.3 APK). The build now retries those download failures up to 3 times before giving up, so a brief outage no longer skips an update. Includes everything from 0.45.3 and 0.45.4 (scanner autofocus, smoother desktop scrolling).

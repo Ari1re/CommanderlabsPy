@@ -717,6 +717,9 @@ impl Engine {
             "build": crate::updater::current_build(),
             "format_data_ready": self.db.lock().unwrap().has_format_data(),
             "platform": self.platform,
+            "os": std::env::consts::OS,
+            // Linux desktop: the renderer the app started with (Settings → Graphics).
+            "graphics": std::env::var("COMMANDERLAB_GRAPHICS").ok(),
             "data_dir": self.root.display().to_string(),
             "cards": cards,
             "card_data_ready": cards > 1000,

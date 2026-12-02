@@ -106,6 +106,22 @@ Things to work on:
     app.setTheme(theme);
   }
 
+  /** Settings → Graphics (Linux desktop): read by the app at start-up. */
+  let graphics = $state('auto');
+  let linuxDesktop = $derived(app.status?.os === 'linux' && app.status?.platform === 'desktop');
+  $effect(() => {
+    if (linuxDesktop) api<Record<string, any>>('settings_get').then((s) => (graphics = s.linux_graphics ?? 'auto')).catch(() => undefined);
+  });
+  async function setGraphics(mode: string) {
+    graphics = mode;
+    try {
+      await app.saveSetting('linux_graphics', mode);
+      app.toast('Graphics mode saved. Close and reopen Commander Lab to use it.', 'success', 6000);
+    } catch (err) {
+      app.error(err);
+    }
+  }
+
   /** Settings → Allow rule 0 cards, and what the legality rules changed. */
   let rule0 = $state(false);
   let legality = $state<{ new_secret_lair: number; banned_reskins: number; rule0: number; needs_update: boolean } | null>(null);
@@ -387,6 +403,25 @@ Things to work on:
       </div>
       <input type="checkbox" role="switch" class="switch" checked={rule0} onchange={(e) => setRule0((e.target as HTMLInputElement).checked)} aria-label="Allow rule 0 cards" />
     </div>
+    {#if linuxDesktop}
+      <div class="setting">
+        <div>
+          <span>Graphics (Linux)</span>
+          <p class="small muted">
+            How the app is drawn. If it lags or flickers, try another mode, then close and reopen the app. Auto uses
+            Compatibility on NVIDIA graphics, which are slow with the default renderer.
+          </p>
+          {#if app.status?.graphics}<p class="small dim">Now: {app.status.graphics}</p>{/if}
+        </div>
+        <select class="input gen" value={graphics} onchange={(e) => setGraphics((e.target as HTMLSelectElement).value)} aria-label="Graphics mode">
+          <option value="auto">Auto (recommended)</option>
+          <option value="gpu">GPU (WebKit default)</option>
+          <option value="compat">Compatibility</option>
+          <option value="x11">X11 / XWayland (for Wayland)</option>
+          <option value="software">Software (slowest, most compatible)</option>
+        </select>
+      </div>
+    {/if}
   </section>
 
   <section>

@@ -43,6 +43,8 @@ async fn install_apk(app: tauri::AppHandle, path: String) -> Result<Value, Strin
 /// when a window closes (this stops a running llama/Ollama server we started).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux_graphics();
     tauri::Builder::default()
         // Opens web links and update downloads in the system browser / installer.
         .plugin(tauri_plugin_opener::init())
@@ -80,4 +82,56 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Commander Lab");
+}
+
+/// Linux: how WebKitGTK (the engine that draws the app) renders, from
+/// Settings → Graphics (Linux), applied before the window opens. WebKitGTK's
+/// default DMA-BUF renderer is very slow (and sometimes blank) on NVIDIA's
+/// driver, so "auto" turns it off when an NVIDIA driver is loaded. Variables
+/// the user already set in their environment always win. What was applied is
+/// left in COMMANDERLAB_GRAPHICS for Settings to show.
+#[cfg(target_os = "linux")]
+fn linux_graphics() {
+    use std::path::Path;
+    let mode = std::fs::read_to_string(default_data_dir().join("data/ui_settings.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("linux_graphics").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| "auto".into());
+    let nvidia = Path::new("/proc/driver/nvidia/version").exists() || Path::new("/sys/module/nvidia_drm").exists();
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let set = |k: &str, v: &str| {
+        if std::env::var_os(k).is_none() {
+            // Called first thing in run(), before any other thread starts.
+            std::env::set_var(k, v);
+        }
+    };
+    let applied = match mode.as_str() {
+        "gpu" => "GPU (WebKit default)".to_string(),
+        "compat" => {
+            set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            "Compatibility (DMA-BUF renderer off)".to_string()
+        }
+        "x11" => {
+            set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            set("GDK_BACKEND", "x11");
+            "X11 / XWayland".to_string()
+        }
+        "software" => {
+            set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            set("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+            "Software (no GPU compositing)".to_string()
+        }
+        _ if nvidia => {
+            set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            if wayland {
+                // NVIDIA + Wayland: avoids stutter and "Error 71" crashes
+                // from explicit sync in WebKitGTK.
+                set("__NV_DISABLE_EXPLICIT_SYNC", "1");
+            }
+            "Auto: NVIDIA driver found, compatibility renderer".to_string()
+        }
+        _ => "Auto: GPU (WebKit default)".to_string(),
+    };
+    set("COMMANDERLAB_GRAPHICS", &applied);
 }
