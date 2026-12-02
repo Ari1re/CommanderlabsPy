@@ -22,6 +22,7 @@ Things to work on:
   import Game from './views/Game.svelte';
   import Collection from './views/Collection.svelte';
   import ThemeEmblem from './components/ThemeEmblem.svelte';
+  import { marquee } from './lib/marquee';
 
   let ready = $state(false);
 
@@ -163,11 +164,13 @@ Things to work on:
           <span class="build-line">
             <Icon name={b.status === 'done' ? 'check' : 'build'} size={16} />
             <span class="build-text small">
-              {#if b.status === 'done'}
-                <b>{b.deck}</b> is ready <span class="dim">· tap to open</span>
-              {:else}
-                <b>Building {b.title}</b> <span class="dim">· {b.job.step}</span>
-              {/if}
+              <span class="build-scroll" use:marquee>
+                {#if b.status === 'done'}
+                  <b>{b.deck}</b> is ready <span class="dim">· tap to open</span>
+                {:else}
+                  <b>Building {b.title}</b> <span class="dim">· {b.job.step}</span>
+                {/if}
+              </span>
             </span>
             <span class="num build-pct">{b.status === 'done' ? 100 : pct}%</span>
           </span>
@@ -499,6 +502,8 @@ Things to work on:
 
   /* Deck build progress, pinned to the top of every tab but Build. */
   .build-bar {
+    min-width: 0;
+    max-width: 100%;
     position: sticky;
     top: var(--safe-top, 0px);
     z-index: 40;
@@ -515,10 +520,15 @@ Things to work on:
     border-color: var(--ok);
     background: color-mix(in srgb, var(--ok) 10%, var(--panel));
   }
+  /* The bar never grows past the screen: the button may shrink below its
+     text (buttons don't by default), the text scrolls instead
+     (lib/marquee.ts), and the percentage keeps its place on the right. */
   .build-open {
     flex: 1;
     min-width: 0;
+    width: 100%;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
     padding: 0.55rem 0.75rem;
     border: 0;
@@ -527,12 +537,17 @@ Things to work on:
     font: inherit;
     text-align: left;
     cursor: pointer;
+    overflow: hidden;
   }
   .build-line {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    min-width: 0;
     color: var(--brass-strong);
+  }
+  .build-line > :global(svg) {
+    flex-shrink: 0;
   }
   .build-bar.done .build-line {
     color: var(--ok);
@@ -540,17 +555,48 @@ Things to work on:
   .build-text {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
     color: var(--text);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
+  }
+  .build-scroll {
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .build-scroll:global(.marquee-on) {
+    animation: build-marquee var(--marquee-time, 8s) ease-in-out infinite;
+  }
+  @keyframes build-marquee {
+    0%,
+    18% {
+      transform: translateX(0);
+    }
+    50%,
+    68% {
+      transform: translateX(var(--marquee-shift, 0));
+    }
+    100% {
+      transform: translateX(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .build-scroll:global(.marquee-on) {
+      animation: none;
+    }
+    .build-text {
+      text-overflow: ellipsis;
+    }
+  }
+  .build-pct {
+    flex-shrink: 0;
+    font-weight: 700;
+    font-size: 0.9rem;
   }
   .build-open .progress {
     display: block;
-  }
-  .build-pct {
-    font-weight: 700;
-    font-size: 0.9rem;
+    width: 100%;
+    min-width: 0;
   }
   .build-bar.done .progress > i {
     background: var(--ok);

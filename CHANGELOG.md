@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.7
+
+- **Fixed: the deck build bar spilled off the screen on phones.** A long commander name or build step made the bar (and its progress bar) wider than the screen. The bar now always fits; text that doesn't fit slowly scrolls to its end and back, and the percentage stays put on the right. (With reduced motion turned on, the text is cut off with "…" instead of scrolling.)
+
 ## 0.44.6
 
 - **The real guild symbols.** Guild themes now show the official guild symbols (from the Mana icon font by Andrew Gioia) instead of drawn stand-ins: in the theme gallery, under the app's mark in the side bar and large behind the page, in each theme's colours. Vaporwave keeps its sunset. Credits added to the README.
