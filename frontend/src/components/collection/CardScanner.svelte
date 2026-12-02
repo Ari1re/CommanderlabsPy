@@ -40,13 +40,10 @@ again.
   /** Back cameras, once labelled (after permission), to switch lenses. */
   let cams = $state<MediaDeviceInfo[]>([]);
   let camId = $state('');
-  let zoom = $state(1);
-  let zoomRange = $state<{ min: number; max: number; step: number } | null>(null);
   /** Where the user tapped to focus (% of the view), shown briefly. */
   let focusRing = $state<{ x: number; y: number } | null>(null);
   let focusTimer: ReturnType<typeof setTimeout> | undefined;
   const CAM_KEY = 'cl.scanCamera';
-  const ZOOM_KEY = 'cl.scanZoom';
   let lastAdded = $state('');
   let missesSinceAdd = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -147,27 +144,6 @@ again.
     canTorch = !!c.torch;
     torch = false;
     if (canAutofocus(t)) await t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => undefined);
-    // Zoom lets the card sit farther from the lens, where it can focus
-    // (most phone lenses can't focus closer than about 10 cm).
-    if (c.zoom && c.zoom.max > c.zoom.min) {
-      zoomRange = { min: c.zoom.min, max: Math.min(c.zoom.max, 4), step: c.zoom.step || 0.1 };
-      let want = 1.6;
-      try {
-        want = Number(localStorage.getItem(ZOOM_KEY)) || want;
-      } catch {}
-      await setZoom(Math.min(Math.max(want, zoomRange.min), zoomRange.max));
-    } else {
-      zoomRange = null;
-      zoom = 1;
-    }
-  }
-
-  async function setZoom(z: number) {
-    zoom = z;
-    await track()?.applyConstraints({ advanced: [{ zoom: z } as any] }).catch(() => undefined);
-    try {
-      localStorage.setItem(ZOOM_KEY, String(z));
-    } catch {}
   }
 
   async function switchCamera() {
@@ -198,6 +174,14 @@ again.
     const scale = Math.max(vr.width / vw, vr.height / vh);
     const x = Math.min(1, Math.max(0, ((e.clientX - vr.left) + (vw * scale - vr.width) / 2) / (vw * scale)));
     const y = Math.min(1, Math.max(0, ((e.clientY - vr.top) + (vh * scale - vr.height) / 2) / (vh * scale)));
+    await refocus(x, y);
+  }
+
+  /** Make the camera focus again, on (x, y) of the frame where supported
+   *  (the card's centre by default). */
+  async function refocus(x = 0.5, y = 0.5) {
+    const t = track();
+    if (!t) return;
     const modes: string[] = caps(t).focusMode ?? [];
     const point = (navigator.mediaDevices.getSupportedConstraints() as any).pointsOfInterest ? { pointsOfInterest: [{ x, y }] } : {};
     try {
@@ -355,6 +339,8 @@ again.
     const top = r.printing?.name ? { name: r.printing.name, confidence: 1 } : r.matches[0];
     if (!top || top.confidence < 0.72) {
       missesSinceAdd++;
+      // Nothing readable for a few seconds (often a soft focus): refocus on the card.
+      if (missesSinceAdd % 6 === 0) refocus();
       if (missesSinceAdd > 3) lastAdded = ''; // card taken away: the same one may be added again
       lastName = '';
       status = 'Hold a card inside the frame';
@@ -450,12 +436,6 @@ again.
       <div class="no-cam small">{cameraError}</div>
     {/if}
   </div>
-  {#if zoomRange}
-    <label class="zoom small">
-      <span>{zoom.toFixed(1)}×</span>
-      <input type="range" min={zoomRange.min} max={zoomRange.max} step={zoomRange.step} value={zoom} oninput={(e) => setZoom(Number((e.target as HTMLInputElement).value))} aria-label="Zoom" />
-    </label>
-  {/if}
   <p class="status small" aria-live="polite">{status}</p>
   {#if seen && !hit}
     <p class="seen small muted">Reading: “{seen.slice(0, 60)}”. Line the card's name up with the top dashed box.</p>
@@ -575,19 +555,6 @@ again.
   @keyframes focus-pulse {
     from { transform: scale(1.4); opacity: 1; }
     to { transform: scale(0.9); opacity: 0; }
-  }
-  .zoom {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 999px;
-    background: var(--panel-2);
-  }
-  .zoom input {
-    flex: 1;
-    min-width: 0;
-    accent-color: #f2d58a;
   }
   .torch.on {
     background: #f2d58a;

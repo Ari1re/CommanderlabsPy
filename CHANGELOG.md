@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45.3
+
+- **No zoom slider on the card scanner**: the camera stays at normal zoom and focuses by itself.
+- **The scanner refocuses on its own**: if it can't read a card for a few seconds (often because the picture is soft), it makes the camera focus on the card again. Tapping to focus still works.
+
 ## 0.45.2
 
 - **Sharper card scanning.** Many phones open their ultra-wide lens as "the back camera", and that lens usually can't focus up close, so cards stayed blurry. The scanner now checks each back lens and uses one that autofocuses (the main camera first), and remembers it.
