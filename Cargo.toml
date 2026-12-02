@@ -4,7 +4,7 @@ members = ["core", "web", "desktop/src-tauri", "desktop/plugins/apk-installer"]
 default-members = ["core", "web"]
 
 [workspace.package]
-version = "0.44.2"
+version = "0.44.3"
 
 [profile.release]
 strip = true

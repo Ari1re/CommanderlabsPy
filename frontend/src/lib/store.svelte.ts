@@ -7,6 +7,18 @@ import type { CardView, Deck, Entry, Status, UpdateInfo } from './types';
 import type { Currency } from './util';
 import { themeExists } from './themes';
 
+/** The theme is also kept in the WebView's own storage: it's applied the
+ *  moment the app opens (no flash of the default theme), and it survives
+ *  even if saving to the engine's settings failed. */
+const THEME_KEY = 'commanderlab.theme';
+function savedTheme(): string | null {
+  try {
+    return localStorage.getItem(THEME_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export type Route =
   | { page: 'library' }
   | { page: 'deck'; name: string; tab: string }
@@ -186,12 +198,44 @@ class AppState {
 
   constructor() {
     window.addEventListener('hashchange', () => (this.route = parseHash()));
+    const local = savedTheme();
+    if (local) {
+      this.theme = local;
+      this.applyTheme();
+    }
+  }
+
+  /** Pick a theme: shown at once, kept on this device and in settings. */
+  async setTheme(theme: string) {
+    this.theme = theme;
+    this.applyTheme();
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* storage blocked: settings still keep it */
+    }
+    try {
+      await this.saveSetting('theme', theme);
+    } catch (err) {
+      this.toast(`The theme is set on this device, but saving it to settings failed: ${(err as Error)?.message ?? err}`, 'error', 7000);
+    }
   }
 
   async load() {
     try {
       const settings = await api<Record<string, any>>('settings_get');
-      if (settings.theme) this.theme = settings.theme;
+      const local = savedTheme();
+      if (settings.theme) {
+        this.theme = settings.theme;
+        try {
+          localStorage.setItem(THEME_KEY, settings.theme);
+        } catch {
+          /* fine */
+        }
+      } else if (local) {
+        // Settings lost the theme (an earlier save failed): put it back.
+        this.saveSetting('theme', local).catch(() => undefined);
+      }
       if (settings.currency) this.currency = settings.currency;
       if (settings.generation === 'peer') this.generation = 'peer';
     } catch {

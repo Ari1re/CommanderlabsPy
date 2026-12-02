@@ -102,10 +102,8 @@ Things to work on:
     }
   });
 
-  async function setTheme(theme: typeof app.theme) {
-    app.theme = theme;
-    app.applyTheme();
-    await app.saveSetting('theme', theme);
+  function setTheme(theme: string) {
+    app.setTheme(theme);
   }
 
   /** Settings → Allow rule 0 cards, and what the legality rules changed. */

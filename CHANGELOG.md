@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.3
+
+- **Fixed: the theme could reset to Dark after closing and reopening the app.** The theme is now also kept on the device itself and applied the moment the app opens (no more flash of the dark theme while it starts). If saving it to settings ever fails, you're told instead of it silently not sticking, and settings that lost the theme are repaired from the device's copy.
+
 ## 0.44.2
 
 - **Themes look like themselves now**, not just recoloured. Each has its own heading font, corners, panel edges and backdrop:
