@@ -37,6 +37,16 @@ again.
   let running = true;
   let busy = false;
   let lastName = '';
+  /** Back cameras, once labelled (after permission), to switch lenses. */
+  let cams = $state<MediaDeviceInfo[]>([]);
+  let camId = $state('');
+  let zoom = $state(1);
+  let zoomRange = $state<{ min: number; max: number; step: number } | null>(null);
+  /** Where the user tapped to focus (% of the view), shown briefly. */
+  let focusRing = $state<{ x: number; y: number } | null>(null);
+  let focusTimer: ReturnType<typeof setTimeout> | undefined;
+  const CAM_KEY = 'cl.scanCamera';
+  const ZOOM_KEY = 'cl.scanZoom';
   let lastAdded = $state('');
   let missesSinceAdd = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,19 +73,8 @@ again.
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false,
-      });
-      if (video) {
-        video.srcObject = stream;
-        await video.play();
-      }
-      const track = stream.getVideoTracks()[0];
-      canTorch = !!(track?.getCapabilities?.() as any)?.torch;
-      // Keep focusing on whatever's held up, where the phone allows it.
-      track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => undefined);
-      status = 'Hold a card inside the frame';
+      await startCamera();
+      status = 'Hold a card inside the frame. Tap to focus.';
       loop();
     } catch {
       cameraError = 'No camera here (or it was blocked). You can scan a photo of a card instead.';
@@ -83,9 +82,142 @@ again.
     }
   });
 
+  const track = () => stream?.getVideoTracks()[0];
+  const caps = (t?: MediaStreamTrack): any => (t?.getCapabilities ? t.getCapabilities() : {}) ?? {};
+  const canAutofocus = (t?: MediaStreamTrack) => (caps(t).focusMode ?? []).includes('continuous');
+
+  async function open(deviceId?: string) {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+      audio: false,
+    });
+    return stream.getVideoTracks()[0];
+  }
+
+  /** Open the back camera that can focus on a card. Phones often hand out
+   *  the ultra-wide lens for "back camera", and that one usually has fixed
+   *  focus, so close-up cards stay blurry: check what each lens can do and
+   *  keep the first that autofocuses (the main lens, "camera2 0" on
+   *  Android, is tried first). The choice is remembered. */
+  async function startCamera() {
+    let saved = '';
+    try {
+      saved = localStorage.getItem(CAM_KEY) ?? '';
+    } catch {}
+    let t: MediaStreamTrack | undefined;
+    try {
+      t = await open(saved || undefined);
+    } catch {
+      t = await open();
+    }
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    const backs = devices.filter((d) => /back|rear|environment/i.test(d.label));
+    cams = backs.length ? backs : devices;
+    if (!saved && !canAutofocus(t) && cams.length > 1) {
+      const main = (d: MediaDeviceInfo) => (/camera2? 0\b/.test(d.label) ? 0 : 1);
+      const current = t?.getSettings().deviceId;
+      for (const d of [...cams].sort((a, b) => main(a) - main(b))) {
+        if (d.deviceId === current) continue;
+        try {
+          const other = await open(d.deviceId);
+          if (canAutofocus(other)) {
+            t = other;
+            break;
+          }
+        } catch {}
+      }
+      if (!canAutofocus(t) && current) t = await open(current).catch(() => t);
+    }
+    await setup(t);
+  }
+
+  async function setup(t?: MediaStreamTrack) {
+    if (!t || !stream) return;
+    camId = t.getSettings().deviceId ?? '';
+    if (video) {
+      video.srcObject = stream;
+      await video.play().catch(() => undefined);
+    }
+    const c = caps(t);
+    canTorch = !!c.torch;
+    torch = false;
+    if (canAutofocus(t)) await t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => undefined);
+    // Zoom lets the card sit farther from the lens, where it can focus
+    // (most phone lenses can't focus closer than about 10 cm).
+    if (c.zoom && c.zoom.max > c.zoom.min) {
+      zoomRange = { min: c.zoom.min, max: Math.min(c.zoom.max, 4), step: c.zoom.step || 0.1 };
+      let want = 1.6;
+      try {
+        want = Number(localStorage.getItem(ZOOM_KEY)) || want;
+      } catch {}
+      await setZoom(Math.min(Math.max(want, zoomRange.min), zoomRange.max));
+    } else {
+      zoomRange = null;
+      zoom = 1;
+    }
+  }
+
+  async function setZoom(z: number) {
+    zoom = z;
+    await track()?.applyConstraints({ advanced: [{ zoom: z } as any] }).catch(() => undefined);
+    try {
+      localStorage.setItem(ZOOM_KEY, String(z));
+    } catch {}
+  }
+
+  async function switchCamera() {
+    if (cams.length < 2) return;
+    const i = cams.findIndex((d) => d.deviceId === camId);
+    const next = cams[(i + 1) % cams.length];
+    try {
+      await setup(await open(next.deviceId));
+      localStorage.setItem(CAM_KEY, next.deviceId);
+      status = canAutofocus(track()) ? 'Switched lens. Tap to focus.' : "Switched lens (this one can't autofocus).";
+    } catch {
+      status = "That lens didn't open.";
+    }
+  }
+
+  /** Tap to focus: focus on the tapped spot where the phone supports it,
+   *  otherwise make the camera focus again. */
+  async function tapFocus(e: PointerEvent) {
+    const t = track();
+    if (!t || !video || (e.target as HTMLElement).closest('button, input')) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    focusRing = { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 };
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => (focusRing = null), 900);
+    // The tap in video coordinates (the video is cropped to fill the view).
+    const vr = video.getBoundingClientRect();
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const scale = Math.max(vr.width / vw, vr.height / vh);
+    const x = Math.min(1, Math.max(0, ((e.clientX - vr.left) + (vw * scale - vr.width) / 2) / (vw * scale)));
+    const y = Math.min(1, Math.max(0, ((e.clientY - vr.top) + (vh * scale - vr.height) / 2) / (vh * scale)));
+    const modes: string[] = caps(t).focusMode ?? [];
+    const point = (navigator.mediaDevices.getSupportedConstraints() as any).pointsOfInterest ? { pointsOfInterest: [{ x, y }] } : {};
+    try {
+      if (modes.includes('single-shot')) {
+        await t.applyConstraints({ advanced: [{ ...point, focusMode: 'single-shot' } as any] });
+        if (modes.includes('continuous')) setTimeout(() => t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => undefined), 2500);
+      } else if (modes.includes('continuous')) {
+        // Nudge it: leaving and re-entering continuous focus refocuses.
+        if (modes.includes('manual')) await t.applyConstraints({ advanced: [{ focusMode: 'manual' } as any] });
+        await t.applyConstraints({ advanced: [{ ...point, focusMode: 'continuous' } as any] });
+      } else if (Object.keys(point).length) {
+        await t.applyConstraints({ advanced: [point as any] });
+      }
+    } catch {}
+  }
+
   onDestroy(() => {
     running = false;
     clearTimeout(timer);
+    clearTimeout(focusTimer);
     stream?.getTracks().forEach((t) => t.stop());
     worker?.terminate?.();
   });
@@ -299,7 +431,8 @@ again.
 </script>
 
 <div class="scanner">
-  <div class="view">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="view" onpointerup={tapFocus}>
     {#if !cameraError}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={video} playsinline muted></video>
@@ -307,10 +440,22 @@ again.
       {#if canTorch}
         <button class="torch" class:on={torch} onclick={toggleTorch} aria-label={torch ? 'Light off' : 'Light on'} title="Flashlight">💡</button>
       {/if}
+      {#if cams.length > 1}
+        <button class="lens" onclick={switchCamera} aria-label="Switch camera lens" title="Switch lens">⟳</button>
+      {/if}
+      {#if focusRing}
+        <span class="focus-ring" style:left="{focusRing.x}%" style:top="{focusRing.y}%" aria-hidden="true"></span>
+      {/if}
     {:else}
       <div class="no-cam small">{cameraError}</div>
     {/if}
   </div>
+  {#if zoomRange}
+    <label class="zoom small">
+      <span>{zoom.toFixed(1)}×</span>
+      <input type="range" min={zoomRange.min} max={zoomRange.max} step={zoomRange.step} value={zoom} oninput={(e) => setZoom(Number((e.target as HTMLInputElement).value))} aria-label="Zoom" />
+    </label>
+  {/if}
   <p class="status small" aria-live="polite">{status}</p>
   {#if seen && !hit}
     <p class="seen small muted">Reading: “{seen.slice(0, 60)}”. Line the card's name up with the top dashed box.</p>
@@ -403,6 +548,46 @@ again.
     background: rgba(0, 0, 0, 0.5);
     font-size: 1.1rem;
     cursor: pointer;
+  }
+  .lens {
+    position: absolute;
+    right: 10px;
+    top: 60px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+  .focus-ring {
+    position: absolute;
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+    border: 2px solid #f2d58a;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: focus-pulse 0.9s ease-out forwards;
+  }
+  @keyframes focus-pulse {
+    from { transform: scale(1.4); opacity: 1; }
+    to { transform: scale(0.9); opacity: 0; }
+  }
+  .zoom {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    background: var(--panel-2);
+  }
+  .zoom input {
+    flex: 1;
+    min-width: 0;
+    accent-color: #f2d58a;
   }
   .torch.on {
     background: #f2d58a;

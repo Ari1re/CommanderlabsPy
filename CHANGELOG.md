@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.45.2
+
+- **Sharper card scanning.** Many phones open their ultra-wide lens as "the back camera", and that lens usually can't focus up close, so cards stayed blurry. The scanner now checks each back lens and uses one that autofocuses (the main camera first), and remembers it.
+- **Tap to focus**: tap the camera view to focus there (a ring shows where). On phones that don't support focusing on a spot, a tap makes the camera refocus.
+- **Zoom slider** under the camera (on phones that support zoom), starting at 1.6×, so you can hold the card a bit farther away, where the lens can focus. Your zoom is remembered.
+- **Switch lens** button (⟳) if the chosen lens still isn't right.
+
 ## 0.45.1
 
 - **The AI now knows what it's helping with.** Every AI step of a build gets the same full briefing: that it's working inside Commander Lab, the whole build pipeline with the current step marked, what the app does with its answer (checks every card and drops invalid ones, builds the mana base itself), the format's real rules (PDH commons-only, Arena-only Brawl, Canadian Highlander points…), all five brackets with your target marked plus the limits the app enforces, your budget, the commander's full rules text, and all your requests (your instructions, must-include cards, wanted combos and never-use list). Before, most steps only saw part of this, so the AI could suggest uncommons for PDH, ignore your instructions while writing searches, or not know what "bracket 3" meant.
