@@ -325,6 +325,12 @@ impl Engine {
         let db = CardDb::open(DB_PATH)?;
         // Commander legality house rules (new Secret Lair cards, Rule 0).
         let _ = db.apply_legality(allow_rule0());
+        // Started after an update: the downloaded APK / installer has done
+        // its job, so delete it.
+        let freed = crate::updater::clean_installed_downloads(platform);
+        if freed > 0 {
+            crate::logging::record("updater", format!("Removed {:.1} MB of installed update downloads", freed as f64 / 1e6));
+        }
 
         Ok(Arc::new(Self {
             root,

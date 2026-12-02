@@ -498,6 +498,82 @@ fn swap_file(new: &Path, path: &Path, old_ext: &str) -> Result<()> {
     Ok(())
 }
 
+/// Where updates are downloaded: with the app's data on Android (its temp
+/// folder is cleared without warning), the system temp folder elsewhere.
+fn download_dir(install: &Install) -> Result<PathBuf> {
+    Ok(if matches!(install, Install::Android) {
+        std::env::current_dir()?.join("data").join("updates")
+    } else {
+        std::env::temp_dir().join("commander-lab-update")
+    })
+}
+
+fn marker_for(file: &Path) -> PathBuf {
+    let mut name = file.file_name().unwrap_or_default().to_os_string();
+    name.push(".build");
+    file.with_file_name(name)
+}
+
+/// At start-up: delete update downloads (the APK on Android, installers and
+/// program files elsewhere) once their build is installed, plus the old
+/// program a portable update moved aside. A download for a newer build
+/// that wasn't installed yet (the installer was cancelled) is kept.
+/// Returns how many bytes were freed.
+pub fn clean_installed_downloads(platform: &str) -> u64 {
+    let install = detect(platform);
+    let current = current_build();
+    let mut freed = 0u64;
+    let mut remove = |path: &Path| {
+        if let Ok(meta) = fs::metadata(path) {
+            if fs::remove_file(path).is_ok() {
+                freed += meta.len();
+            }
+        }
+    };
+    let mut dirs = vec![std::env::temp_dir().join("commander-lab-update")];
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd.join("data").join("updates"));
+    }
+    for dir in dirs {
+        let Ok(list) = fs::read_dir(&dir) else { continue };
+        for entry in list.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "build") || !path.is_file() {
+                continue;
+            }
+            let marker = marker_for(&path);
+            let build = fs::read_to_string(&marker).ok().and_then(|t| t.trim().parse::<u32>().ok());
+            // Installed (this build or older), or from before markers: delete.
+            let pending = matches!((build, current), (Some(b), Some(c)) if b > c);
+            if !pending {
+                remove(&path);
+                remove(&marker);
+            }
+        }
+        // Markers whose download is gone.
+        if let Ok(list) = fs::read_dir(&dir) {
+            for entry in list.flatten() {
+                let path = entry.path();
+                if path.extension().is_some_and(|e| e == "build") && !path.with_extension("").exists() {
+                    remove(&path);
+                }
+            }
+        }
+        let _ = fs::remove_dir(&dir); // only if now empty
+    }
+    // A portable Windows update or a replaced binary leaves the old program
+    // next to the new one.
+    if let Install::WindowsPortable(exe) | Install::LinuxAppImage(exe) | Install::LinuxBinary(exe) = &install {
+        for ext in ["old.exe", "AppImage.old", "old"] {
+            let old = exe.with_extension(ext);
+            if old != *exe {
+                remove(&old);
+            }
+        }
+    }
+    freed
+}
+
 /// What an update did.
 #[derive(Debug, Serialize)]
 pub struct InstallOutcome {
@@ -525,15 +601,13 @@ pub fn install(platform: &str, mut progress: impl FnMut(u16, String)) -> Result<
     }
 
     let url = info.download_url.clone().ok_or_else(|| anyhow!("The latest release has no file for this system."))?;
-    let dir = if matches!(install, Install::Android) {
-        // Android's temp folder is cleared without warning; keep it with the app's data.
-        std::env::current_dir()?.join("data").join("updates")
-    } else {
-        std::env::temp_dir().join("commander-lab-update")
-    };
+    let dir = download_dir(&install)?;
     fs::create_dir_all(&dir)?;
     let file_name = url.rsplit('/').next().unwrap_or("update");
     let target = dir.join(file_name);
+    // Which build this download is, so the next start can tell whether it
+    // was installed and delete it (`clean_installed_downloads`).
+    let _ = fs::write(marker_for(&target), info.latest_build.map(|b| b.to_string()).unwrap_or_default());
     download(&url, &target, |done, total| {
         let pct = if total > 0 { (done * 90 / total) as u16 } else { 50 };
         progress(pct, format!("{:.1} of {:.1} MB", done as f64 / 1e6, total as f64 / 1e6));
@@ -694,6 +768,19 @@ fn install_source(repo: &Path, web: bool, info: &UpdateInfo, mut progress: impl 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_downloads_are_deleted() {
+        let dir = std::env::temp_dir().join("commander-lab-update");
+        fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("CommanderLab-test.apk");
+        fs::write(&apk, b"old apk").unwrap();
+        fs::write(marker_for(&apk), "1").unwrap();
+        let stray = dir.join("leftover.bin");
+        fs::write(&stray, b"from before markers").unwrap();
+        assert!(clean_installed_downloads("desktop") >= 7);
+        assert!(!apk.exists() && !marker_for(&apk).exists() && !stray.exists());
+    }
 
     #[test]
     fn android_downloads_the_apk() {

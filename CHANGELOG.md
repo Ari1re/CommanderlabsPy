@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.1
+
+- **Old update downloads are deleted after updating.** When Commander Lab starts after an update, the downloaded APK (Android, about 60 MB), installer or program file is removed, along with the old program a portable Windows, AppImage or Linux update set aside. A download for a newer version that wasn't installed yet (the installer was cancelled) is kept.
+
 ## 0.44.0
 
 - **Collection.** A new tab for the cards you own, stored only on your device.
