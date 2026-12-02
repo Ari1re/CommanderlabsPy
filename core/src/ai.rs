@@ -881,7 +881,48 @@ impl LocalAi {
         if !self.config.api_key.trim().is_empty() {
             builder = builder.bearer_auth(self.config.api_key.trim());
         }
-        let response = builder.send().context("AI API request failed")?;
+        // Phones drop off the network for a moment (a DNS lookup fails while
+        // switching between Wi-Fi and mobile data), and hosted APIs answer
+        // "busy" or "slow down" now and then. Neither should stop a build:
+        // try again a couple of times before giving up.
+        const WAITS: [u64; 2] = [1500, 4000];
+        let mut attempt = 0;
+        let response = loop {
+            let this = builder.try_clone().ok_or_else(|| anyhow!("AI API request could not be repeated"))?;
+            match this.send() {
+                Ok(resp) => {
+                    let code = resp.status().as_u16();
+                    if matches!(code, 429 | 502 | 503 | 504) && attempt < WAITS.len() {
+                        // Honour the server's Retry-After, up to 20 s.
+                        let wait = resp
+                            .headers()
+                            .get(reqwest::header::RETRY_AFTER)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| v.trim().parse::<u64>().ok())
+                            .map(|secs| (secs * 1000).min(20_000))
+                            .unwrap_or(WAITS[attempt]);
+                        logging::record("AI", format!("API BUSY • {model} • HTTP {code} • retrying in {wait} ms"));
+                        std::thread::sleep(std::time::Duration::from_millis(wait));
+                        attempt += 1;
+                        continue;
+                    }
+                    break resp;
+                }
+                Err(err) if (err.is_connect() || err.is_request()) && !err.is_timeout() && attempt < WAITS.len() => {
+                    logging::record("AI", format!("API UNREACHABLE • {model} • {err} • retrying in {} ms", WAITS[attempt]));
+                    std::thread::sleep(std::time::Duration::from_millis(WAITS[attempt]));
+                    attempt += 1;
+                }
+                Err(err) => {
+                    let hint = if err.is_connect() {
+                        " (after 3 tries; check this device's internet connection)"
+                    } else {
+                        ""
+                    };
+                    return Err(anyhow::Error::new(err).context(format!("AI API request failed{hint}")));
+                }
+            }
+        };
         let status = response.status();
         if !status.is_success() {
             let body = response.text().unwrap_or_default();
@@ -2268,4 +2309,58 @@ pub fn list_api_models(base_url: &str, api_key: &str) -> Result<Vec<String>> {
         .collect();
     names.sort();
     Ok(names)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn client_for(base: &str) -> LocalAi {
+        let config = AiConfig { base_url: base.to_string(), ..AiConfig::default() };
+        LocalAi {
+            config,
+            client: Client::builder().timeout(Duration::from_secs(10)).build().unwrap(),
+            model: "test".into(),
+            replacement_model: std::sync::Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn busy_answers_are_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for (i, stream) in listener.incoming().take(3).enumerate() {
+                let mut s = stream.unwrap();
+                let mut buf = [0u8; 8192];
+                let _ = s.read(&mut buf);
+                let reply = if i < 2 {
+                    "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy".to_string()
+                } else {
+                    let body = r#"{"choices":[{"message":{"content":"hello"}}]}"#;
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                };
+                let _ = s.write_all(reply.as_bytes());
+            }
+        });
+        let ai = client_for(&format!("http://127.0.0.1:{port}/v1"));
+        match ai.api_request("test", &[json!({"role":"user","content":"hi"})], false, None).unwrap() {
+            ApiReply::Text(t) => assert_eq!(t, "hello"),
+            ApiReply::Failed(code, _) => panic!("gave up with {code}"),
+        }
+    }
+
+    #[test]
+    fn unreachable_host_is_retried_then_explained() {
+        let ai = client_for("http://does-not-exist.invalid/v1");
+        let t = std::time::Instant::now();
+        let err = match ai.api_request("test", &[json!({"role":"user","content":"hi"})], false, None) {
+            Err(e) => format!("{e:#}"),
+            Ok(_) => panic!("should fail"),
+        };
+        assert!(t.elapsed() >= Duration::from_millis(5000), "waited between tries");
+        assert!(err.contains("after 3 tries"), "{err}");
+    }
 }

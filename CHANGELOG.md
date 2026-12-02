@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.8
+
+- **A network blip no longer stops an AI build.** When the AI service can't be reached for a moment (a phone switching between Wi-Fi and mobile data often fails a lookup like `api.groq.com` for a second), Commander Lab tries again twice, waiting a little longer each time, before stopping the build. "Busy" or "slow down" answers from the service (Groq's rate limit, for example) are retried the same way, waiting as long as the service asks (up to 20 seconds). Real errors, like a wrong API key, still stop the build straight away, and the error now says when it gave up after 3 tries.
+
 ## 0.44.7
 
 - **Fixed: the deck build bar spilled off the screen on phones.** A long commander name or build step made the bar (and its progress bar) wider than the screen. The bar now always fits; text that doesn't fit slowly scrolls to its end and back, and the percentage stays put on the right. (With reduced motion turned on, the text is cut off with "…" instead of scrolling.)
