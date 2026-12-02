@@ -325,19 +325,6 @@ pub fn normalize(s: &str) -> String {
     crate::data::fold_name(s).chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
 }
 
-fn levenshtein(a: &[u8], b: &[u8]) -> usize {
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut cur = vec![0; b.len() + 1];
-    for (i, ca) in a.iter().enumerate() {
-        cur[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            cur[j + 1] = (prev[j] + (ca != cb) as usize).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev[b.len()]
-}
-
 /// A guess at which card the camera sees.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Match {
@@ -346,26 +333,60 @@ pub struct Match {
     pub confidence: f64,
 }
 
+/// Edit distance between `name` and the best-matching stretch of `text`
+/// (free to skip text before and after it): the title line usually has
+/// mana symbols, frame edges or set symbols around the name.
+fn substring_distance(name: &[u8], text: &[u8]) -> usize {
+    // Columns: text positions; rows: name characters. Row 0 is all zeros,
+    // so the match can start anywhere in the text.
+    let mut prev = vec![0usize; text.len() + 1];
+    let mut cur = vec![0usize; text.len() + 1];
+    for (i, &nc) in name.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, &tc) in text.iter().enumerate() {
+            cur[j + 1] = (prev[j] + (nc != tc) as usize).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev.into_iter().min().unwrap_or(name.len())
+}
+
 /// Match OCR text (a few lines from the card's title area) against card
-/// names. Each line and each pair of neighbouring lines is tried; the best
-/// name wins if it's close enough. `names` is (normalized, real name).
+/// names. Each line, and each pair of neighbouring lines (long names wrap
+/// or split), is searched for every name, allowing a few misread letters
+/// and junk around it. `names` is (normalized, real name).
 pub fn identify(text: &str, names: &[(String, String)]) -> Vec<Match> {
-    let lines: Vec<String> = text.lines().map(normalize).filter(|l| l.len() >= 3).collect();
+    // Cap each line: the title area never holds more than a name and a cost.
+    let lines: Vec<String> = text.lines().map(normalize).filter(|l| l.len() >= 3).map(|l| l.chars().take(60).collect()).collect();
     let mut tries: Vec<String> = lines.clone();
     for w in lines.windows(2) {
         tries.push(format!("{}{}", w[0], w[1]));
     }
     let mut best: HashMap<&str, f64> = HashMap::new();
+    // Letter pairs (a–z, 0–9) present in a string, as a bitset: a cheap
+    // first check before the edit distance.
+    let slot = |c: u8| -> usize { if c.is_ascii_digit() { (c - b'0') as usize + 26 } else { (c - b'a') as usize } };
+    let pairs = |b: &[u8]| -> Vec<usize> { b.windows(2).map(|w| slot(w[0]) * 36 + slot(w[1])).collect() };
     for t in &tries {
         let tb = t.as_bytes();
+        let mut seen = vec![false; 36 * 36];
+        for p in pairs(tb) {
+            seen[p] = true;
+        }
         for (norm, real) in names {
             let nb = norm.as_bytes();
-            // Cheap filter first: lengths must be close.
-            if nb.len() < 3 || (nb.len() as isize - tb.len() as isize).unsigned_abs() > nb.len() / 2 + 3 {
+            // Very short names would match inside any junk; and a name much
+            // longer than the line can't be in it.
+            if nb.len() < 4 || nb.len() > tb.len() + nb.len() / 3 + 1 {
                 continue;
             }
-            let d = levenshtein(tb, nb);
-            let conf = 1.0 - d as f64 / nb.len().max(tb.len()) as f64;
+            // At least ~40% of the name's letter pairs must be in the text.
+            let ps = pairs(nb);
+            if ps.iter().filter(|&&p| seen[p]).count() * 5 < ps.len() * 2 {
+                continue;
+            }
+            let d = substring_distance(nb, tb);
+            let conf = 1.0 - d as f64 / nb.len() as f64;
             if conf >= 0.6 {
                 let e = best.entry(real.as_str()).or_insert(0.0);
                 *e = e.max(conf);
@@ -373,7 +394,9 @@ pub fn identify(text: &str, names: &[(String, String)]) -> Vec<Match> {
         }
     }
     let mut out: Vec<Match> = best.into_iter().map(|(name, confidence)| Match { name: name.to_string(), confidence }).collect();
-    out.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap().then_with(|| a.name.len().cmp(&b.name.len())));
+    // Best first; on a tie the longer name wins ("Lightning Bolt" over
+    // "Lightning" when both are fully in the text).
+    out.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap().then_with(|| b.name.len().cmp(&a.name.len())));
     out.truncate(5);
     out
 }
@@ -442,5 +465,24 @@ mod tests {
         let m = identify("~ SMOTHERING TlTHE ~", &names);
         assert_eq!(m[0].name, "Smothering Tithe");
         assert!(identify("zzzzqqqq", &names).is_empty());
+        // Junk around the name: frame edge, mana symbols, a second line.
+        let m = identify("| Rhystic Studv  @1U\nEnchantment", &names);
+        assert_eq!(m[0].name, "Rhystic Study");
+        let m = identify("ee Sol Ring ®1\n", &names);
+        assert_eq!(m[0].name, "Sol Ring");
+        // "Lightning Greaves" isn't confused with Lightning Bolt.
+        let m = identify("Lightning Greaves 2", &names);
+        assert_eq!(m[0].name, "Lightning Greaves");
+
+        // Fast enough with a full card list (~30,000 names).
+        let mut big = names.clone();
+        for i in 0..30_000 {
+            let n = format!("Card Number {i} of the Multiverse");
+            big.push((normalize(&n), n));
+        }
+        let t = std::time::Instant::now();
+        let m = identify("| Rhystic Studv  @1U\nEnchantment\nwhenever an opponent", &big);
+        assert_eq!(m[0].name, "Rhystic Study");
+        eprintln!("identify over 30k names: {:?}", t.elapsed());
     }
 }

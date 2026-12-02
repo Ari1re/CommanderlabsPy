@@ -298,7 +298,7 @@ Without one, the agent still runs its research and simulations, and the chat ans
 
 The **Collection** tab keeps the cards you own, on your device only.
 
-- **Scan cards**: hold cards up to the camera one at a time. The card's name (and, online, its set and collector number for the exact printing) is read on the device, no internet needed for the name. With **Add automatically** on, each new card is added as soon as it's read; tap a chip under **Just added** to take one back out. No camera? **Scan a photo**.
+- **Scan cards**: hold cards up to the camera one at a time. The card's name (and, online, its set and collector number for the exact printing) is read on the device, no internet needed for the name. With **Add automatically** on, each new card is added as soon as it's read; tap a chip under **Just added** to take one back out. No camera? **Scan a photo**. Line the card's name up with the top dashed box; in dim light use the flashlight button. While it's looking, it shows what it's reading.
 - **Add a card by name**, choose **Foil**, and pick which folder new cards go to.
 - **Folders**: make folders for binders, boxes or decks in progress, give them a colour, rename or delete them (their cards move to Unsorted). Move any card to another folder, change its quantity or finish.
 - Search by name, type or set code, sort by newest, name, colour or value, and see the total count and value.

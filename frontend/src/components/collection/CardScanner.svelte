@@ -19,6 +19,14 @@ again.
   let { onadd, auto = $bindable(true) }: { onadd: (hit: ScanHit) => void; auto?: boolean } = $props();
 
   let video: HTMLVideoElement | undefined = $state();
+  /** The on-screen card guide: what's inside it is what gets read. */
+  let guide: HTMLDivElement | undefined = $state();
+  /** What the reader saw last (shown small, to help line cards up). */
+  let seen = $state('');
+  let torch = $state(false);
+  let canTorch = $state(false);
+  let frame = 0;
+  let readErrors = 0;
   let stream: MediaStream | null = null;
   let cameraError = $state<string | null>(null);
   let status = $state('Loading the card reader…');
@@ -63,6 +71,10 @@ again.
         video.srcObject = stream;
         await video.play();
       }
+      const track = stream.getVideoTracks()[0];
+      canTorch = !!(track?.getCapabilities?.() as any)?.torch;
+      // Keep focusing on whatever's held up, where the phone allows it.
+      track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => undefined);
       status = 'Hold a card inside the frame';
       loop();
     } catch {
@@ -78,8 +90,8 @@ again.
     worker?.terminate?.();
   });
 
-  /** Where the card sits in the frame: the guide box, as fractions of the
-   *  source image (card ratio 63:88, 84% of the height or 92% of the width). */
+  /** Where the card sits in a photo: centred, 84% of the height (or 92%
+   *  of the width) at the card's 63:88 ratio. */
   function cardBox(w: number, h: number) {
     let ch = h * 0.84;
     let cw = (ch * 63) / 88;
@@ -90,45 +102,97 @@ again.
     return { x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch };
   }
 
-  /** Crop part of the card, scale it up, grey it and stretch the contrast:
-   *  Tesseract reads that much better. */
-  function crop(src: CanvasImageSource, sw: number, sh: number, fx: number, fy: number, fw: number, fh: number) {
-    const box = cardBox(sw, sh);
+  /** The on-screen guide in the camera's own pixels. The preview fills its
+   *  box (object-fit: cover), so part of the camera frame is cut off: a
+   *  tall phone stream shows only its middle. Map the guide through that. */
+  function guideBox() {
+    if (!video || !guide) return null;
+    const vr = video.getBoundingClientRect();
+    const gr = guide.getBoundingClientRect();
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh || !vr.width) return null;
+    const scale = Math.max(vr.width / vw, vr.height / vh);
+    const ox = (vw * scale - vr.width) / 2;
+    const oy = (vh * scale - vr.height) / 2;
+    return {
+      x: (gr.left - vr.left + ox) / scale,
+      y: (gr.top - vr.top + oy) / scale,
+      w: gr.width / scale,
+      h: gr.height / scale,
+    };
+  }
+
+  type Box = { x: number; y: number; w: number; h: number };
+
+  /** Crop part of the card (fractions of `box`), scale it up, make it
+   *  greyscale with dark text on light (title bars can be either), then
+   *  black and white at the best threshold (Otsu): Tesseract reads that
+   *  far better than a raw camera frame. `binary` false keeps the grey. */
+  function crop(src: CanvasImageSource, box: Box, fx: number, fy: number, fw: number, fh: number, binary = true) {
     const sx = box.x + box.w * fx;
     const sy = box.y + box.h * fy;
     const w = box.w * fw;
     const h = box.h * fh;
-    const scale = Math.max(1, 900 / w);
+    const scale = Math.min(3, Math.max(1, 1000 / w));
     const c = document.createElement('canvas');
-    c.width = Math.round(w * scale);
-    c.height = Math.round(h * scale);
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
     const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(src, sx, sy, w, h, 0, 0, c.width, c.height);
     const img = ctx.getImageData(0, 0, c.width, c.height);
     const d = img.data;
-    let lo = 255;
-    let hi = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const g = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-      d[i] = g;
-      if (g < lo) lo = g;
-      if (g > hi) hi = g;
+    const n = d.length / 4;
+    const grey = new Uint8ClampedArray(n);
+    const hist = new Array(256).fill(0);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const g = Math.round(d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11);
+      grey[i] = g;
+      hist[g]++;
+      sum += g;
     }
-    const span = Math.max(1, hi - lo);
-    for (let i = 0; i < d.length; i += 4) {
-      const v = ((d[i] - lo) / span) * 255;
-      d[i] = d[i + 1] = d[i + 2] = v;
+    // Otsu's threshold.
+    let wB = 0;
+    let sumB = 0;
+    let best = 0;
+    let threshold = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      const wF = n - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB;
+      const mF = (sum - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) {
+        best = between;
+        threshold = t;
+      }
+    }
+    // Text is the minority: if most of the strip is dark, the text is light.
+    let dark = 0;
+    for (let i = 0; i < n; i++) if (grey[i] < threshold) dark++;
+    const invert = dark > n / 2;
+    for (let i = 0; i < n; i++) {
+      let g = invert ? 255 - grey[i] : grey[i];
+      if (binary) g = (invert ? grey[i] < threshold : grey[i] >= threshold) ? 255 : 0;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = g;
     }
     ctx.putImageData(img, 0, 0);
     return c;
   }
 
-  async function read(src: CanvasImageSource, w: number, h: number) {
-    // Title strip (name and mana cost) and the collector line bottom left.
-    const title = crop(src, w, h, 0.04, 0.035, 0.8, 0.075);
-    const bottom = crop(src, w, h, 0.03, 0.925, 0.5, 0.06);
+  /** Read the title strip (name and mana cost) and the collector line
+   *  bottom left. Alternate frames try black-and-white and plain grey. */
+  async function read(src: CanvasImageSource, box: Box, binary = true) {
+    const title = crop(src, box, 0.03, 0.025, 0.82, 0.1, binary);
+    const bottom = crop(src, box, 0.02, 0.915, 0.55, 0.075, binary);
     const t = await worker.recognize(title);
     const b = await worker.recognize(bottom);
+    seen = t.data.text.replace(/\s+/g, ' ').trim();
     return api<{ matches: { name: string; confidence: number }[]; printing: any }>('collection_identify', {
       text: t.data.text,
       bottom: b.data.text,
@@ -137,13 +201,17 @@ again.
 
   async function loop() {
     if (!running) return;
-    if (!busy && video && video.readyState >= 2) {
+    const box = guideBox();
+    if (!busy && video && video.readyState >= 2 && box) {
       busy = true;
       try {
-        const r = await read(video, video.videoWidth, video.videoHeight);
+        const r = await read(video, box, frame++ % 2 === 0);
         consider(r);
-      } catch {
-        /* one bad frame */
+        readErrors = 0;
+      } catch (err) {
+        // One bad frame is normal; keep failing and say why.
+        console.warn('card scan', err);
+        if (++readErrors >= 3) status = `The card reader hit a problem: ${(err as Error)?.message ?? err}`;
       } finally {
         busy = false;
       }
@@ -189,6 +257,17 @@ again.
     onadd(h);
   }
 
+  async function toggleTorch() {
+    const track = stream?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torch } as any] });
+      torch = !torch;
+    } catch {
+      canTorch = false;
+    }
+  }
+
   /** Scan a photo (desktop without a camera, or a picture you took). */
   async function fromFile(e: Event) {
     const file = (e.target as HTMLInputElement).files?.[0];
@@ -196,7 +275,13 @@ again.
     status = 'Reading the photo…';
     const bmp = await createImageBitmap(file);
     try {
-      const r = await read(bmp, bmp.width, bmp.height);
+      // The card centred in the photo; if that finds nothing, the card
+      // filling the whole photo (a cropped picture).
+      let r = await read(bmp, cardBox(bmp.width, bmp.height));
+      if (!r.printing?.name && (r.matches[0]?.confidence ?? 0) < 0.72) {
+        const whole = await read(bmp, { x: 0, y: 0, w: bmp.width, h: bmp.height });
+        if ((whole.matches[0]?.confidence ?? 0) > (r.matches[0]?.confidence ?? 0) || whole.printing?.name) r = whole;
+      }
       lastName = '';
       const top = r.printing?.name ? { name: r.printing.name, confidence: 1 } : r.matches[0];
       if (!top || top.confidence < 0.6) {
@@ -218,12 +303,18 @@ again.
     {#if !cameraError}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={video} playsinline muted></video>
-      <div class="guide" aria-hidden="true"><span class="title-band"></span><span class="corner-band"></span></div>
+      <div class="guide" bind:this={guide} aria-hidden="true"><span class="title-band"></span><span class="corner-band"></span></div>
+      {#if canTorch}
+        <button class="torch" class:on={torch} onclick={toggleTorch} aria-label={torch ? 'Light off' : 'Light on'} title="Flashlight">💡</button>
+      {/if}
     {:else}
       <div class="no-cam small">{cameraError}</div>
     {/if}
   </div>
   <p class="status small" aria-live="polite">{status}</p>
+  {#if seen && !hit}
+    <p class="seen small muted">Reading: “{seen.slice(0, 60)}”. Line the card's name up with the top dashed box.</p>
+  {/if}
 
   {#if hit}
     <div class="hit">
@@ -290,16 +381,36 @@ again.
     border-radius: 4px;
   }
   .title-band {
-    left: 4%;
-    top: 3.5%;
-    width: 80%;
-    height: 7.5%;
+    left: 3%;
+    top: 2.5%;
+    width: 82%;
+    height: 10%;
   }
   .corner-band {
-    left: 3%;
-    top: 92.5%;
-    width: 50%;
-    height: 6%;
+    left: 2%;
+    top: 91.5%;
+    width: 55%;
+    height: 7.5%;
+  }
+  .torch {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: rgba(0, 0, 0, 0.5);
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+  .torch.on {
+    background: #f2d58a;
+  }
+  .seen {
+    margin: -0.3rem 0 0;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   .no-cam {
     display: grid;

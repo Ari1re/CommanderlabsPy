@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.44.4
+
+- **Fixed: card scanning didn't find cards on phones.** Phone cameras send a taller picture than the preview shows, so the scanner was reading a spot above the card's name instead of what was inside the on-screen guide. It now reads exactly what's inside the guide, on any camera.
+- **Scanning reads cards better:**
+  - The title is cleaned up before reading (black and white at the best contrast), and light text on dark title bars (showcase and many Secret Lair frames) is flipped so it reads like normal text.
+  - The name is found even with mana symbols, the frame edge or other text around it, and with a few letters misread. A longer exact name wins over a shorter one inside it (Lightning Greaves, not Lightning).
+  - A wider band at the top of the guide, so the card doesn't have to be lined up perfectly.
+  - **Flashlight** button on phones that have one, for dim tables.
+  - While it can't find a card, it shows what it's reading, so you can see whether the name is inside the top dashed box. If the reader keeps failing, it says why.
+
 ## 0.44.3
 
 - **Fixed: the theme could reset to Dark after closing and reopening the app.** The theme is now also kept on the device itself and applied the moment the app opens (no more flash of the dark theme while it starts). If saving it to settings ever fails, you're told instead of it silently not sticking, and settings that lost the theme are repaired from the device's copy.
