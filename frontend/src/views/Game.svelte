@@ -1,9 +1,14 @@
 <!--
 Game tracker: life totals, commander damage, counters (poison, commander
-tax, custom ones), turns and a chess clock, with each format's life and
-commander-damage rules (Commander, Pauper Commander, duels…). The game in
-progress survives closing the app; finished games are saved
-(`game_record`) for history and stats. State lives in lib/game.svelte.ts.
+tax, speed, the Ring, custom ones), storm, turns and a chess clock (with
+Blitz increments), with each format's rules (Commander, Pauper Commander,
+Two-Headed Giant, duels…) and the Planechase, Archenemy and best-of-three
+variants. Up to 8 players. The game in progress survives closing the app;
+finished games are saved (`game_record`) for history and stats
+(components/game/GameStats.svelte). State lives in lib/game.svelte.ts.
+Other phones can join the table over the local network and play their
+own seat (lib/lan.svelte.ts): Invite phones in the game menu, Join a game
+on the setup screen.
 
 Things to work on:
 - ~1,150 lines; player layout code could move into components/game/.
@@ -12,12 +17,20 @@ Things to work on:
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { cmdLethalOf, fmtClock, game, screen, GAME_MODES, gameMode, isOut, LAYOUTS, layoutOf, MANA_COLORS, newPlayer, panelRotation, PLAYER_COLORS, type GameRecord, type Layout, type Player } from '../lib/game.svelte';
+  import { cmdLethalOf, game, screen, GAME_MODES, gameMode, LAYOUTS, layoutOf, MANA_COLORS, MAX_PLAYERS, newPlayer, outReason, panelRotation, PLAYER_COLORS, shuffled, variantDecks, type GameRecord, type Layout, type Player, type VariantCard } from '../lib/game.svelte';
+  import { link } from '../lib/lan.svelte';
   import type { CardView, DeckSummary } from '../lib/types';
   import { symbolUrl } from '../lib/util';
   import Icon from '../components/Icon.svelte';
   import PlayerPanel from '../components/game/PlayerPanel.svelte';
   import CountersSheet from '../components/game/CountersSheet.svelte';
+  import DiceTray from '../components/game/DiceTray.svelte';
+  import VariantSheet from '../components/game/VariantSheet.svelte';
+  import Victory from '../components/game/Victory.svelte';
+  import LifeGraph from '../components/game/LifeGraph.svelte';
+  import GameStats from '../components/game/GameStats.svelte';
+  import TableShare from '../components/game/TableShare.svelte';
+  import JoinTable from '../components/game/JoinTable.svelte';
 
   // --- Setup ----------------------------------------------------------------
   const saved = game.state;
@@ -30,8 +43,16 @@ Things to work on:
   let lowLifeFx = $state(saved?.lowLifeFx ?? true);
   let turns = $state(saved?.turns ?? true);
   let clockMinutes = $state(saved?.clockMinutes ?? 0);
-  let players = $state<Player[]>(saved?.players.map((p) => ({ ...p })) ?? Array.from({ length: 6 }, (_, i) => newPlayer(i, 40)));
-  while (players.length < 6) players.push(newPlayer(players.length, 40));
+  let clockIncrement = $state(saved?.clockIncrement ?? 0);
+  let planechase = $state(!!saved?.planar);
+  let archenemy = $state(!!saved?.archenemy);
+  let archPlayer = $state(saved?.archenemy?.player ?? 0);
+  let bestOf3 = $state(!!saved?.match);
+  let players = $state<Player[]>(saved?.players.filter((p) => !p.device).map((p) => ({ ...p, device: null })) ?? Array.from({ length: MAX_PLAYERS }, (_, i) => newPlayer(i, 40)));
+  while (players.length < MAX_PLAYERS) players.push(newPlayer(players.length, 40));
+  /** Join a game on another phone: the dialog, and a code from a scanned link. */
+  let joining = $state(false);
+  let joinCode = $state('');
   let decks = $state<DeckSummary[]>([]);
   let history = $state<(GameRecord & { id: number })[]>([]);
 
@@ -42,6 +63,14 @@ Things to work on:
       decks = [];
     }
     loadHistory();
+    // Opened from a scanned "join this game" QR code (commanderlab://game/…).
+    if (app.pendingJoin) {
+      joinCode = app.pendingJoin;
+      app.pendingJoin = null;
+      joining = true;
+    }
+    // Back on a joined table (e.g. after switching tabs).
+    if (link.joined && !game.playing) enterPlay();
   });
 
   async function loadHistory() {
@@ -72,11 +101,36 @@ Things to work on:
     startLife = m.life;
     count = m.players;
   }
+  /** Two-Headed Giant needs exactly four seats. */
+  let teams = $derived(!!modeInfo.teams);
 
-  function start() {
+  /** Planes or schemes from the card data (cached for the session). */
+  async function loadVariant(kind: 'planechase' | 'archenemy'): Promise<VariantCard[]> {
+    if (!variantDecks[kind]?.length) {
+      try {
+        variantDecks[kind] = await api<VariantCard[]>('variant_cards', { kind });
+      } catch {
+        variantDecks[kind] = [];
+      }
+    }
+    return variantDecks[kind];
+  }
+
+  async function start() {
     const life = startLife === 0 ? Math.max(1, parseInt(customLife) || 40) : startLife;
+    const seats = teams ? 4 : count;
+    const planes = planechase ? await loadVariant('planechase') : [];
+    const schemes = archenemy && !teams ? await loadVariant('archenemy') : [];
+    if (planechase && !planes.length) app.toast('No planes in your card data: update it in Settings to get the planar deck.', 'error');
+    if (archenemy && !teams && !schemes.length) app.toast('No schemes in your card data: update it in Settings to get the scheme deck.', 'error');
+    const planeOrder = shuffled(planes.map((c) => c.name));
     game.start({
-      players: players.slice(0, count).map((p, i) => ({ ...p, id: i, name: p.name.trim() || `Player ${i + 1}` })),
+      players: players.slice(0, seats).map((p, i) => ({ ...p, id: i, name: p.name.trim() || `Player ${i + 1}` })),
+      teams,
+      clockIncrement: clockMinutes > 0 ? clockIncrement : 0,
+      planar: planechase ? { order: planeOrder, index: 0, current: planes.find((c) => c.name === planeOrder[0]) ?? null, rollsThisTurn: 0, lastRoll: null } : null,
+      archenemy: archenemy && !teams && seats > 2 ? { player: Math.min(archPlayer, seats - 1), order: shuffled(schemes.map((c) => c.name)), index: 0, current: null, ongoing: [] } : null,
+      match: bestOf3 ? { id: Date.now(), bestOf: 3, game: 1, wins: {}, draws: 0 } : null,
       startLife: life,
       tableMode: layout !== 'facing',
       layout,
@@ -90,28 +144,16 @@ Things to work on:
     enterPlay();
   }
 
-  // Stats from saved games, per player name and per deck.
-  let stats = $derived.by(() => {
-    const by = new Map<string, { label: string; games: number; wins: number }>();
-    for (const g of history) {
-      for (const p of g.players) {
-        const key = p.deck ? `deck:${p.deck}` : `player:${p.name}`;
-        const row = by.get(key) ?? { label: p.deck ?? p.name, games: 0, wins: 0 };
-        row.games++;
-        if (p.won) row.wins++;
-        by.set(key, row);
-      }
-    }
-    return [...by.values()].sort((a, b) => b.games - a.games || b.wins - a.wins).slice(0, 10);
-  });
-
   // --- Play -------------------------------------------------------------------
   let menu = $state(false);
   let countersFor = $state<number | null>(null);
   let editing = $state<number | null>(null);
   let editValue = $state('');
   let roll = $state<{ label: string; value: string } | null>(null);
-  let panel = $state<'main' | 'log' | 'lookup'>('main');
+  let panel = $state<'main' | 'log' | 'lookup' | 'dice' | 'share'>('main');
+  let variantOpen = $state<'planechase' | 'archenemy' | null>(null);
+  let stormOpen = $state(false);
+  let guest = $derived(!!game.remote);
   let manaOpen = $state(false);
   let ending = $state(false);
   let winner = $state<number | null>(null);
@@ -135,6 +177,7 @@ Things to work on:
   function leavePlay() {
     game.playing = false;
     menu = false;
+    variantOpen = null;
     countersFor = null;
     game.cmdFrom = null;
     clearInterval(ticker);
@@ -151,12 +194,20 @@ Things to work on:
   /** Esc leaves the table on desktop when nothing else is open. */
   function onkey(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !game.playing) return;
-    if (menu || ending || editing !== null || countersFor !== null || manaOpen || game.cmdFrom) return;
+    if (menu || ending || editing !== null || countersFor !== null || manaOpen || variantOpen || game.victory || game.cmdFrom) return;
     leavePlay();
   }
 
   let s = $derived(game.state);
   let clockOn = $derived((s?.clockMinutes ?? 0) > 0);
+  /** Best of three score: "1–0" one-on-one, else who has won a game. */
+  let matchScore = $derived.by(() => {
+    const m = s?.match;
+    if (!s || !m) return '';
+    if (s.players.length === 2) return s.players.map((p) => m.wins[p.id] ?? 0).join('–');
+    const leaders = s.players.filter((p) => m.wins[p.id]).map((p) => `${p.name} ${m.wins[p.id]}`);
+    return leaders.length ? leaders.join(', ') : 'no wins yet';
+  });
   let rows = $derived.by(() => {
     if (!s) return [] as Player[][];
     const ps = s.players;
@@ -185,12 +236,6 @@ Things to work on:
     editing = null;
   }
 
-  function dice(sides: number) {
-    roll = { label: `d${sides}`, value: String(1 + Math.floor(Math.random() * sides)) };
-  }
-  function coin() {
-    roll = { label: 'Coin', value: Math.random() < 0.5 ? 'Heads' : 'Tails' };
-  }
   function first() {
     const id = game.pickFirst();
     roll = { label: 'Goes first', value: s?.players.find((x) => x.id === id)?.name ?? '' };
@@ -213,8 +258,8 @@ Things to work on:
   }
 
   function beginEnd() {
-    const alive = s?.players.filter((p) => !isOut(p, clockOn, cmdLethalOf(s))) ?? [];
-    winner = alive.length === 1 ? alive[0].id : null;
+    const alive = s?.players.filter((p) => !outReason(s!, p)) ?? [];
+    winner = alive.length === 1 || (s?.teams && alive.length === 2 && alive[0].id >> 1 === alive[1].id >> 1) ? alive[0].id : null;
     ending = true;
   }
 
@@ -229,7 +274,44 @@ Things to work on:
       }
     }
     ending = false;
+    game.victory = null;
+    // Best of three: keep the table for the next game until someone takes it.
+    if (saveIt && s?.match) {
+      const champ = game.nextMatchGame(winner);
+      if (champ == null) {
+        app.toast(`Game ${s.match.game} of ${s.match.bestOf}: ${matchScore}. The loser chooses who goes first.`);
+        loadHistory();
+        return;
+      }
+      app.toast(`${game.player(champ)?.name} wins the match!`, 'success', 6000);
+    }
+    await link.announceEnd(saveIt ? record : null);
     game.end();
+    leavePlay();
+    loadHistory();
+  }
+
+  /** Victory screen → save straight away with the winner it showed. */
+  function saveVictory() {
+    winner = game.victory?.winner ?? null;
+    finish(true);
+  }
+
+  /** Joined phone: the table ended the game. */
+  async function saveEndedHere() {
+    if (link.ended) {
+      try {
+        await api('game_record', { game: link.ended });
+        app.toast('Saved to your game history.', 'success');
+      } catch (err) {
+        app.error(err);
+      }
+    }
+    leaveJoined();
+  }
+
+  function leaveJoined() {
+    link.leave();
     leavePlay();
     loadHistory();
   }
@@ -271,9 +353,26 @@ Things to work on:
       <Icon name="back" size={16} /> Leave table
     </button>
 
-    <button class="hub" onclick={() => { game.cmdFrom = null; panel = 'main'; menu = true; }} aria-label="Game menu">
+    <button class="hub" class:linked={!!link.role} onclick={() => { game.cmdFrom = null; panel = 'main'; menu = true; }} aria-label="Game menu">
       <img src="/icon.svg" alt="" width="30" height="30" />
+      {#if link.role === 'host' && s.players.some((p) => p.device)}<span class="hub-badge" title="Phones joined">{s.players.filter((p) => p.device).length}</span>{/if}
     </button>
+
+    <div class="side-pills">
+      {#if s.match}<span class="spill" title="Best of {s.match.bestOf}">Game {s.match.game} · {matchScore}</span>{/if}
+      {#if s.planar?.current}<button class="spill" onclick={() => (variantOpen = 'planechase')}>⟁ {s.planar.current.name}</button>{/if}
+      {#if s.archenemy}<button class="spill" onclick={() => (variantOpen = 'archenemy')}>☠ {s.archenemy.current?.name ?? 'Schemes'}{s.archenemy.ongoing.length ? ` +${s.archenemy.ongoing.length}` : ''}</button>{/if}
+      {#if stormOpen || s.storm}
+        <span class="spill storm">
+          Storm <b class="num">{s.storm ?? 0}</b>
+          <button class="mini" onclick={() => game.changeStorm(-1)} aria-label="Storm down">−</button>
+          <button class="mini" onclick={() => game.changeStorm(1)} aria-label="Storm up">+</button>
+        </span>
+      {/if}
+      {#if guest && link.status !== 'connected'}
+        <button class="spill warn" onclick={leaveJoined}>{link.status === 'closed' ? 'Table closed · leave' : 'Reconnecting…'}</button>
+      {/if}
+    </div>
 
     {#if game.cmdFrom}
       <button class="pill under" onclick={() => (game.cmdFrom = null)}><Icon name="check" size={16} /> Done with combat</button>
@@ -284,7 +383,7 @@ Things to work on:
           {#if clockOn}<button class="mini" onclick={() => game.toggleClock()} aria-label={s.clockRunning ? 'Pause clock' : 'Resume clock'}>{s.clockRunning ? '❚❚' : '▶'}</button>{/if}
           <button class="next" onclick={() => game.nextTurn()}>Next turn</button>
         {:else}
-          <button class="next" onclick={first}>Pick who goes first</button>
+          <button class="next" onclick={() => game.pickFirst()}>Pick who goes first</button>
         {/if}
       </div>
     {/if}
@@ -341,7 +440,7 @@ Things to work on:
     <div class="dialog menu" role="dialog" aria-modal="true" aria-label="Game menu">
       <div class="menu-head">
         {#if panel !== 'main'}<button class="btn ghost icon" onclick={() => (panel = 'main')} aria-label="Back"><Icon name="back" /></button>{/if}
-        <h2>{panel === 'log' ? 'Life log' : panel === 'lookup' ? 'Look up a card' : 'Game'}</h2>
+        <h2>{panel === 'log' ? 'Life log' : panel === 'lookup' ? 'Look up a card' : panel === 'dice' ? 'Dice and coins' : panel === 'share' ? 'Invite phones' : 'Game'}</h2>
         {#if panel === 'main'}<span class="small muted">{gameMode(s.mode).label} · {elapsed(s.startedAt)}{s.turns && s.turn ? ` · turn ${s.turn}` : ''}</span>{/if}
         <span class="spacer"></span>
         <button class="btn ghost icon" onclick={() => (menu = false)} aria-label="Close"><Icon name="close" /></button>
@@ -349,12 +448,17 @@ Things to work on:
 
       {#if panel === 'main'}
         <div class="menu-body">
+          {#if guest}
+            <p class="small dim joined-note">You're playing on {link.status === 'connected' ? 'the table’s phone' : 'a table that isn’t answering'}. Your taps go to the table; it keeps the score.</p>
+          {/if}
           <div class="grid3">
-            <button class="tile" onclick={() => game.undo()} disabled={!game.canUndo}>Undo</button>
-            <button class="tile" onclick={() => dice(6)}>Roll d6</button>
-            <button class="tile" onclick={() => dice(20)}>Roll d20</button>
-            <button class="tile" onclick={coin}>Flip a coin</button>
+            {#if !guest}<button class="tile" onclick={() => game.undo()} disabled={!game.canUndo}>Undo</button>{/if}
+            <button class="tile" onclick={() => (panel = 'dice')}>Dice and coins</button>
             <button class="tile" onclick={first}>Pick first player</button>
+            <button class="tile" onclick={() => { stormOpen = !stormOpen; menu = false; }}>{stormOpen ? 'Hide storm' : 'Storm count'}</button>
+            {#if s.planar}<button class="tile" onclick={() => { variantOpen = 'planechase'; menu = false; }}>Planechase</button>{/if}
+            {#if s.archenemy}<button class="tile" onclick={() => { variantOpen = 'archenemy'; menu = false; }}>Schemes</button>{/if}
+            {#if !guest}<button class="tile" onclick={() => (panel = 'share')}>{link.role === 'host' ? 'Phones joined' : 'Invite phones'}</button>{/if}
             <button class="tile" onclick={() => game.setDayNight(s.dayNight === 'day' ? 'night' : s.dayNight === 'night' ? null : 'day')}>
               {s.dayNight === 'day' ? 'It is day' : s.dayNight === 'night' ? 'It is night' : 'Day / night'}
             </button>
@@ -381,6 +485,7 @@ Things to work on:
             </div>
           </div>
 
+          {#if !guest}
           <div class="layout-pick">
             <span class="lbl">Panels face</span>
             <div class="segmented" role="group" aria-label="Life counter layout">
@@ -405,8 +510,18 @@ Things to work on:
             <button class="btn" onclick={leavePlay}><Icon name="back" size={16} /> Leave table</button>
             <button class="btn primary" onclick={() => { menu = false; beginEnd(); }}>End game</button>
           </div>
+          {:else}
+          <div class="row end">
+            <button class="btn" onclick={() => { menu = false; leaveJoined(); }}><Icon name="back" size={16} /> Leave this table</button>
+          </div>
+          {/if}
         </div>
+      {:else if panel === 'dice'}
+        <div class="menu-body"><DiceTray /></div>
+      {:else if panel === 'share'}
+        <div class="menu-body"><TableShare /></div>
       {:else if panel === 'log'}
+        {#if s.log.length}<LifeGraph {s} />{/if}
         <ol class="log">
           {#if !s.log.length}<li class="muted small">Nothing yet. Every life and counter change shows up here.</li>{/if}
           {#each s.log as e, i (i)}
@@ -429,6 +544,29 @@ Things to work on:
           </ul>
         </div>
       {/if}
+    </div>
+  {/if}
+
+  {#if variantOpen}
+    <VariantSheet kind={variantOpen} onclose={() => (variantOpen = null)} />
+  {/if}
+
+  {#if game.victory && !ending && !(guest && link.ended)}
+    <Victory winner={game.victory.winner} {guest} onsave={saveVictory} onclose={() => (game.victory = null)} />
+  {/if}
+
+  {#if guest && link.ended}
+    <div class="scrim" role="presentation"></div>
+    <div class="dialog menu" role="dialog" aria-modal="true" aria-label="Game over">
+      <div class="menu-head"><h2>Game over</h2></div>
+      <div class="menu-body">
+        <p>{link.ended.winner ? `${link.ended.winner} won.` : 'No winner.'} {link.ended.minutes} min{link.ended.turns ? ` · ${link.ended.turns} turns` : ''}.</p>
+        <p class="small muted">The table saved the game. Save it on this phone too, for your own stats?</p>
+        <div class="row end">
+          <button class="btn" onclick={leaveJoined}>Close</button>
+          <button class="btn primary" onclick={saveEndedHere}>Save to my history</button>
+        </div>
+      </div>
     </div>
   {/if}
 
@@ -457,10 +595,28 @@ Things to work on:
 {:else}
   <header class="head">
     <h1>Game</h1>
-    <p class="dim">A life counter for the whole table: life, commander damage, poison and every other counter, turns and a chess clock. Set it up, then put your phone in the middle.</p>
+    <p class="dim">A life counter for the whole table: life, commander damage, poison and every other counter, turns and a chess clock, Planechase, Archenemy and best-of-three. Set it up, then put your phone in the middle, or have everyone join from their own phone.</p>
+    <div>
+      <button class="btn" onclick={() => { joinCode = ''; joining = true; }}><Icon name="link" size={16} /> Join a game on another phone</button>
+    </div>
   </header>
 
-  {#if game.state && !game.playing}
+  {#if joining}
+    <JoinTable code={joinCode} onjoined={() => { joining = false; enterPlay(); }} onclose={() => (joining = false)} />
+  {/if}
+
+  {#if link.joined && !game.playing}
+    <div class="resume panel">
+      <div>
+        <b>You're at another phone's table</b>
+        <p class="small dim">{game.state?.players.map((p) => `${p.name} ${p.life}`).join(' · ')}</p>
+      </div>
+      <div class="row">
+        <button class="btn" onclick={leaveJoined}>Leave</button>
+        <button class="btn primary" onclick={enterPlay}><Icon name="play" size={16} /> Back to the table</button>
+      </div>
+    </div>
+  {:else if game.state && !game.playing}
     <div class="resume panel">
       <div>
         <b>{gameMode(game.state.mode).label} game in progress</b>
@@ -483,8 +639,8 @@ Things to work on:
     <div class="field-row">
       <span class="lbl">Players</span>
       <div class="segmented" role="group" aria-label="Number of players">
-        {#each [2, 3, 4, 5, 6] as n (n)}
-          <button aria-pressed={count === n} onclick={() => (count = n)}>{n}</button>
+        {#each [2, 3, 4, 5, 6, 7, 8] as n (n)}
+          <button aria-pressed={(teams ? 4 : count) === n} disabled={teams && n !== 4} onclick={() => (count = n)}>{n}</button>
         {/each}
       </div>
     </div>
@@ -508,6 +664,32 @@ Things to work on:
         {/each}
       </div>
     </div>
+    {#if clockMinutes > 0}
+      <div class="field-row">
+        <span class="lbl">Blitz</span>
+        <div class="segmented" role="group" aria-label="Seconds added each turn">
+          {#each [0, 5, 10, 30] as n (n)}
+            <button aria-pressed={clockIncrement === n} onclick={() => (clockIncrement = n)}>{n ? `+${n}s` : 'None'}</button>
+          {/each}
+        </div>
+        <span class="small dim mode-hint">Seconds added to your clock each time you pass the turn.</span>
+      </div>
+    {/if}
+
+    <div class="field-row variants">
+      <span class="lbl">Variants</span>
+      <label class="check"><input type="checkbox" bind:checked={planechase} /> Planechase</label>
+      <label class="check"><input type="checkbox" bind:checked={archenemy} disabled={teams || count < 3} /> Archenemy</label>
+      {#if archenemy && !teams && count >= 3}
+        <select class="input arch" bind:value={archPlayer} aria-label="Who is the archenemy">
+          {#each players.slice(0, count) as p, i (i)}<option value={i}>{p.name} is the archenemy</option>{/each}
+        </select>
+      {/if}
+      <label class="check"><input type="checkbox" bind:checked={bestOf3} /> Best of three</label>
+      <span class="small dim mode-hint">
+        {[planechase && 'Planechase: a planar deck from your card data and the planar die.', archenemy && !teams && count >= 3 && 'Archenemy: one player starts at 40 life with the scheme deck against everyone.', bestOf3 && 'Best of three: the table stays for the next game until someone wins two.'].filter(Boolean).join(' ') || 'Planechase and Archenemy decks come from your card data.'}
+      </span>
+    </div>
 
     <div class="field-row">
       <span class="lbl">Panels face</span>
@@ -520,8 +702,9 @@ Things to work on:
     </div>
 
     <ol class="players">
-      {#each players.slice(0, count) as p, i (i)}
+      {#each players.slice(0, teams ? 4 : count) as p, i (i)}
         <li class="player panel" style:--pc={p.color}>
+          {#if teams}<span class="small muted team-tag">Team {i < 2 ? 1 : 2}</span>{/if}
           <div class="p-top">
             <span class="swatch" aria-hidden="true"></span>
             <input class="input name" bind:value={p.name} aria-label="Player {i + 1} name" />
@@ -555,6 +738,7 @@ Things to work on:
     </div>
     <ul class="tips small muted">
       <li>Tap a side of a panel for ±1. Hold for ±10.</li>
+      <li>Everyone has the app? Start the game, then Game menu → Invite phones: each player scans the code and plays their own seat with their own deck.</li>
       <li>Set an exact life total from the player's menu.</li>
       <li>Swipe up or down on a panel (or tap ⋯) for that player's menu: commander damage, counters, tokens, background art.</li>
       <li>“Deal commander damage” turns every other panel into a damage counter for that commander.</li>
@@ -564,16 +748,8 @@ Things to work on:
   {#if history.length}
     <section class="history">
       <h2>History</h2>
-      {#if stats.length}
-        <table class="stats">
-          <thead><tr><th>Player or deck</th><th class="num">Games</th><th class="num">Wins</th><th class="num">Win rate</th></tr></thead>
-          <tbody>
-            {#each stats as r (r.label)}
-              <tr><td>{r.label}</td><td class="num">{r.games}</td><td class="num">{r.wins}</td><td class="num">{Math.round((r.wins / r.games) * 100)}%</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
+      <GameStats {history} />
+      <h3 class="recent">Recent games</h3>
       <ul class="games">
         {#each history.slice(0, 10) as g (g.id)}
           <li>
@@ -715,25 +891,6 @@ Things to work on:
     gap: 0.9rem;
     max-width: 52rem;
     margin-top: 2.5rem;
-  }
-  .stats {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.92rem;
-  }
-  .stats th {
-    text-align: left;
-    font-weight: 700;
-    color: var(--text-2);
-    padding: 0.4rem 0.5rem;
-    border-bottom: 1px solid var(--line);
-  }
-  .stats td {
-    padding: 0.45rem 0.5rem;
-    border-bottom: 1px solid var(--line-soft);
-  }
-  .stats .num {
-    text-align: right;
   }
   .games {
     list-style: none;
@@ -1159,6 +1316,88 @@ Things to work on:
     .games li {
       grid-template-columns: 3.5rem minmax(0, 1fr) auto;
     }
+  }
+  .hub {
+    overflow: visible;
+  }
+  .hub.linked {
+    border-color: #f2d58a;
+  }
+  .hub-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    display: grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: #f2d58a;
+    color: #14101b;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+  .side-pills {
+    position: absolute;
+    left: 50%;
+    top: calc(50% + 82px);
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    width: min(92vw, 520px);
+    pointer-events: none;
+  }
+  .spill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 0 0.75rem;
+    border-radius: 99px;
+    border: 2px solid #0d0a12;
+    background: #1a1622;
+    color: #f2d58a;
+    font-weight: 700;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  button.spill {
+    cursor: pointer;
+  }
+  .spill.storm {
+    padding-right: 0.25rem;
+    color: #fff;
+  }
+  .spill.storm .mini {
+    min-height: 26px;
+  }
+  .spill.warn {
+    background: #f2d58a;
+    color: #14101b;
+  }
+  .joined-note {
+    margin: 0;
+  }
+  .variants .check {
+    white-space: nowrap;
+  }
+  .arch {
+    width: auto;
+  }
+  .team-tag {
+    font-weight: 700;
+  }
+  .recent {
+    margin: 0.5rem 0 0;
+    font-size: 1rem;
   }
   .segmented.modes {
     flex-wrap: wrap;

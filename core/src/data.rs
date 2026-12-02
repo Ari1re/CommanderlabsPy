@@ -639,6 +639,31 @@ impl CardDb {
 
     /// Card-name search for the deck editor: prefix matches first, then
     /// substring matches, most-played (EDHREC rank) first.
+    /// Cards for the Game tab's variant decks: planes and phenomena
+    /// (Planechase) or schemes (Archenemy), by type line.
+    pub fn variant_cards(&self, kind: &str) -> Result<Vec<Card>> {
+        let filter = match kind {
+            "planechase" => "lower(type_line) LIKE 'plane %' OR lower(type_line) = 'plane' OR lower(type_line) LIKE 'phenomenon%'",
+            "archenemy" => "lower(type_line) LIKE '%scheme%'",
+            other => anyhow::bail!("Unknown variant deck '{other}'"),
+        };
+        let sql = format!(
+            r#"
+            SELECT oracle_id, name, mana_cost, cmc, type_line, oracle_text,
+                   color_identity, produced_mana, commander_legal,
+                   edhrec_rank, keywords, is_basic, commander_eligible,
+                   image_uri, price_usd, price_usd_foil, price_eur,
+                   price_eur_foil, price_tix, tcgplayer_uri,
+                   cardmarket_uri, cardhoarder_uri, game_changer, rarity,
+                   pdh_legal, vintage_legal, pdh_commander, brawl_legal
+            FROM cards WHERE {filter} ORDER BY name
+            "#
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], row_to_card)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     pub fn search_cards(&self, query: &str, limit: usize) -> Result<Vec<Card>> {
         let needle = query.trim().to_ascii_lowercase();
         if needle.is_empty() {

@@ -5,7 +5,7 @@ opponent, their name and the card art behind their panel.
 -->
 <script lang="ts">
   import { api } from '../../lib/api';
-  import { COUNTERS, cmdLethalOf, game, type Player, type Rotation } from '../../lib/game.svelte';
+  import { COUNTERS, cmdLethalOf, game, poisonLethalOf, type Player, type Rotation } from '../../lib/game.svelte';
   import type { CardView } from '../../lib/types';
   import { artCrop } from '../../lib/util';
   import Icon from '../Icon.svelte';
@@ -98,8 +98,9 @@ opponent, their name and the card art behind their panel.
     <p class="group">Counters</p>
     {#each counters as c (c.id)}
       {@const v = player.counters[c.id] ?? 0}
-      <div class="row" class:danger={c.lethal != null && v >= c.lethal - 2}>
-        <span class="lbl">{c.label}{c.id === 'tax' && v ? ` (+${v * 2})` : ''}</span>
+      {@const lethalAt = c.id === 'poison' ? poisonLethalOf(s) : c.lethal}
+      <div class="row" class:danger={lethalAt != null && v >= lethalAt - 2}>
+        <span class="lbl">{c.label}{c.id === 'tax' && v ? ` (+${v * 2})` : ''}{c.id === 'poison' && s.teams ? ' (team)' : ''}{c.max ? ` (max ${c.max})` : ''}</span>
         <button class="step" aria-label="Less {c.label}" onclick={() => game.changeCounter(player.id, c.id, -1)}>−</button>
         <span class="val num">{v}</span>
         <button class="step" aria-label="More {c.label}" onclick={() => game.changeCounter(player.id, c.id, 1)}>+</button>
@@ -125,8 +126,15 @@ opponent, their name and the card art behind their panel.
       <button aria-pressed={s.initiative === player.id} onclick={() => game.setDesignation('initiative', player.id)}>⚔ Initiative</button>
       <button aria-pressed={s.blessing.includes(player.id)} onclick={() => game.toggleBlessing(player.id)}>✦ City's blessing</button>
     </div>
+    <div class="row">
+      <span class="lbl">◎ The Ring tempts you{player.ring ? ` (${['', 'legendary, can’t be blocked by greater power', '+ loot on attack', '+ sacrifice on block', '+ lose 3 life on combat damage'][player.ring]})` : ''}</span>
+      <button class="step" aria-label="Ring level down" onclick={() => game.setRing(player.id, (player.ring ?? 0) - 1)}>−</button>
+      <span class="val num">{player.ring ?? 0}</span>
+      <button class="step" aria-label="Ring level up" onclick={() => game.setRing(player.id, (player.ring ?? 0) + 1)}>+</button>
+    </div>
     <p class="hint">Tap the ♛ or ⚔ token on a panel to choose who gets it, or drag it to another player.</p>
 
+    {#if !game.remote}
     <p class="group">My panel</p>
     <div class="toggles">
       <button onclick={() => game.rotatePlayer(player.id)}>⟳ Rotate my panel</button>
@@ -135,6 +143,7 @@ opponent, their name and the card art behind their panel.
       {/if}
     </div>
     <p class="hint">Turns your panel a quarter turn so it faces where you sit.</p>
+    {/if}
 
     <p class="group">Background art</p>
     <input class="search" bind:value={artQuery} oninput={searchArt} placeholder="Search any card for its art" aria-label="Search card art" />

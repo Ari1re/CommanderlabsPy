@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.43.0
+
+- **Play from your own phone.** Start a game, then center button → **Invite phones**: other players scan the QR code with Commander Lab (**Game → Join a game on another phone**, or the phone's camera), pick a seat, their name and one of their decks, and play their own seat.
+  - No server or internet: the table's phone opens a small listener on the Wi-Fi and the others connect to it directly (same Wi-Fi, or the table phone's hotspot).
+  - The table keeps the score. Taps on a joined phone show at once and are sent to the table; the table's changes reach every phone in well under a second.
+  - Joined phones show every panel facing them, with their own marked **You**. They can use their menu, commander damage, counters, dice, turns, storm and the Planechase/Archenemy decks; undo, restart and layout stay with the table.
+  - A dropped connection retries on its own and keeps the seat. When the table ends the game, each phone can save it to its own history.
+- **Everything else from Mythic Tools' life counter:**
+  - **2–8 players**, and a **Two-Headed Giant** mode (teams share 30 life and 15 poison).
+  - **Planechase** (planar deck from your card data, planar die with the cost of extra rolls, planeswalk) and **Archenemy** (40 life, scheme deck, ongoing schemes).
+  - **Best of three**: the table stays for the next game and counts wins until someone takes the match.
+  - **Blitz**: +5, +10 or +30 seconds on the chess clock each time you pass the turn.
+  - **The Ring tempts you** (levels 1–4), **Speed** (up to 4) and a **storm count** that resets each turn.
+  - **Dice and coins**: d4 to d100, up to five at once, coins, a random player, who goes first.
+  - **K.O.** messages when a player is knocked out and a **victory screen** with save, keep playing or undo.
+  - **Life graph** in the life log.
+- **Stats** for saved games, filtered by format and pod size: win rate by seat, deck matchups, average game length and ending turn, average turn length per player, win streaks, archnemesis, most commander damage, first out and runner-up. Games now record seat, knock-out order, commander damage dealt and turn times (older games count where they can).
+
 ## 0.42.2
 
 - **Deck builds keep going on other tabs, with a progress bar at the top.** Start a build, then switch to Decks, Game or Settings:

@@ -55,11 +55,19 @@ Things to work on:
     // In the desktop/Android app, open outside links in the system browser.
     if (runtime.isTauri) {
       // Share QR scanned with the phone camera: the app opens with
-      // commanderlab://deck/CLD2.… — show Add deck with that code.
+      // commanderlab://deck/CLD2.… — show Add deck with that code — or
+      // commanderlab://game/join?… — join that game (Game tab).
       const openLinks = async () => {
         try {
-          const links = await invokeNative<string[]>('take_deep_links');
-          const link = links.reverse().find((l) => /CLD[12][.:]/.test(decodeURIComponent(l)));
+          const links = (await invokeNative<string[]>('take_deep_links')).reverse();
+          // commanderlab://game/join?… : join a game on another phone.
+          const join = links.find((l) => /game\/join\?/.test(l));
+          if (join) {
+            app.pendingJoin = join;
+            go({ page: 'game' });
+            return;
+          }
+          const link = links.find((l) => /CLD[12][.:]/.test(decodeURIComponent(l)));
           if (link) {
             app.pendingShare = decodeURIComponent(link);
             go({ page: 'library' });

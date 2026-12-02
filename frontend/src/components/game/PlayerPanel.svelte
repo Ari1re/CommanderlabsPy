@@ -4,7 +4,8 @@ change it, with quick access to their counters menu.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { COUNTERS, LOW_LIFE, cmdLethalOf, fmtClock, game, isOut, type Player, type Rotation } from '../../lib/game.svelte';
+  import { COUNTERS, LOW_LIFE, cmdLethalOf, fmtClock, game, outReason, poisonLethalOf, teamOf, type Player, type Rotation } from '../../lib/game.svelte';
+  import { link } from '../../lib/lan.svelte';
   import { artCrop } from '../../lib/util';
   import Icon from '../Icon.svelte';
 
@@ -28,7 +29,14 @@ change it, with quick access to their counters menu.
   let clockOn = $derived(s.clockMinutes > 0);
   let lethal = $derived(cmdLethalOf(s));
   let CMD_LETHAL = $derived(lethal ?? 21);
-  let out = $derived(isOut(player, clockOn, lethal));
+  let out = $derived(outReason(s, player));
+  let poisonLethal = $derived(poisonLethalOf(s));
+  /** On a joined phone: the seat this phone holds. */
+  let mine = $derived(!!game.remote && player.device === link.me);
+  /** Two-Headed Giant: the teammate's name. */
+  let mate = $derived(s.teams ? s.players.find((p) => p.id !== player.id && teamOf(s, player.id).includes(p.id))?.name : null);
+  /** K.O. stamp for a few seconds after this player is knocked out. */
+  let ko = $derived(game.ko?.id === player.id && now - game.ko.at < 3500 ? game.ko.text : null);
   let delta = $derived(game.deltas[player.id]);
   let showDelta = $derived(delta && now - delta.at < 1800 ? delta.value : 0);
   let maxCmd = $derived(Math.max(0, ...Object.values(player.cmd)));
@@ -40,7 +48,7 @@ change it, with quick access to their counters menu.
       key: `c:${c.id}`,
       label: c.label,
       value: c.id === 'tax' ? `+${player.counters[c.id] * 2}` : String(player.counters[c.id]),
-      danger: c.lethal != null && player.counters[c.id] >= c.lethal - 2,
+      danger: c.lethal != null && player.counters[c.id] >= (c.id === 'poison' ? poisonLethal : c.lethal) - 2,
       edit: { kind: 'counter', id: c.id } as Edit,
     })),
     ...player.custom
@@ -60,7 +68,7 @@ change it, with quick access to their counters menu.
     if (e.kind === 'counter') {
       const def = COUNTERS.find((c) => c.id === e.id);
       const v = player.counters[e.id] ?? 0;
-      return { label: def?.label ?? e.id, value: v, note: e.id === 'tax' ? `+${v * 2} mana to cast` : def?.lethal ? `${def.lethal} loses the game` : '' };
+      return { label: def?.label ?? e.id, value: v, note: e.id === 'tax' ? `+${v * 2} mana to cast` : e.id === 'poison' ? `${poisonLethal} loses the game${s.teams ? ' (shared by the team)' : ''}` : def?.lethal ? `${def.lethal} loses the game` : def?.max ? `Up to ${def.max}` : '' };
     }
     const c = player.custom[e.index];
     return c ? { label: c.name, value: c.value, note: '' } : null;
@@ -207,6 +215,7 @@ change it, with quick access to their counters menu.
   class:lowlife={lowLife}
   class:cmdmode={!!cmd}
   class:attacker={isAttacker}
+  class:mine
   data-player={player.id}
   style:--pc={player.color}
   style:--art={player.image ? `url("${artCrop(player.image)}")` : 'none'}
@@ -223,6 +232,8 @@ change it, with quick access to their counters menu.
         <button class="token" title="Initiative — tap to choose who gets it, or drag it to a player" aria-label="Initiative token" onpointerdown={(e) => dragToken('initiative', e)}>⚔</button>
       {/if}
       {#if s.blessing.includes(player.id)}<span class="token static" title="City's blessing">✦</span>{/if}
+      {#if player.ring}<button class="token ring" title="The Ring has tempted {player.name} {player.ring} time{player.ring > 1 ? 's' : ''}. Tap to add one." aria-label="The Ring, level {player.ring}" onclick={() => game.setRing(player.id, (player.ring ?? 0) + 1)}>◎<sub>{player.ring}</sub></button>{/if}
+      {#if s.archenemy?.player === player.id}<span class="token static" title="Archenemy">☠</span>{/if}
     </span>
     {#if clockOn}
       <span class="clock num" class:low={(player.clockMs ?? 0) < 60000}>{fmtClock(player.clockMs ?? 0)}</span>
@@ -236,7 +247,7 @@ change it, with quick access to their counters menu.
     <span>+</span>
   </button>
 
-  <div class="life" aria-live="polite">
+  <div class="life" class:hidden={!!ko} aria-live="polite">
     {#if cmd && isAttacker}
       <span class="mode-title">Dealing commander damage</span>
       <span class="small mode-sub">Tap the players you hit</span>
@@ -252,8 +263,12 @@ change it, with quick access to their counters menu.
     {/if}
   </div>
 
+  {#if ko}
+    <div class="ko" aria-hidden="true"><b>K.O.</b><span>{ko}</span></div>
+  {/if}
+
   <footer>
-    <span class="name">{active ? '▶ ' : ''}{player.name}</span>
+    <span class="name">{active ? '▶ ' : ''}{player.name}{#if mate}<span class="mate"> &amp; {mate}</span>{/if}{#if mine}<span class="you">You</span>{/if}</span>
     {#if !cmd}
       {#if maxCmd && lethal != null}
         <button class="chip" class:danger={maxCmd >= CMD_LETHAL - 5} onclick={() => { picking = null; editing = { kind: 'cmd' }; }} aria-label="Commander damage taken, most {maxCmd}. Tap to edit">⚔ {maxCmd}</button>
@@ -847,6 +862,80 @@ change it, with quick access to their counters menu.
     .panel.lowlife::after {
       animation: none;
       opacity: 0.6;
+    }
+  }
+  .life.hidden {
+    visibility: hidden;
+  }
+  .panel.mine {
+    box-shadow: inset 0 0 0 3px #f2d58a;
+  }
+  .panel.mine.active {
+    box-shadow: inset 0 0 0 3px #f2d58a, 0 0 22px color-mix(in srgb, var(--pc) 55%, transparent);
+  }
+  .you {
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 99px;
+    background: #f2d58a;
+    color: #14101b;
+    font-size: 0.7rem;
+    vertical-align: middle;
+  }
+  .mate {
+    opacity: 0.75;
+    font-weight: 400;
+  }
+  .token.ring {
+    font-size: 1.15rem;
+    cursor: pointer;
+  }
+  .token.ring sub {
+    font-size: 0.6rem;
+    margin-left: 1px;
+  }
+  .ko {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.3rem;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(120, 10, 10, 0.55), rgba(10, 4, 8, 0.2) 70%);
+    animation: ko-in 3.5s ease forwards;
+  }
+  .ko b {
+    font-family: var(--display);
+    font-size: clamp(2.4rem, 22cqmin, 6rem);
+    line-height: 1;
+    color: #fff;
+    text-shadow: 0 0 18px rgba(255, 60, 40, 0.9), 0 4px 0 #5a0d0d;
+    transform: rotate(-8deg);
+    animation: ko-stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  }
+  .ko span {
+    font-weight: 700;
+    font-size: clamp(0.85rem, 6cqmin, 1.2rem);
+    text-shadow: 0 2px 6px #000;
+  }
+  @keyframes ko-stamp {
+    from {
+      transform: rotate(-8deg) scale(2.6);
+      opacity: 0;
+    }
+  }
+  @keyframes ko-in {
+    0% {
+      opacity: 0;
+    }
+    8%,
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
     }
   }
 </style>

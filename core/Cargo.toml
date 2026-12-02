@@ -20,6 +20,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 urlencoding = "2"
 base64 = "0.22"
+# Table link: this device's network addresses for the join QR code.
+if-addrs = "0.15"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # Built-in AI engine (llama.cpp compiled in). Off by default because it needs
 # a C++ toolchain and CMake; the desktop/Android app turns it on.

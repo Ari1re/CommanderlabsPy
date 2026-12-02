@@ -296,12 +296,13 @@ Without one, the agent still runs its research and simulations, and the chat ans
 
 ### Game: life and counters
 
-The **Game** tab turns your phone into a life counter for 2–6 players.
+The **Game** tab turns your phone into a life counter for 2–8 players. Everyone with the app can also join from their own phone (see **Play from your own phone** below).
 
 - **Game mode** sets starting life, commander damage and the usual player count:
   - Commander: 40 life, 21 commander damage
   - Pauper Commander: 30 life, 16 commander damage
   - PDH one-on-one: 25 life, 21 commander damage
+  - Two-Headed Giant: two teams of two; each team shares 30 life and loses at 15 poison
   - Canadian Highlander: 20 life, one-on-one
   - Brawl: 25 life
   - Oathbreaker: 20 life
@@ -309,16 +310,32 @@ The **Game** tab turns your phone into a life counter for 2–6 players.
 
   Modes without commander damage hide it.
 
+- **Variants**: **Planechase** (a planar deck from your card data, the planar die, and the mana cost of each extra roll), **Archenemy** (pick the archenemy: 40 life and the scheme deck, with ongoing schemes kept until abandoned) and **Best of three** (the table stays for the next game until someone wins two).
+
 - **Panels face** sets the layout: **Across** (the top row faces the players opposite), **Sides** (panels face the screen's long edges: the left and right columns with the phone upright, the top and bottom when it's held long ways; it follows you when you turn the phone) or **All me**. Change it any time from the center button, and anyone can turn just their own panel with **Rotate my panel** in their menu.
 
 - **Tap** the left or right side of a panel for −1 / +1. **Hold** for −10 / +10.
-- **Swipe** up or down on a panel (or tap ⋯) for that player's menu. It has **Set life total**, commander damage taken, poison, commander tax, energy, experience, rad, tickets, custom counters, Monarch/Initiative/City's blessing, background art from any card, and concede.
+- **Swipe** up or down on a panel (or tap ⋯) for that player's menu. It has **Set life total**, commander damage taken, poison, commander tax, energy, experience, speed (up to 4), rad, tickets, custom counters, Monarch/Initiative/City's blessing, **The Ring tempts you** (levels 1–4, shown as ◎ on the panel), background art from any card, and concede.
 - **Deal commander damage** turns every other panel into a damage counter for that commander. Tap the players you hit, then **Done with combat**.
 - Tap a counter on a panel (poison, tax, ⚔ commander damage, custom counters) to change it right there.
 - Tap the ♛ Monarch or ⚔ Initiative token to choose who gets it, or drag it onto another player.
-- Turn on **Track turns** to see whose turn it is and pass with **Next turn**. Add a **chess clock** of 10–45 minutes per player.
-- The center button has undo, dice, coin, first player, day/night, a life log, a floating mana pool, card lookup, and **End game**. Choosing the winner saves the game; your win rates by player and deck appear under the setup.
+- Turn on **Track turns** to see whose turn it is and pass with **Next turn**. Add a **chess clock** of 10–45 minutes per player, and **Blitz** seconds (+5, +10 or +30) added each time you pass the turn.
+- The center button has undo, **dice and coins** (d4 to d100, up to five at once, a random player, who goes first), day/night, a **storm count** (resets each turn), a life log with a **life graph**, a floating mana pool, card lookup, and **End game**.
+- When a player is knocked out their panel shows a **K.O.**, and when one player (or team) is left a **victory screen** offers to save the game, keep playing or undo.
+- **Stats** under the setup, filtered by format and pod size: win rates by player, deck and seat (going first or not), deck-against-deck matchups, average game length and the turn games end on, each player's average turn length, and highlights: win streaks, archnemesis, most commander damage, who's first out and who's runner-up most.
 - **Leave table** (top of the screen on desktop, or in the center menu) goes back to the app; Esc does the same on desktop. The game is kept if you leave or close the app, and **Resume** brings it back.
+
+#### Play from your own phone
+
+No account or internet needed: phones talk to each other directly over the same Wi-Fi. With no Wi-Fi, turn on one phone's hotspot and have the others join it.
+
+1. Start the game on one phone (the table), then **center button → Invite phones**. It shows a QR code.
+2. Everyone else opens **Game → Join a game on another phone** and scans it (or points the phone's camera at it, which opens Commander Lab).
+3. Pick your seat (or a new one), your name and **one of your decks**: its art becomes your panel.
+4. Play your seat from your own phone. Every tap shows up on the table and on everyone else's phone; your panel is marked **You**.
+5. When the table ends the game, it's saved there, and each phone can save it to its own history too.
+
+If a phone drops off the Wi-Fi it reconnects on its own and keeps its seat. Bluetooth isn't supported.
 
 ### Updates
 

@@ -84,6 +84,8 @@ class AppState {
   updatingCards = $state<{ percent: number; step: string } | null>(null);
   /** A share code from a scanned QR link, waiting for the Library's Add deck dialog. */
   pendingShare = $state<string | null>(null);
+  /** A "join this game" code from a scanned QR link, waiting for the Game tab. */
+  pendingJoin = $state<string | null>(null);
   /** Latest release info from GitHub (null until checked). */
   update = $state<UpdateInfo | null>(null);
   /** The update dialog is open. */

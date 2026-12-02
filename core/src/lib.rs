@@ -39,6 +39,7 @@ pub mod highlander;
 pub mod integrity;
 pub mod intelligence;
 pub mod jobs;
+pub mod lan;
 pub mod llama;
 pub mod local_llm;
 pub mod logging;

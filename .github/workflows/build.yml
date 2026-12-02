@@ -227,6 +227,12 @@ jobs:
           MANIFEST=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$MANIFEST" || \
             sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <application#' "$MANIFEST"
+          # Game tab table link: phones join over Wi-Fi. INTERNET covers it
+          # below target SDK 37; ACCESS_LOCAL_NETWORK is the Android 17+ name.
+          grep -q 'android.permission.INTERNET' "$MANIFEST" || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' "$MANIFEST"
+          grep -q 'android.permission.ACCESS_LOCAL_NETWORK' "$MANIFEST" || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\n    <application#' "$MANIFEST"
       - name: Build APK
         working-directory: desktop
         run: |

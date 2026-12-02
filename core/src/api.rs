@@ -95,6 +95,8 @@ pub struct Engine {
     jobs: Arc<Jobs>,
     mpc_orders: Mutex<HashMap<String, MpcOrder>>,
     ai_runtime: Mutex<Option<LocalAiRuntime>>,
+    /// The Game tab's table link while this device is sharing its table.
+    lan_host: Mutex<Option<crate::lan::Host>>,
 }
 
 /// A required argument from the command's JSON; a clear error if missing.
@@ -319,6 +321,7 @@ impl Engine {
             jobs: Arc::new(Jobs::default()),
             mpc_orders: Mutex::new(HashMap::new()),
             ai_runtime: Mutex::new(None),
+            lan_host: Mutex::new(None),
         }))
     }
 
@@ -437,6 +440,58 @@ impl Engine {
 
             // --- game tracker -------------------------------------------------
             "games" => Ok(read_games()),
+            "variant_cards" => {
+                let db = self.db.lock().unwrap();
+                let cards = db.variant_cards(&arg::<String>(a, "kind")?)?;
+                Ok(Value::Array(
+                    cards
+                        .into_iter()
+                        .map(|c| json!({ "name": c.name, "type_line": c.type_line, "oracle_text": c.oracle_text, "image_uri": c.image_uri }))
+                        .collect(),
+                ))
+            }
+
+            // --- table link: other phones join this game over the network ------
+            "lan_host_start" => {
+                let mut host = self.lan_host.lock().unwrap();
+                if host.is_none() {
+                    *host = Some(crate::lan::Host::start()?);
+                }
+                let info = host.as_ref().unwrap().info();
+                let svg = share::qr_svg(info["link"].as_str().unwrap_or_default()).ok();
+                Ok(json!({ "info": info, "svg": svg }))
+            }
+            "lan_host_stop" => {
+                self.lan_host.lock().unwrap().take();
+                Ok(json!({ "stopped": true }))
+            }
+            "lan_host_sync" => {
+                let host = self.lan_host.lock().unwrap();
+                let host = host.as_ref().ok_or_else(|| anyhow!("The table isn't being shared."))?;
+                if let (Some(version), Some(state)) = (opt::<u64>(a, "version"), args.get("state").filter(|v| !v.is_null())) {
+                    host.publish(version, state.clone());
+                }
+                Ok(json!({ "messages": host.take(), "guests": host.guests() }))
+            }
+            "lan_join" => {
+                let (addr, token) = crate::lan::connect(&arg::<String>(a, "link")?)?;
+                Ok(json!({ "addr": addr, "token": token }))
+            }
+            "lan_fetch" => crate::lan::fetch(
+                &arg::<String>(a, "addr")?,
+                &arg::<String>(a, "token")?,
+                &arg::<String>(a, "guest")?,
+                opt(a, "since").unwrap_or(0),
+            ),
+            "lan_send" => {
+                crate::lan::send(
+                    &arg::<String>(a, "addr")?,
+                    &arg::<String>(a, "token")?,
+                    &arg::<String>(a, "guest")?,
+                    &args.get("msg").cloned().unwrap_or(Value::Null),
+                )?;
+                Ok(json!({ "ok": true }))
+            }
             "game_record" => {
                 let mut games = read_games();
                 let mut record = args.get("game").cloned().ok_or_else(|| anyhow!("Missing game"))?;
