@@ -1,6 +1,20 @@
 @import '@fontsource/marcellus/400.css';
 @import '@fontsource/atkinson-hyperlegible/400.css';
 @import '@fontsource/atkinson-hyperlegible/700.css';
+/* Theme display fonts: loaded only when a theme uses them. */
+@import '@fontsource/cinzel/latin-400.css';
+@import '@fontsource/cinzel-decorative/latin-400.css';
+@import '@fontsource/cormorant-garamond/latin-400.css';
+@import '@fontsource/pirata-one/latin-400.css';
+@import '@fontsource/uncial-antiqua/latin-400.css';
+@import '@fontsource/philosopher/latin-400.css';
+@import '@fontsource/audiowide/latin-400.css';
+@import '@fontsource/grenze-gotisch/latin-400.css';
+@import '@fontsource/oswald/latin-400.css';
+@import '@fontsource/quicksand/latin-400.css';
+@import '@fontsource/righteous/latin-400.css';
+@import '@fontsource/oswald/latin-600.css';
+@import '@fontsource/cormorant-garamond/latin-600.css';
 
 /* ------------------------------------------------------------------------
    Tokens
@@ -257,15 +271,6 @@
 [data-theme='vaporwave'] h1 {
   letter-spacing: 0.06em;
 }
-/* Guilds: a faint wash of the guild's second colour. */
-[data-theme='rakdos'] { --app-bg: radial-gradient(ellipse at top right, rgba(214, 64, 43, 0.16), transparent 55%), var(--ink); }
-[data-theme='izzet'] { --app-bg: radial-gradient(ellipse at top right, rgba(226, 96, 58, 0.12), transparent 50%), radial-gradient(ellipse at bottom left, rgba(79, 134, 198, 0.14), transparent 55%), var(--ink); }
-[data-theme='simic'] { --app-bg: radial-gradient(ellipse at top right, rgba(63, 181, 154, 0.14), transparent 55%), var(--ink); }
-[data-theme='golgari'] { --app-bg: radial-gradient(ellipse at bottom left, rgba(143, 174, 74, 0.12), transparent 55%), var(--ink); }
-[data-theme='gruul'] { --app-bg: radial-gradient(ellipse at top right, rgba(216, 100, 44, 0.14), transparent 55%), radial-gradient(ellipse at bottom left, rgba(127, 191, 90, 0.08), transparent 55%), var(--ink); }
-[data-theme='boros'] { --app-bg: radial-gradient(ellipse at top, rgba(232, 184, 74, 0.12), transparent 55%), var(--ink); }
-[data-theme='dimir'] { --app-bg: radial-gradient(ellipse at top right, rgba(79, 134, 198, 0.12), transparent 55%), var(--ink); }
-[data-theme='orzhov'] { --app-bg: radial-gradient(ellipse at top, rgba(217, 194, 122, 0.1), transparent 55%), var(--ink); }
 
 :root {
   --w: #efe6c6;
@@ -320,8 +325,10 @@ h3 {
   font-family: var(--display);
   font-weight: 400;
   margin: 0;
-  letter-spacing: 0.01em;
+  letter-spacing: var(--title-spacing, 0.01em);
   line-height: 1.15;
+  text-transform: var(--title-case, none);
+  font-weight: var(--title-weight, 400);
   text-shadow: var(--title-shadow, none);
 }
 h1 {
@@ -490,8 +497,9 @@ textarea.input {
 
 .panel {
   background: var(--panel);
-  border: 1px solid var(--line-soft);
+  border: var(--panel-border-w, 1px) solid var(--line-soft);
   border-radius: var(--r-md);
+  box-shadow: var(--panel-shadow, none);
 }
 
 .stack {
@@ -575,4 +583,162 @@ img.card-img {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ------------------------------------------------------------------------
+   Theme character: each themed look has its own display font, corners,
+   panel edge and background, so they read as different places, not just
+   recolours. Emblems: components/ThemeEmblem.svelte.
+   ------------------------------------------------------------------------ */
+[data-theme='vaporwave'] {
+  --display: 'Righteous', var(--body);
+  --r-sm: 3px;
+  --r-md: 4px;
+  --panel-border-w: 1px;
+  --panel-shadow: 0 0 0 1px rgba(255, 106, 213, 0.25), 0 0 18px rgba(255, 106, 213, 0.12);
+  --title-case: uppercase;
+  --title-spacing: 0.12em;
+}
+
+/* Azorius: crisp, formal, ruled like a legal pad. */
+[data-theme='azorius'] {
+  --display: 'Cinzel', Georgia, serif;
+  --r-sm: 2px;
+  --r-md: 3px;
+  --title-case: uppercase;
+  --title-spacing: 0.08em;
+  --panel-shadow: 0 1px 0 rgba(20, 40, 80, 0.06), 0 8px 24px rgba(20, 40, 80, 0.06);
+  --app-bg:
+    linear-gradient(90deg, rgba(42, 95, 176, 0.12) 0 1px, transparent 1px) 72px 0 / 100% 100% no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(42, 95, 176, 0.07) 31px 32px),
+    linear-gradient(180deg, #f4f7fc, #e6ecf6);
+}
+
+/* Dimir: fog, shadow, a whisper of a serif. */
+[data-theme='dimir'] {
+  --display: 'Cormorant Garamond', Georgia, serif;
+  --title-weight: 600;
+  --title-spacing: 0.03em;
+  --r-sm: 8px;
+  --r-md: 14px;
+  --panel-border-w: 0px;
+  --panel-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --app-bg:
+    radial-gradient(ellipse 80% 60% at 70% 0%, rgba(79, 134, 198, 0.16), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 0% 100%, rgba(30, 40, 70, 0.6), transparent 70%),
+    radial-gradient(circle at 50% 40%, #121826, #070a10 80%);
+}
+
+/* Rakdos: carnival poster, flames rising from the bottom. */
+[data-theme='rakdos'] {
+  --display: 'Pirata One', Georgia, serif;
+  --title-spacing: 0.03em;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --panel-border-w: 2px;
+  --title-shadow: 0 2px 0 #000, 0 0 16px rgba(214, 64, 43, 0.45);
+  --app-bg:
+    radial-gradient(ellipse 120% 45% at 50% 110%, rgba(255, 90, 40, 0.38), transparent 65%),
+    repeating-linear-gradient(135deg, rgba(214, 64, 43, 0.05) 0 14px, transparent 14px 28px),
+    linear-gradient(180deg, #1c0b0d, #12070a);
+}
+
+/* Gruul: rough, earthy, hand-cut letters. */
+[data-theme='gruul'] {
+  --display: 'Uncial Antiqua', Georgia, serif;
+  --r-sm: 10px 4px 10px 4px;
+  --r-md: 18px 6px 18px 6px;
+  --panel-border-w: 2px;
+  --app-bg:
+    radial-gradient(circle at 15% 20%, rgba(216, 100, 44, 0.14), transparent 30%),
+    radial-gradient(circle at 85% 70%, rgba(127, 191, 90, 0.1), transparent 35%),
+    radial-gradient(circle at 60% 10%, rgba(120, 80, 40, 0.18), transparent 25%),
+    linear-gradient(170deg, #1c150e, #120d08);
+}
+
+/* Selesnya: soft light through leaves, rounded and calm. */
+[data-theme='selesnya'] {
+  --display: 'Philosopher', Georgia, serif;
+  --r-sm: 12px;
+  --r-md: 20px;
+  --panel-shadow: 0 8px 24px rgba(63, 138, 74, 0.08);
+  --app-bg:
+    conic-gradient(from 200deg at 50% -20%, rgba(255, 244, 200, 0.55), transparent 12%, rgba(255, 244, 200, 0.4) 20%, transparent 32%, rgba(255, 244, 200, 0.45) 42%, transparent 55%),
+    linear-gradient(180deg, #f6f8ef, #e8eedb);
+}
+
+/* Orzhov: gilded and ornate, a cathedral's lattice. */
+[data-theme='orzhov'] {
+  --display: 'Cinzel Decorative', Georgia, serif;
+  --title-spacing: 0.04em;
+  --r-sm: 2px;
+  --r-md: 2px;
+  --panel-border-w: 1px;
+  --panel-shadow: inset 0 0 0 3px rgba(217, 194, 122, 0.12);
+  --app-bg:
+    repeating-linear-gradient(45deg, rgba(217, 194, 122, 0.05) 0 1px, transparent 1px 22px),
+    repeating-linear-gradient(-45deg, rgba(217, 194, 122, 0.05) 0 1px, transparent 1px 22px),
+    radial-gradient(ellipse at 50% 0%, #26232c, #121115 75%);
+}
+
+/* Izzet: lab-coat tech, circuit traces, electric edges. */
+[data-theme='izzet'] {
+  --display: 'Audiowide', var(--body);
+  --title-spacing: 0.04em;
+  --r-sm: 6px 0 6px 0;
+  --r-md: 12px 0 12px 0;
+  --panel-shadow: 0 0 0 1px rgba(226, 96, 58, 0.18), 0 0 14px rgba(79, 134, 198, 0.12);
+  --app-bg:
+    linear-gradient(90deg, rgba(79, 134, 198, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(0deg, rgba(79, 134, 198, 0.08) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(ellipse at 85% 0%, rgba(226, 96, 58, 0.18), transparent 50%),
+    linear-gradient(160deg, #111727, #0b0f1a);
+}
+
+/* Golgari: undergrowth, spores and blackletter. */
+[data-theme='golgari'] {
+  --display: 'Grenze Gotisch', Georgia, serif;
+  --title-spacing: 0.02em;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --panel-border-w: 1px;
+  --app-bg:
+    radial-gradient(circle at 20% 80%, rgba(143, 174, 74, 0.1) 0 2px, transparent 3px) 0 0 / 46px 46px,
+    radial-gradient(circle at 70% 30%, rgba(143, 174, 74, 0.08) 0 1.5px, transparent 2.5px) 0 0 / 34px 34px,
+    radial-gradient(ellipse at 50% 120%, rgba(90, 110, 40, 0.3), transparent 60%),
+    linear-gradient(180deg, #13150f, #0b0c08);
+}
+
+/* Boros: banners and drill, bold condensed capitals, chevrons. */
+[data-theme='boros'] {
+  --display: 'Oswald', var(--body);
+  --title-case: uppercase;
+  --title-weight: 600;
+  --title-spacing: 0.05em;
+  --r-sm: 0;
+  --r-md: 0;
+  --panel-border-w: 2px;
+  --app-bg:
+    repeating-linear-gradient(135deg, rgba(232, 184, 74, 0.05) 0 10px, transparent 10px 20px),
+    linear-gradient(180deg, rgba(214, 64, 43, 0.14), transparent 30%),
+    linear-gradient(180deg, #20140f, #150d0a);
+}
+
+/* Simic: clean lab, round cells, friendly type. */
+[data-theme='simic'] {
+  --display: 'Quicksand', var(--body);
+  --title-weight: 400;
+  --r-sm: 999px;
+  --r-md: 22px;
+  --panel-border-w: 1px;
+  --app-bg:
+    radial-gradient(circle at 50% 50%, transparent 0 18px, rgba(63, 181, 154, 0.07) 18px 19px, transparent 19px) 0 0 / 52px 52px,
+    radial-gradient(ellipse at 100% 0%, rgba(98, 214, 184, 0.14), transparent 55%),
+    linear-gradient(160deg, #0d1b1d, #081213);
+}
+/* Fully round buttons are fine; fully round inputs and panels aren't. */
+[data-theme='simic'] .input,
+[data-theme='simic'] select.input,
+[data-theme='simic'] textarea.input {
+  border-radius: 14px;
 }

@@ -16,6 +16,7 @@ Things to work on:
   import Icon from '../components/Icon.svelte';
   import SuggestInput from '../components/SuggestInput.svelte';
   import { THEMES } from '../lib/themes';
+  import ThemeEmblem from '../components/ThemeEmblem.svelte';
   import { symbolUrl } from '../lib/util';
 
   let checking = $state(false);
@@ -301,8 +302,8 @@ Things to work on:
               style:--s1={t.swatch[1]}
               style:--s2={t.swatch[2]}
             >
-              <span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="theme-name">
+              <span class="swatch" aria-hidden="true"><i></i><i></i><i></i>{#if t.group !== 'Basics'}<b class="emblem"><ThemeEmblem theme={t.id} size={22} /></b>{/if}</span>
+              <span class="theme-name" style:font-family={t.font}>
                 {t.label}
                 {#if t.mana}<span class="mana-pair">{#each t.mana as m (m)}<img src={symbolUrl(m)} alt="" width="14" height="14" />{/each}</span>{/if}
               </span>
@@ -604,6 +605,7 @@ Things to work on:
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--brass) 45%, transparent);
   }
   .swatch {
+    position: relative;
     display: grid;
     grid-template-columns: 2fr 1fr 1fr;
     height: 38px;
@@ -619,6 +621,14 @@ Things to work on:
   }
   .swatch i:nth-child(3) {
     background: var(--s2);
+  }
+  .emblem {
+    position: absolute;
+    inset: 0 auto 0 0;
+    display: grid;
+    place-items: center;
+    width: 50%;
+    color: var(--s2);
   }
   .theme-name {
     display: flex;

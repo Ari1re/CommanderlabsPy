@@ -21,6 +21,7 @@ Things to work on:
   import Settings from './views/Settings.svelte';
   import Game from './views/Game.svelte';
   import Collection from './views/Collection.svelte';
+  import ThemeEmblem from './components/ThemeEmblem.svelte';
 
   let ready = $state(false);
 
@@ -128,6 +129,9 @@ Things to work on:
     <a class="mark" href="#/" aria-label="Commander Lab home">
       <img src="/icon.svg" alt="" width="38" height="38" />
     </a>
+    {#if app.theme !== 'dark' && app.theme !== 'light' && app.theme !== 'system'}
+      <span class="rail-emblem" title="{app.theme[0].toUpperCase() + app.theme.slice(1)} theme"><ThemeEmblem theme={app.theme} size={22} /></span>
+    {/if}
     {#each nav as item (item.page)}
       <a
         class="nav-item"
@@ -266,6 +270,9 @@ Things to work on:
   <CardSheet card={app.inspect} onclose={() => app.close()} />
 {/if}
 
+<!-- The theme's emblem, faint, behind the page. -->
+<div class="watermark" aria-hidden="true"><ThemeEmblem theme={app.theme} size={420} /></div>
+
 <div class="toasts" role="status" aria-live="polite">
   {#each app.toasts as t (t.id)}
     <div class="toast {t.kind}">{t.text}</div>
@@ -293,6 +300,25 @@ Things to work on:
   }
   .mark {
     margin-bottom: 1rem;
+  }
+  .rail-emblem {
+    display: grid;
+    place-items: center;
+    margin: -0.6rem 0 0.6rem;
+    color: var(--brass);
+  }
+  .watermark {
+    position: fixed;
+    right: -60px;
+    bottom: -60px;
+    z-index: -1;
+    color: var(--brass);
+    opacity: 0.06;
+    pointer-events: none;
+  }
+  .shell {
+    position: relative;
+    z-index: 0;
   }
   .nav-item {
     display: grid;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.44.2
+
+- **Themes look like themselves now**, not just recoloured. Each has its own heading font, corners, panel edges and backdrop:
+  - **Vaporwave**: neon caps on a sunset grid. **Azorius**: engraved capitals, sharp corners, ruled paper. **Dimir**: thin serif in fog and shadow. **Rakdos**: carnival poster lettering over rising flames. **Gruul**: rough hand-cut letters and uneven corners. **Selesnya**: soft rounded panels in sunlight. **Orzhov**: gilded ornate capitals on a cathedral lattice. **Izzet**: tech lettering on a circuit grid with lopsided corners. **Golgari**: blackletter among spores. **Boros**: bold drill capitals, square corners, banner stripes. **Simic**: round friendly type and cells.
+  - **Emblems**: each theme has its own emblem (original art in each guild's spirit, not the official guild symbols), shown in the theme gallery, under the app's mark in the side bar, and faintly behind the page. Theme names in the gallery are set in each theme's font.
+
 ## 0.44.1
 
 - **Old update downloads are deleted after updating.** When Commander Lab starts after an update, the downloaded APK (Android, about 60 MB), installer or program file is removed, along with the old program a portable Windows, AppImage or Linux update set aside. A download for a newer version that wasn't installed yet (the installer was cancelled) is kept.

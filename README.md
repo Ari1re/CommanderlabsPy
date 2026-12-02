@@ -359,7 +359,7 @@ When a new build is published, Commander Lab shows an **Update** button (in the 
 
 ### Settings
 
-Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **guilds** (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic). Show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
+Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **guilds** (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic). Each themed look has its own font, shapes, backdrop and emblem. Show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
 
 **Allow rule 0 cards** (Deck generation): for playgroups that agree to it, banned cards and other paper cards that aren't Commander-legal (Un-cards, Acorn cards, old Secret Lair oddities like the My Little Pony cards) can be built with and count as legal. Brand-new **Secret Lair** cards count as legal even while Scryfall still lists them as not legal, unless they're a reskin of a banned card (same cost and rules text under a new name), with or without this setting.
 
