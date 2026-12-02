@@ -41,12 +41,12 @@ inside a deck it can change the card's printing and foil.
   );
   let image = $derived(ctx ? entryImage(ctx.entry) || card.image_uri : card.image_uri);
 
-  async function loadPrintings() {
+  async function loadPrintings(refresh = false) {
     picking = true;
-    if (printings) return;
+    if (printings && !refresh) return;
     loadingPrintings = true;
     try {
-      printings = await api<Printing[]>('printings', { card: card.name });
+      printings = await api<Printing[]>('printings', { card: card.name, refresh });
     } catch (err) {
       app.error(err);
       picking = false;
@@ -94,6 +94,10 @@ inside a deck it can change the card's printing and foil.
         <button class="btn ghost small" onclick={() => (picking = false)}><Icon name="back" size={15} /> Back</button>
         <h2>Choose a printing of {card.name}</h2>
       </div>
+      <p class="small muted refresh-row">
+        Printings are checked once a day. New Secret Lair art missing?
+        <button class="btn small ghost" onclick={() => loadPrintings(true)} disabled={loadingPrintings}><Icon name="refresh" size={14} /> Check Scryfall now</button>
+      </p>
       {#if loadingPrintings}
         <p class="muted">Loading printings from Scryfall…</p>
       {:else if printings}
@@ -148,7 +152,7 @@ inside a deck it can change the card's printing and foil.
       </dl>
       {#if ctx}
         <div class="row">
-          <button class="btn" onclick={loadPrintings}><Icon name="cards" size={16} /> Change printing</button>
+          <button class="btn" onclick={() => loadPrintings()}><Icon name="cards" size={16} /> Change printing</button>
           <label class="toggle">
             <input type="checkbox" checked={ctx.entry.foil ?? false} disabled={saving} onchange={(e) => choose(undefined, (e.target as HTMLInputElement).checked)} />
             Foil
@@ -165,6 +169,13 @@ inside a deck it can change the card's printing and foil.
 </div>
 
 <style>
+  .refresh-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+  }
   .scrim {
     position: fixed;
     inset: 0;

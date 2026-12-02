@@ -21,6 +21,7 @@ pub mod archidekt;
 pub mod bracket;
 pub mod cedh_meta;
 pub mod budget;
+pub mod collection;
 pub mod commander;
 pub mod data;
 pub mod deck;

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.44.0
+
+- **Collection.** A new tab for the cards you own, stored only on your device.
+  - **Scan cards with the camera**: the name is read on the device with OCR (no internet needed) and matched to a card even when the reading is a bit off. Online, the set code and collector number in the corner pick the exact printing. **Add automatically** adds each new card as soon as it's read; **Just added** lets you take one back out. **Scan a photo** works without a camera.
+  - Add by name, foil or not, into any folder. **Folders** with colours, rename and delete. Change quantity, finish and folder per card; search, sort and see the collection's value.
+  - **Sync between your devices over Wi-Fi**: one shows a QR code, the other scans it. No server or account. Both get everything from both; the newest change wins and deletions stay deleted.
+- **Themes**: Vaporwave and all ten guilds (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic) next to Dark, Light and Match system, in a theme gallery in Settings.
+- **New Secret Lair cards are legal right away.** Scryfall lists brand-new Secret Lair cards as not legal until the rules catch up; Secret Lair cards from the last 150 days now count as Commander-legal, unless they're a reskin of a banned card (same cost and rules text under a new name). Older Secret Lair cards that aren't legal (the My Little Pony cards, for example) stay out. Update the card data once to use this.
+- **Allow rule 0 cards** (Settings → Deck generation): banned cards and other paper cards that aren't legal can be built with and count as legal, for playgroups that agree to it.
+- **New Secret Lair art shows up sooner**: printings are checked daily instead of weekly, Secret Lair variations and promos are included, and the printing picker has **Check Scryfall now**.
+- **The AI model failing stops the build.** With **Let the AI model help** (or Unique generation) on, an AI error during suggestions, Scryfall searches, the shortlist or the draft now stops the build and shows the error, instead of quietly building without the AI.
+
 ## 0.43.0
 
 - **Play from your own phone.** Start a game, then center button → **Invite phones**: other players scan the QR code with Commander Lab (**Game → Join a game on another phone**, or the phone's camera), pick a seat, their name and one of their decks, and play their own seat.

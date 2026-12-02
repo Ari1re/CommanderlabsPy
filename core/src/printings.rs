@@ -10,7 +10,8 @@ use std::{
 };
 
 const CACHE_DIR: &str = "./data/printings";
-const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+/// New printings (Secret Lair drops especially) show up within a day.
+const CACHE_TTL: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Printing {
@@ -103,6 +104,12 @@ fn parse(card: &Value) -> Option<Printing> {
     if s("set").is_empty() {
         return None;
     }
+    // Extras are searched too (some Secret Lair printings are listed as
+    // variations or promos), but art cards and tokens aren't printings of
+    // the card.
+    if matches!(s("layout").as_str(), "art_series" | "token" | "double_faced_token" | "emblem") {
+        return None;
+    }
     Some(Printing {
         set_code: s("set").to_ascii_uppercase(),
         set_name: s("set_name"),
@@ -173,10 +180,16 @@ pub fn cached(name: &str) -> Vec<Printing> {
         .unwrap_or_default()
 }
 
-/// All English paper printings of `name`, newest first. Cached for a week.
+/// All English paper printings of `name`, newest first (including
+/// Secret Lair variations and promos). Cached for a day; `refresh` asks
+/// Scryfall again now (new Secret Lair art).
 pub fn printings(name: &str) -> Result<Vec<Printing>> {
+    printings_with(name, false)
+}
+
+pub fn printings_with(name: &str, refresh: bool) -> Result<Vec<Printing>> {
     let path = cache_path(name);
-    if let Ok(meta) = fs::metadata(&path) {
+    if let (false, Ok(meta)) = (refresh, fs::metadata(&path)) {
         let fresh = meta
             .modified()
             .ok()
@@ -205,7 +218,7 @@ pub fn printings(name: &str) -> Result<Vec<Printing>> {
     let front = name.split(" // ").next().unwrap_or(name);
     let search_url = |n: &str| {
         format!(
-            "https://api.scryfall.com/cards/search?unique=prints&order=released&dir=desc&q={}",
+            "https://api.scryfall.com/cards/search?unique=prints&order=released&dir=desc&include_extras=true&include_variations=true&q={}",
             urlencoding::encode(&format!("!\"{n}\" game:paper"))
         )
     };

@@ -5,12 +5,14 @@
 import { api, runJob, waitJob, type Job } from './api';
 import type { CardView, Deck, Entry, Status, UpdateInfo } from './types';
 import type { Currency } from './util';
+import { themeExists } from './themes';
 
 export type Route =
   | { page: 'library' }
   | { page: 'deck'; name: string; tab: string }
   | { page: 'build' }
   | { page: 'game' }
+  | { page: 'collection' }
   | { page: 'settings' };
 
 /**
@@ -28,6 +30,7 @@ function parseHash(): Route {
   }
   if (page === 'build') return { page: 'build' };
   if (page === 'game') return { page: 'game' };
+  if (page === 'collection') return { page: 'collection' };
   if (page === 'settings') return { page: 'settings' };
   return { page: 'library' };
 }
@@ -69,7 +72,8 @@ class AppState {
   route = $state<Route>(parseHash());
   status = $state<Status | null>(null);
   toasts = $state<Toast[]>([]);
-  theme = $state<'dark' | 'light' | 'system'>('dark');
+  /** dark, light, system, or a named theme (lib/themes.ts). */
+  theme = $state<string>('dark');
   currency = $state<Currency>('usd');
   /** Deck generator: deep learning (default) or the original peer-based one. */
   generation = $state<'deep' | 'peer'>('deep');
@@ -86,6 +90,8 @@ class AppState {
   pendingShare = $state<string | null>(null);
   /** A "join this game" code from a scanned QR link, waiting for the Game tab. */
   pendingJoin = $state<string | null>(null);
+  /** A collection sync code from a scanned QR link, waiting for the Collection tab. */
+  pendingSync = $state<string | null>(null);
   /** Latest release info from GitHub (null until checked). */
   update = $state<UpdateInfo | null>(null);
   /** The update dialog is open. */
@@ -205,9 +211,13 @@ class AppState {
   }
 
   applyTheme() {
+    if (this.theme !== 'system' && this.theme !== 'dark' && this.theme !== 'light' && themeExists(this.theme)) {
+      document.documentElement.dataset.theme = this.theme;
+      return;
+    }
     const dark =
       this.theme === 'dark' ||
-      (this.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      (this.theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }
 

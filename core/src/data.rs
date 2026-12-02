@@ -112,6 +112,23 @@ impl CardDb {
     }
 }
 
+/// Secret Lair cards this recent (in days) count as legal while Scryfall
+/// still lists them as not legal (see `CardDb::apply_legality`).
+pub const NEW_SL_DAYS: i64 = 150;
+
+/// What `CardDb::apply_legality` changed, for Settings.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct LegalitySummary {
+    /// New Secret Lair cards counted as legal.
+    pub new_secret_lair: usize,
+    /// New Secret Lair cards left out as reskins of banned cards.
+    pub banned_reskins: usize,
+    /// Banned or not-legal cards allowed by Rule 0.
+    pub rule0: usize,
+    /// The card data predates these rules: update it to use them.
+    pub needs_update: bool,
+}
+
 /// A card's default printing as recorded from Scryfall Oracle bulk data.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PrintingInfo {
@@ -162,6 +179,15 @@ struct ScryfallCard {
 
     #[serde(default)]
     set_type: String,
+
+    #[serde(default)]
+    set_name: String,
+
+    #[serde(default)]
+    released_at: String,
+
+    #[serde(default)]
+    games: Vec<String>,
 
     #[serde(default)]
     mana_cost: Option<String>,
@@ -329,6 +355,13 @@ impl CardDb {
             "ALTER TABLE cards ADD COLUMN pdh_commander INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE cards ADD COLUMN brawl_legal TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cards ADD COLUMN name_fold TEXT NOT NULL DEFAULT ''",
+            // Scryfall's own Commander status (legal / not_legal / banned…),
+            // its printing's set and date and whether it's on paper: the
+            // inputs `apply_legality` turns into `commander_legal`.
+            "ALTER TABLE cards ADD COLUMN commander_status TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE cards ADD COLUMN set_name TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE cards ADD COLUMN released_at TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE cards ADD COLUMN paper INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE aliases ADD COLUMN alias_fold TEXT NOT NULL DEFAULT ''",
         ] {
             let _ = conn.execute(sql, []);
@@ -639,6 +672,84 @@ impl CardDb {
 
     /// Card-name search for the deck editor: prefix matches first, then
     /// substring matches, most-played (EDHREC rank) first.
+    /// Decide which cards count as Commander-legal, from Scryfall's own
+    /// status plus two house rules:
+    ///
+    /// - **New Secret Lair cards.** A brand-new Secret Lair card is often
+    ///   "not legal" on Scryfall until the drop ships and the rules catch up.
+    ///   Paper Secret Lair cards released in the last `NEW_SL_DAYS` days (or
+    ///   still upcoming) count as legal, unless they're a reskin of a banned
+    ///   card: same mana cost and the same rules text with the name swapped.
+    ///   Older Secret Lair cards that are still not legal (the My Little Pony
+    ///   cards, for example) stay out.
+    /// - **Rule 0** (`allow_rule0`, the "Allow rule 0 cards" setting): banned
+    ///   cards and other paper cards that aren't legal (Un-cards, Acorns, old
+    ///   Secret Lair oddities) count as legal too. Cards that aren't Magic
+    ///   cards you put in a deck (schemes, planes, conspiracies, vanguards,
+    ///   dungeons, stickers, attractions) never do.
+    ///
+    /// Databases imported before 0.44 have no status yet; they're left as
+    /// they were until the card data is updated.
+    pub fn apply_legality(&self, allow_rule0: bool) -> Result<LegalitySummary> {
+        const NOT_DECK_CARDS: &str = "lower(type_line) NOT LIKE '%conspiracy%' AND lower(type_line) NOT LIKE '%scheme%'
+             AND lower(type_line) NOT LIKE 'plane %' AND lower(type_line) NOT LIKE 'phenomenon%'
+             AND lower(type_line) NOT LIKE '%vanguard%' AND lower(type_line) NOT LIKE '%dungeon%'
+             AND lower(type_line) NOT LIKE 'stickers%' AND lower(type_line) NOT LIKE '%attraction%'";
+        let since = (chrono::Utc::now() - chrono::Duration::days(NEW_SL_DAYS)).format("%Y-%m-%d").to_string();
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE cards SET commander_legal = CASE WHEN commander_status = 'legal' THEN 1 ELSE 0 END WHERE commander_status != ''",
+            [],
+        )?;
+        // Reskins of banned cards: compare rules text with each card's own
+        // name replaced, so "When Foo enters" matches "When Bar enters".
+        let banned_twin = "EXISTS (SELECT 1 FROM cards b WHERE b.commander_status = 'banned' AND b.oracle_id != cards.oracle_id
+                 AND b.mana_cost = cards.mana_cost
+                 AND replace(b.oracle_text, b.name, '~') = replace(cards.oracle_text, cards.name, '~'))";
+        let new_sl = tx.execute(
+            &format!(
+                "UPDATE cards SET commander_legal = 1
+                 WHERE commander_status = 'not_legal' AND paper = 1 AND set_name LIKE '%Secret Lair%'
+                   AND released_at >= ?1 AND {NOT_DECK_CARDS} AND NOT {banned_twin}"
+            ),
+            params![since],
+        )?;
+        let banned_reskins: usize = tx.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM cards
+                 WHERE commander_status = 'not_legal' AND paper = 1 AND set_name LIKE '%Secret Lair%'
+                   AND released_at >= ?1 AND {banned_twin}"
+            ),
+            params![since],
+            |r| r.get::<_, i64>(0),
+        )? as usize;
+        let rule0 = if allow_rule0 {
+            tx.execute(
+                &format!(
+                    "UPDATE cards SET commander_legal = 1
+                     WHERE commander_legal = 0 AND commander_status IN ('banned', 'not_legal') AND paper = 1 AND {NOT_DECK_CARDS}"
+                ),
+                [],
+            )?
+        } else {
+            0
+        };
+        tx.commit()?;
+        let has_status: i64 = self.conn.query_row("SELECT COUNT(*) FROM cards WHERE commander_status != ''", [], |r| r.get(0))?;
+        Ok(LegalitySummary { new_secret_lair: new_sl, banned_reskins, rule0, needs_update: has_status == 0 })
+    }
+
+    /// Every playable paper card's name, for matching scanned cards.
+    pub fn scan_names(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT name FROM cards WHERE paper = 1 AND lower(type_line) NOT LIKE '%token%'
+               AND lower(type_line) NOT LIKE 'emblem%' AND lower(type_line) NOT LIKE '%scheme%'
+               AND lower(type_line) NOT LIKE 'plane %' AND lower(type_line) NOT LIKE 'phenomenon%'",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Cards for the Game tab's variant decks: planes and phenomena
     /// (Planechase) or schemes (Archenemy), by type line.
     pub fn variant_cards(&self, kind: &str) -> Result<Vec<Card>> {
@@ -1208,12 +1319,14 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             commander_eligible, image_uri, price_usd, price_usd_foil,
             price_eur, price_eur_foil, price_tix, tcgplayer_uri,
             cardmarket_uri, cardhoarder_uri, game_changer, rarity,
-            pdh_legal, vintage_legal, pdh_commander, name_fold, brawl_legal
+            pdh_legal, vintage_legal, pdh_commander, name_fold, brawl_legal,
+            commander_status, set_name, released_at, paper
         )
         VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
             ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
+            ?31, ?32, ?33, ?34
         )
         "#,
     )?;
@@ -1392,6 +1505,10 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             pdh_commander_from_print(&raw.rarity, &lower_type) as i32,
             fold_name(&raw.name),
             raw.legalities.get("brawl").cloned().unwrap_or_default(),
+            raw.legalities.get("commander").cloned().unwrap_or_default(),
+            raw.set_name,
+            raw.released_at,
+            (raw.games.is_empty() || raw.games.iter().any(|g| g == "paper")) as i32,
         ])?;
 
         if !raw.set.is_empty() && !raw.collector_number.is_empty() {
@@ -1742,5 +1859,52 @@ mod commander_eligibility_tests {
         assert_eq!(fold_name("Elesh Norn — Mother of Machines"), fold_name("Elesh Norn, Mother of Machines"));
         assert_eq!(fold_name("Æther Vial"), "aether vial");
         assert_eq!(fold_query("//"), "\u{1}");
+    }
+}
+
+#[cfg(test)]
+mod legality_tests {
+    use super::*;
+
+    fn insert(db: &CardDb, id: &str, name: &str, text: &str, status: &str, set: &str, released: &str) {
+        db.conn
+            .execute(
+                "INSERT INTO cards(oracle_id,name,name_lower,name_fold,mana_cost,cmc,type_line,oracle_text,color_identity,produced_mana,
+                 commander_legal,keywords,is_basic,commander_eligible,commander_status,set_name,released_at,paper)
+                 VALUES (?1,?2,lower(?2),lower(?2),'{2}',2,'Artifact',?3,'','',?4,'',0,0,?5,?6,?7,1)",
+                params![id, name, text, (status == "legal") as i32, status, set, released],
+            )
+            .unwrap();
+    }
+    fn legal(db: &CardDb, id: &str) -> bool {
+        db.conn.query_row("SELECT commander_legal FROM cards WHERE oracle_id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() == 1
+    }
+
+    #[test]
+    fn secret_lair_and_rule0() {
+        let dir = std::env::temp_dir().join(format!("cl-legality-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let db = CardDb::open(dir.join("cards.sqlite")).unwrap();
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        insert(&db, "a", "Mana Vault Thing", "{T}: Add {C}{C}{C}. Mana Vault Thing doesn't untap.", "banned", "Alpha", "1993-08-05");
+        insert(&db, "b", "Shiny New Card", "Draw a card.", "not_legal", "Secret Lair Drop", &today);
+        insert(&db, "c", "The Door", "{T}: Add {C}{C}{C}. The Door doesn't untap.", "not_legal", "Secret Lair Drop", &today);
+        insert(&db, "d", "Pony Card", "Ponies are friends.", "not_legal", "Secret Lair Drop", "2019-12-01");
+        insert(&db, "e", "Normal Card", "Gain 2 life.", "legal", "Dominaria", "2018-04-27");
+
+        let s = db.apply_legality(false).unwrap();
+        assert!(legal(&db, "b"), "new Secret Lair card counts as legal");
+        assert!(!legal(&db, "c"), "reskin of a banned card stays out");
+        assert!(!legal(&db, "d"), "old not-legal Secret Lair card stays out");
+        assert!(!legal(&db, "a") && legal(&db, "e"));
+        assert_eq!((s.new_secret_lair, s.banned_reskins, s.rule0), (1, 1, 0));
+
+        let s = db.apply_legality(true).unwrap();
+        assert!(legal(&db, "a") && legal(&db, "c") && legal(&db, "d"), "Rule 0 allows banned and not-legal cards");
+        assert_eq!(s.rule0, 3);
+
+        db.apply_legality(false).unwrap();
+        assert!(!legal(&db, "a") && !legal(&db, "d"), "turning Rule 0 off takes them back out");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

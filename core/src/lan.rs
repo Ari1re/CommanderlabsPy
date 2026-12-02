@@ -27,7 +27,8 @@ const PORTS: std::ops::Range<u16> = 47610..47630;
 /// How long a state request waits for a change before answering anyway.
 const LONG_POLL: Duration = Duration::from_secs(12);
 /// Largest request body accepted (a game state is a few KB).
-const MAX_BODY: usize = 512 * 1024;
+/// (A whole card collection can be a few MB.)
+const MAX_BODY: usize = 24 * 1024 * 1024;
 /// A phone that hasn't asked for the state in this long counts as gone.
 const GUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Messages kept for the host UI if it stops collecting them.
@@ -99,11 +100,16 @@ impl Host {
 
     /// What the host UI shows: the join link (for the QR code) and addresses.
     pub fn info(&self) -> Value {
+        self.info_for("game/join")
+    }
+
+    /// The same, for another use of the link (`collection/sync`).
+    pub fn info_for(&self, path: &str) -> Value {
         json!({
             "port": self.port,
             "addrs": self.addrs,
             "token": self.shared.token,
-            "link": join_link(&self.addrs, self.port, &self.shared.token),
+            "link": link_for(path, &self.addrs, self.port, &self.shared.token),
         })
     }
 
@@ -149,7 +155,12 @@ impl Drop for Host {
 
 /// `commanderlab://game/join?h=192.168.1.20,10.0.0.5&p=47610&t=…`
 pub fn join_link(addrs: &[String], port: u16, token: &str) -> String {
-    format!("commanderlab://game/join?h={}&p={port}&t={token}", addrs.join(","))
+    link_for("game/join", addrs, port, token)
+}
+
+/// `commanderlab://<path>?h=…&p=…&t=…`
+pub fn link_for(path: &str, addrs: &[String], port: u16, token: &str) -> String {
+    format!("commanderlab://{path}?h={}&p={port}&t={token}", addrs.join(","))
 }
 
 /// Read a join link back: (addresses, port, token).
@@ -158,8 +169,8 @@ pub fn parse_link(link: &str) -> Result<(Vec<String>, u16, String)> {
     let query = link
         .split_once('?')
         .map(|(_, q)| q)
-        .filter(|_| link.to_ascii_lowercase().contains("game"))
-        .ok_or_else(|| anyhow!("That isn't a Commander Lab game code."))?;
+        .filter(|q| q.contains("h=") && q.contains("t="))
+        .ok_or_else(|| anyhow!("That isn't a Commander Lab code."))?;
     let mut hosts = Vec::new();
     let mut port = None;
     let mut token = None;

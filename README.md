@@ -149,7 +149,7 @@ Commander brackets only apply to Commander. For PDH the power level sets how har
 
 **Budget**: choose a total for the whole deck ($50, $100, $250, $500 or your own amount) and, if you like, the most any one card may cost. Prices are Scryfall's US dollar (TCGplayer) prices. The total includes the commander, which always stays. Cards over the limit never enter the build. If the finished deck still costs too much, its most expensive cards are swapped for cheaper ones that do the same job at a similar mana value, and expensive lands become cheaper lands in your colors or basics. The deck's notes list the swaps and the final price. Budgets work in every format.
 
-**Your requests** (on the Build screen): cards to **always include** (your pet cards), **combos to include** (pick each card, then add the combo), cards to **leave out**, and **instructions** in your own words. Requested cards go in first and are kept through every later step, even over the per-card budget or a bracket's Game Changer limit (the notes say so). They must be legal and in your colors, and anything that can't go in is explained in the deck notes. Left-out cards never enter the build. Instructions are followed by the AI model when **Let the AI model help** is on, and kept in the notes either way.
+**Your requests** (on the Build screen): cards to **always include** (your pet cards), **combos to include** (pick each card, then add the combo), cards to **leave out**, and **instructions** in your own words. Requested cards go in first and are kept through every later step, even over the per-card budget or a bracket's Game Changer limit (the notes say so). They must be legal and in your colors, and anything that can't go in is explained in the deck notes. Left-out cards never enter the build. Instructions are followed by the AI model when **Let the AI model help** is on, and kept in the notes either way. If the AI model fails during a build with **Let the AI model help** on, the build stops and shows the error, rather than quietly building without it.
 
 **Deep card search** (a switch on the Build screen) reads the rules text of every card in Scryfall's database for cards that fit your play styles, including older cards no decklist runs. A -1/-1 counters deck picks up wither and persist creatures, for example. The deck's notes say which cards came from the search and why.
 
@@ -294,6 +294,16 @@ The AI model is optional. Pick it in **Settings → AI model**:
 
 Without one, the agent still runs its research and simulations, and the chat answers from Commander Lab's analysis. On Android only the online API is available.
 
+### Collection: scan your cards
+
+The **Collection** tab keeps the cards you own, on your device only.
+
+- **Scan cards**: hold cards up to the camera one at a time. The card's name (and, online, its set and collector number for the exact printing) is read on the device, no internet needed for the name. With **Add automatically** on, each new card is added as soon as it's read; tap a chip under **Just added** to take one back out. No camera? **Scan a photo**.
+- **Add a card by name**, choose **Foil**, and pick which folder new cards go to.
+- **Folders**: make folders for binders, boxes or decks in progress, give them a colour, rename or delete them (their cards move to Unsorted). Move any card to another folder, change its quantity or finish.
+- Search by name, type or set code, sort by newest, name, colour or value, and see the total count and value.
+- **Sync** with your other devices over Wi-Fi, no server or account: on one, **Sync → Show my code**; on the other, **Sync → Scan a code** (or point the camera at it). Both end up with everything from both; the newest change wins, and anything deleted stays deleted.
+
 ### Game: life and counters
 
 The **Game** tab turns your phone into a life counter for 2–8 players. Everyone with the app can also join from their own phone (see **Play from your own phone** below).
@@ -349,7 +359,9 @@ When a new build is published, Commander Lab shows an **Update** button (in the 
 
 ### Settings
 
-Choose a dark, light or system theme, show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
+Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **guilds** (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic). Show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
+
+**Allow rule 0 cards** (Deck generation): for playgroups that agree to it, banned cards and other paper cards that aren't Commander-legal (Un-cards, Acorn cards, old Secret Lair oddities like the My Little Pony cards) can be built with and count as legal. Brand-new **Secret Lair** cards count as legal even while Scryfall still lists them as not legal, unless they're a reskin of a banned card (same cost and rules text under a new name), with or without this setting.
 
 **Storage** shows how much space Commander Lab uses and what it's for, and cleans what can be downloaded or rebuilt again, without touching your decks:
 
@@ -373,7 +385,7 @@ Choose a dark, light or system theme, show prices in USD, EUR or MTGO tix, updat
 Inside it are:
 - `decks/`: your decklists as plain `.txt` files, plus each deck's version history in `decks/.versions`
 - `exports/`: Moxfield lists and MPC orders
-- `data/`: card database, image and research caches, and settings
+- `data/`: card database, image and research caches, settings, and your collection (`data/collection.json`)
 
 Back up `decks/` to keep your decks and their history. Set `COMMANDER_LAB_HOME` to use a different folder.
 

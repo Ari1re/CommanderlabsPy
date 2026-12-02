@@ -1182,6 +1182,15 @@ pub fn resolve_pdh_commanders(spec: &str, db: &CardDb) -> Result<Vec<Card>> {
 /// `commander_specification` ("A" or "A + B"). The steps below are marked
 /// "Step N" in comments; the percentages match the job log. The deep learning
 /// engine adds to steps 2, 3, 4, 5, 6 and 8 (search "deep").
+/// The AI model failed during a build with "Let the AI model help" on: the
+/// build stops and the player sees why, instead of getting a deck built
+/// without the AI they asked for.
+fn ai_failed(step: &str, err: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!(
+        "The AI model failed while {step}, so the build was stopped.\n\n{err:#}\n\nCheck Settings → AI model, or turn off \"Let the AI model help\" to build without it."
+    )
+}
+
 pub fn generate_deck_with_options<F>(
     commander_specification: &str,
     selected_theme: &str,
@@ -1386,7 +1395,8 @@ where
     // cards and cards to avoid. Its card names are checked against the card
     // database, format and colors before they count.
     // Step 2a (optional): "Let the AI model help" from the Build screen.
-    // Failure is logged and the build carries on without it.
+    // If the AI model fails, the build stops with its error (`ai_failed`)
+    // rather than quietly building without it.
     let mut ai_hints: Option<crate::ai::GenerationHints> = None;
     if options.ai_assist {
         progress(GenerationProgress::new(18, "Asking the AI model", "Themes, key cards and cards to avoid"));
@@ -1407,7 +1417,7 @@ where
                 ));
                 ai_hints = Some(hints);
             }
-            Err(err) => progress(GenerationProgress::new(20, "AI suggestions", format!("[AI] skipped: {err:#}"))),
+            Err(err) => return Err(ai_failed("suggesting themes and key cards", err)),
         }
     }
     // Play styles, and where each came from. The player's own choice wins.
@@ -1747,7 +1757,7 @@ where
             if options.unique {
                 match crate::ai::unique_scryfall_queries(&commanders, &wanted_themes) {
                     Ok(q) => queries.extend(q.into_iter().map(|q| (q, "released", true))),
-                    Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("[AI] couldn't write searches: {err:#}"))),
+                    Err(err) => return Err(ai_failed("writing Scryfall searches", err)),
                 }
                 // Every role the deck needs, cheapest first rather than most
                 // played, so the AI sees options beyond the usual staples.
@@ -1755,7 +1765,7 @@ where
             } else if options.ai_assist {
                 match crate::ai::scryfall_queries(&commanders, &wanted_themes) {
                     Ok(q) => queries.extend(q.into_iter().map(|q| (q, "edhrec", true))),
-                    Err(err) => progress(GenerationProgress::new(32, "Searching Scryfall", format!("[AI] couldn't write searches: {err:#}"))),
+                    Err(err) => return Err(ai_failed("writing Scryfall searches", err)),
                 }
             }
             let theme_order = if options.unique { "released" } else { "edhrec" };
@@ -2644,14 +2654,7 @@ for template in relevant_templates
                         ));
                         short
                     }
-                    Err(err) => {
-                        progress(GenerationProgress::new(
-                            45,
-                            "AI shortlist",
-                            format!("[AI] skipped: {err:#} • drafting from the 360 most valuable cards instead"),
-                        ));
-                        ranked.iter().copied().take(360).collect()
-                    }
+                    Err(err) => return Err(ai_failed("shortlisting cards", err)),
                 }
             } else {
                 ranked.iter().copied().take(candidate_count).collect()
@@ -2780,7 +2783,7 @@ for template in relevant_templates
                 ));
                 ai_draft = Some(draft);
             }
-            Err(err) => progress(GenerationProgress::new(47, "AI draft", format!("[AI] skipped: {err:#} • the generator picks on its own"))),
+            Err(err) => return Err(ai_failed("drafting the deck", err)),
         }
     }
 

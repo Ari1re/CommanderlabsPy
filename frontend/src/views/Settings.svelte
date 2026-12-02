@@ -15,6 +15,8 @@ Things to work on:
   import { app } from '../lib/store.svelte';
   import Icon from '../components/Icon.svelte';
   import SuggestInput from '../components/SuggestInput.svelte';
+  import { THEMES } from '../lib/themes';
+  import { symbolUrl } from '../lib/util';
 
   let checking = $state(false);
 
@@ -87,6 +89,7 @@ Things to work on:
 
   onMount(async () => {
     loadStorage();
+    loadLegality();
     await app.refreshStatus();
     // Opening Settings always asks GitHub, so a new build shows up right away.
     checking = true;
@@ -102,6 +105,28 @@ Things to work on:
     app.theme = theme;
     app.applyTheme();
     await app.saveSetting('theme', theme);
+  }
+
+  /** Settings → Allow rule 0 cards, and what the legality rules changed. */
+  let rule0 = $state(false);
+  let legality = $state<{ new_secret_lair: number; banned_reskins: number; rule0: number; needs_update: boolean } | null>(null);
+  async function loadLegality() {
+    try {
+      rule0 = !!(await api<Record<string, any>>('settings_get')).allow_rule0;
+      legality = await api('legality_summary');
+    } catch {
+      legality = null;
+    }
+  }
+  async function setRule0(on: boolean) {
+    rule0 = on;
+    try {
+      await app.saveSetting('allow_rule0', on);
+      legality = await api('legality_summary');
+      app.toast(on ? 'Rule 0 cards are allowed: banned and not-legal cards count as legal.' : 'Rule 0 cards are off: only Commander-legal cards.', 'success');
+    } catch (err) {
+      app.error(err);
+    }
   }
 
   async function setGeneration(value: typeof app.generation) {
@@ -259,11 +284,32 @@ Things to work on:
     <h2>Appearance</h2>
     <div class="setting">
       <span>Theme</span>
-      <div class="segmented" role="group" aria-label="Theme">
-        <button aria-pressed={app.theme === 'dark'} onclick={() => setTheme('dark')}>Dark</button>
-        <button aria-pressed={app.theme === 'light'} onclick={() => setTheme('light')}>Light</button>
-        <button aria-pressed={app.theme === 'system'} onclick={() => setTheme('system')}>Match system</button>
-      </div>
+      <span class="small muted">{THEMES.find((t) => t.id === app.theme)?.label ?? 'Dark'}</span>
+    </div>
+    <div class="themes-gallery">
+      {#each ['Basics', 'Styles', 'Guilds'] as group (group)}
+        <span class="small muted theme-group">{group}</span>
+        <div class="theme-grid" role="radiogroup" aria-label="{group} themes">
+          {#each THEMES.filter((t) => t.group === group) as t (t.id)}
+            <button
+              class="theme-pick"
+              role="radio"
+              aria-checked={app.theme === t.id}
+              onclick={() => setTheme(t.id)}
+              title={t.blurb ?? t.label}
+              style:--s0={t.swatch[0]}
+              style:--s1={t.swatch[1]}
+              style:--s2={t.swatch[2]}
+            >
+              <span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="theme-name">
+                {t.label}
+                {#if t.mana}<span class="mana-pair">{#each t.mana as m (m)}<img src={symbolUrl(m)} alt="" width="14" height="14" />{/each}</span>{/if}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/each}
     </div>
     <div class="setting">
       <span>Prices</span>
@@ -321,6 +367,26 @@ Things to work on:
         <option value="deep">Deep learning generation (recommended)</option>
         <option value="peer">Peer-based generation</option>
       </select>
+    </div>
+    <div class="setting">
+      <div>
+        <span>Allow rule 0 cards</span>
+        <p class="small muted">
+          For playgroups that agree to it: banned cards and other paper cards that aren't Commander-legal (Un-cards,
+          Acorn and old Secret Lair oddities like the My Little Pony cards) can be built with and count as legal.
+          New Secret Lair cards are always allowed while Scryfall catches up, unless they're a reskin of a banned card.
+        </p>
+        {#if legality}
+          <p class="small dim">
+            {#if legality.needs_update}
+              Update the card data (Card data, below) once to use these rules.
+            {:else}
+              {legality.new_secret_lair} new Secret Lair card{legality.new_secret_lair === 1 ? '' : 's'} counted as legal{legality.banned_reskins ? `, ${legality.banned_reskins} left out as reskins of banned cards` : ''}{rule0 ? `; Rule 0 allows ${legality.rule0} more` : ''}.
+            {/if}
+          </p>
+        {/if}
+      </div>
+      <input type="checkbox" role="switch" class="switch" checked={rule0} onchange={(e) => setRule0((e.target as HTMLInputElement).checked)} aria-label="Allow rule 0 cards" />
     </div>
   </section>
 
@@ -509,6 +575,63 @@ Things to work on:
 </div>
 
 <style>
+  .themes-gallery {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0.2rem 0 0.8rem;
+  }
+  .theme-group {
+    margin-top: 0.3rem;
+    font-weight: 700;
+  }
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 0.5rem;
+  }
+  .theme-pick {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.45rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    text-align: left;
+    cursor: pointer;
+  }
+  .theme-pick[aria-checked='true'] {
+    border-color: var(--brass);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .swatch {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    height: 38px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid rgba(127, 127, 127, 0.25);
+  }
+  .swatch i:nth-child(1) {
+    background: var(--s0);
+  }
+  .swatch i:nth-child(2) {
+    background: var(--s1);
+  }
+  .swatch i:nth-child(3) {
+    background: var(--s2);
+  }
+  .theme-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-weight: 700;
+    font-size: 0.88rem;
+  }
+  .mana-pair {
+    display: inline-flex;
+    gap: 2px;
+  }
   .storage {
     display: grid;
     gap: 1px;

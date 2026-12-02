@@ -20,6 +20,7 @@ Things to work on:
   import DeckView from './views/DeckView.svelte';
   import Settings from './views/Settings.svelte';
   import Game from './views/Game.svelte';
+  import Collection from './views/Collection.svelte';
 
   let ready = $state(false);
 
@@ -61,6 +62,12 @@ Things to work on:
         try {
           const links = (await invokeNative<string[]>('take_deep_links')).reverse();
           // commanderlab://game/join?… : join a game on another phone.
+          const sync = links.find((l) => /collection\/sync\?/.test(l));
+          if (sync) {
+            app.pendingSync = sync;
+            go({ page: 'collection' });
+            return;
+          }
           const join = links.find((l) => /game\/join\?/.test(l));
           if (join) {
             app.pendingJoin = join;
@@ -108,6 +115,7 @@ Things to work on:
   const nav = [
     { page: 'library', label: 'Decks', icon: 'library' },
     { page: 'build', label: 'Build', icon: 'build' },
+    { page: 'collection', label: 'Collection', icon: 'cards' },
     { page: 'game', label: 'Game', icon: 'life' },
     { page: 'settings', label: 'Settings', icon: 'settings' },
   ] as const;
@@ -221,6 +229,8 @@ Things to work on:
       <Build />
     {:else if app.route.page === 'game'}
       <Game />
+    {:else if app.route.page === 'collection'}
+      <Collection />
     {:else if app.route.page === 'settings'}
       <Settings onUpdateCards={updateCards} />
     {:else if app.route.page === 'deck'}
@@ -379,7 +389,7 @@ Things to work on:
     }
     .tabbar {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       position: fixed;
       left: 0;
       right: 0;

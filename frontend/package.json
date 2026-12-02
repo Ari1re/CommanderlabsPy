@@ -4,7 +4,9 @@
   "version": "0.22.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-ocr.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-ocr.mjs",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
@@ -21,6 +23,9 @@
     "@fontsource/atkinson-hyperlegible": "^5.0.0",
     "@fontsource/marcellus": "^5.0.0",
     "@tauri-apps/api": "^2.0.0",
-    "jsqr": "^1.4.0"
+    "@tesseract.js-data/eng": "^1.0.0",
+    "jsqr": "^1.4.0",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0"
   }
 }

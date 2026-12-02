@@ -26,7 +26,8 @@
     "deep-link": {
       "mobile": [
         { "scheme": ["commanderlab"], "host": "deck", "appLink": false },
-        { "scheme": ["commanderlab"], "host": "game", "appLink": false }
+        { "scheme": ["commanderlab"], "host": "game", "appLink": false },
+        { "scheme": ["commanderlab"], "host": "collection", "appLink": false }
       ]
     }
   },

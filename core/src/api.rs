@@ -52,7 +52,6 @@ use crate::{
     highlander::{generate_highlander, HIGHLANDER_THEMES},
     oracle_search::deep_search_excluding,
     guide::build_guide,
-    printings::printings,
     share,
     spellbook::ComboReport,
     versions,
@@ -97,6 +96,17 @@ pub struct Engine {
     ai_runtime: Mutex<Option<LocalAiRuntime>>,
     /// The Game tab's table link while this device is sharing its table.
     lan_host: Mutex<Option<crate::lan::Host>>,
+    /// Collection sync: this device showing its sync QR code, and the
+    /// version of the collection it last published.
+    sync_host: Mutex<Option<(crate::lan::Host, u64)>>,
+    /// Card names for matching scans: (normalized, real), built on first use.
+    scan_names: Mutex<Option<Arc<Vec<(String, String)>>>>,
+}
+
+/// Settings → "Allow rule 0 cards": banned and other not-legal cards count
+/// as legal in Commander builds and checks.
+fn allow_rule0() -> bool {
+    read_settings().get("allow_rule0").and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// A required argument from the command's JSON; a clear error if missing.
@@ -313,6 +323,8 @@ impl Engine {
         }
 
         let db = CardDb::open(DB_PATH)?;
+        // Commander legality house rules (new Secret Lair cards, Rule 0).
+        let _ = db.apply_legality(allow_rule0());
 
         Ok(Arc::new(Self {
             root,
@@ -322,6 +334,8 @@ impl Engine {
             mpc_orders: Mutex::new(HashMap::new()),
             ai_runtime: Mutex::new(None),
             lan_host: Mutex::new(None),
+            sync_host: Mutex::new(None),
+            scan_names: Mutex::new(None),
         }))
     }
 
@@ -345,6 +359,7 @@ impl Engine {
             "status" => self.status(),
             "settings_get" => Ok(read_settings()),
             "settings_set" => self.settings_set(a),
+            "legality_summary" => to_value(self.apply_legality()?),
 
             // --- jobs ---------------------------------------------------------
             "job" => {
@@ -372,6 +387,7 @@ impl Engine {
                     let mut db = CardDb::open(DB_PATH)?;
                     let count = db.import_file(Path::new(&path))?;
                     *engine.db.lock().unwrap() = CardDb::open(DB_PATH)?;
+                    engine.apply_legality()?;
                     Ok(json!({ "cards": count }))
                 }) }))
             }
@@ -407,7 +423,10 @@ impl Engine {
                 &opt::<String>(a, "old_to").unwrap_or_else(|| "main".into()),
             ),
             "apply_suggestion" => self.apply_suggestion(&arg::<String>(a, "name")?, opt(a, "cut"), opt(a, "add")),
-            "printings" => to_value(printings(&self.canonical(&arg::<String>(a, "card")?))?),
+            "printings" => to_value(crate::printings::printings_with(
+                &self.canonical(&arg::<String>(a, "card")?),
+                opt(a, "refresh").unwrap_or(false),
+            )?),
             "set_printing" => self.set_printing(&arg::<String>(a, "name")?, a),
 
             // --- history ------------------------------------------------------
@@ -440,6 +459,46 @@ impl Engine {
 
             // --- game tracker -------------------------------------------------
             "games" => Ok(read_games()),
+            // --- collection ---------------------------------------------------
+            "collection" => self.collection_view(),
+            "collection_add" => {
+                let card: crate::collection::NewCard = arg(a, "card")?;
+                self.edit_collection(|c| c.add(card).map(|_| ()))
+            }
+            "collection_update" => {
+                let id: String = arg(a, "id")?;
+                let patch = args.get("patch").cloned().unwrap_or(Value::Null);
+                self.edit_collection(|c| c.update(&id, &patch))
+            }
+            "collection_remove" => {
+                let id: String = arg(a, "id")?;
+                self.edit_collection(|c| c.remove(&id))
+            }
+            "folder_create" => {
+                let name: String = arg(a, "name")?;
+                let color: String = opt(a, "color").unwrap_or_default();
+                self.edit_collection(|c| c.add_folder(&name, &color).map(|_| ()))
+            }
+            "folder_update" => {
+                let id: String = arg(a, "id")?;
+                let name: Option<String> = opt(a, "name");
+                let color: Option<String> = opt(a, "color");
+                self.edit_collection(|c| c.update_folder(&id, name.as_deref(), color.as_deref()))
+            }
+            "folder_delete" => {
+                let id: String = arg(a, "id")?;
+                let move_to: Option<String> = opt(a, "move_to");
+                self.edit_collection(|c| c.delete_folder(&id, move_to))
+            }
+            "collection_identify" => self.collection_identify(a),
+            "collection_sync_start" => self.collection_sync_start(),
+            "collection_sync_poll" => self.collection_sync_poll(),
+            "collection_sync_stop" => {
+                self.sync_host.lock().unwrap().take();
+                Ok(json!({ "stopped": true }))
+            }
+            "collection_sync_join" => self.collection_sync_join(&arg::<String>(a, "link")?, &opt::<String>(a, "device").unwrap_or_else(|| "device".into())),
+
             "variant_cards" => {
                 let db = self.db.lock().unwrap();
                 let cards = db.variant_cards(&arg::<String>(a, "kind")?)?;
@@ -670,7 +729,172 @@ impl Engine {
             }
         }
         fs::write(SETTINGS_PATH, serde_json::to_string_pretty(&settings)?)?;
+        if args.get("settings").and_then(|p| p.get("allow_rule0")).is_some() {
+            self.apply_legality()?;
+        }
         Ok(settings)
+    }
+
+    /// Re-run the Commander legality rules (after new card data, or when
+    /// "Allow rule 0 cards" changes).
+    fn apply_legality(&self) -> Result<crate::data::LegalitySummary> {
+        // New card data: the scan name list is rebuilt on next use.
+        self.scan_names.lock().unwrap().take();
+        self.db.lock().unwrap().apply_legality(allow_rule0())
+    }
+
+    // -----------------------------------------------------------------------
+    // Collection (kept on this device; synced phone to phone)
+    // -----------------------------------------------------------------------
+
+    /// The collection with each card's art, type, colors and price.
+    fn collection_view(&self) -> Result<Value> {
+        let c = crate::collection::load();
+        let db = self.db.lock().unwrap();
+        let mut value = 0.0;
+        let mut count = 0u32;
+        let entries: Vec<Value> = c
+            .entries
+            .iter()
+            .map(|e| {
+                let card = db.get_card(&e.name).ok().flatten();
+                let price = card.as_ref().and_then(|k| if e.foil { k.price_usd_foil.or(k.price_usd) } else { k.price_usd });
+                value += price.unwrap_or(0.0) * e.qty as f64;
+                count += e.qty;
+                // A specific printing's art straight from Scryfall.
+                let image = match (&e.set_code, &e.collector_number) {
+                    (Some(set), Some(num)) => format!(
+                        "https://api.scryfall.com/cards/{}/{}?format=image&version=normal",
+                        set.to_ascii_lowercase(),
+                        urlencoding::encode(num)
+                    ),
+                    _ => card.as_ref().map(|k| k.image_uri.clone()).unwrap_or_default(),
+                };
+                let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+                v["image"] = json!(image);
+                v["type_line"] = json!(card.as_ref().map(|k| k.type_line.clone()).unwrap_or_default());
+                v["colors"] = json!(card.as_ref().map(|k| k.color_identity.clone()).unwrap_or_default());
+                v["cmc"] = json!(card.as_ref().map(|k| k.cmc).unwrap_or(0.0));
+                v["price"] = json!(price);
+                v["known"] = json!(card.is_some());
+                v
+            })
+            .collect();
+        Ok(json!({
+            "entries": entries,
+            "folders": c.folders,
+            "cards": count,
+            "value": (value * 100.0).round() / 100.0,
+        }))
+    }
+
+    fn edit_collection(&self, f: impl FnOnce(&mut crate::collection::Collection) -> Result<()>) -> Result<Value> {
+        let mut c = crate::collection::load();
+        f(&mut c)?;
+        crate::collection::save(&c)?;
+        self.republish_collection(&c);
+        self.collection_view()
+    }
+
+    /// Match OCR text from the camera to a card (and printing, if the
+    /// bottom-left collector line was readable and Scryfall answers).
+    fn collection_identify(&self, a: &Value) -> Result<Value> {
+        let text: String = opt(a, "text").unwrap_or_default();
+        let bottom: String = opt(a, "bottom").unwrap_or_default();
+        let names = {
+            let mut cache = self.scan_names.lock().unwrap();
+            if cache.is_none() {
+                let list = self.db.lock().unwrap().scan_names()?;
+                *cache = Some(Arc::new(list.into_iter().map(|n| (crate::collection::normalize(&n), n)).collect()));
+            }
+            cache.as_ref().unwrap().clone()
+        };
+        let matches = crate::collection::identify(&text, &names);
+        // The printing, when the corner is readable: Scryfall knows which
+        // card that set and number is (and that beats a blurry title).
+        let mut printing = Value::Null;
+        if let Some((set, num)) = crate::collection::read_collector_line(&bottom) {
+            if let Ok(client) = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(4))
+                .user_agent(concat!("CommanderLab/", env!("CARGO_PKG_VERSION")))
+                .build()
+            {
+                let url = format!("https://api.scryfall.com/cards/{}/{}", set.to_ascii_lowercase(), num);
+                if let Ok(card) = client.get(url).send().and_then(|r| r.error_for_status()).and_then(|r| r.json::<Value>()) {
+                    let name = card.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let title_agrees = matches.is_empty() || matches.iter().any(|m| m.name.eq_ignore_ascii_case(&name));
+                    if !name.is_empty() && title_agrees {
+                        printing = json!({
+                            "name": name,
+                            "set_code": set,
+                            "collector_number": num,
+                            "set_name": card.get("set_name"),
+                            "image": card.get("image_uris").and_then(|u| u.get("normal"))
+                                .or_else(|| card.pointer("/card_faces/0/image_uris/normal")),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(json!({ "matches": matches, "printing": printing }))
+    }
+
+    /// Show this device's collection to another one (sync QR code).
+    fn collection_sync_start(&self) -> Result<Value> {
+        let mut slot = self.sync_host.lock().unwrap();
+        if slot.is_none() {
+            let host = crate::lan::Host::start()?;
+            let c = crate::collection::load();
+            host.publish(1, serde_json::to_value(&c)?);
+            *slot = Some((host, 1));
+        }
+        let info = slot.as_ref().unwrap().0.info_for("collection/sync");
+        let svg = share::qr_svg(info["link"].as_str().unwrap_or_default()).ok();
+        Ok(json!({ "info": info, "svg": svg }))
+    }
+
+    /// Take what other devices sent, merge it, publish the result.
+    fn collection_sync_poll(&self) -> Result<Value> {
+        let messages = {
+            let slot = self.sync_host.lock().unwrap();
+            let (host, _) = slot.as_ref().ok_or_else(|| anyhow!("Sync isn't running."))?;
+            host.take()
+        };
+        let mut reports = Vec::new();
+        for m in messages {
+            if m.get("kind").and_then(Value::as_str) != Some("collection") {
+                continue;
+            }
+            let Ok(theirs) = serde_json::from_value::<crate::collection::Collection>(m["data"].clone()) else { continue };
+            let mut mine = crate::collection::load();
+            let report = crate::collection::merge(&mut mine, &theirs);
+            crate::collection::save(&mine)?;
+            self.republish_collection(&mine);
+            reports.push(json!({ "from": m.get("name"), "report": report }));
+        }
+        let guests = self.sync_host.lock().unwrap().as_ref().map(|(h, _)| h.guests()).unwrap_or_default();
+        Ok(json!({ "merged": reports, "devices": guests }))
+    }
+
+    fn republish_collection(&self, c: &crate::collection::Collection) {
+        if let Some((host, version)) = self.sync_host.lock().unwrap().as_mut() {
+            *version += 1;
+            host.publish(*version, serde_json::to_value(c).unwrap_or(Value::Null));
+        }
+    }
+
+    /// Scan another device's sync QR code: get its collection, merge it
+    /// here, send the merged one back so both end the same.
+    fn collection_sync_join(&self, link: &str, device: &str) -> Result<Value> {
+        let (addr, token) = crate::lan::connect(link)?;
+        let got = crate::lan::fetch(&addr, &token, device, 0)?;
+        let theirs: crate::collection::Collection = serde_json::from_value(got["state"].clone())
+            .map_err(|_| anyhow!("The other device didn't send a collection. Scan its Collection → Sync code."))?;
+        let mut mine = crate::collection::load();
+        let report = crate::collection::merge(&mut mine, &theirs);
+        crate::collection::save(&mine)?;
+        crate::lan::send(&addr, &token, device, &json!({ "kind": "collection", "name": device, "data": mine }))?;
+        Ok(json!({ "report": report, "cards": mine.entries.iter().map(|e| e.qty).sum::<u32>() }))
     }
 
     // -----------------------------------------------------------------------
@@ -810,6 +1034,7 @@ impl Engine {
             let count = db.update_from_scryfall()?;
             job.progress(95, "Reloading card database", format!("{count} cards"));
             *engine.db.lock().unwrap() = CardDb::open(DB_PATH)?;
+            engine.apply_legality()?;
             Ok(json!({ "cards": count }))
         })
     }

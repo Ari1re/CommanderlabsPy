@@ -559,7 +559,7 @@ Things to work on:
               synergy, reference decklists, roles, prices), then the AI picks the spells from those candidates around
               your play styles, bracket and budget. Every pick is checked: legal, in your colors, within the bracket
               and budget. Commander Lab fills anything it leaves and builds the mana base. Its picks and reasons show in
-              the build log and on the Sources tab.
+              the build log and on the Sources tab. If the AI model fails, the build stops and shows you the error.
             </span>
           </span>
         </label>
@@ -587,7 +587,10 @@ Things to work on:
       {/if}
 
       {#if failed}
-        <p class="error">{failed}</p>
+        <div class="error panel" role="alert">
+          <b>The deck wasn't built</b>
+          <p>{failed}</p>
+        </div>
       {/if}
 
       <div>
@@ -884,6 +887,18 @@ Things to work on:
   }
   .error {
     color: var(--danger);
+  }
+  .error.panel {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.8rem 1rem;
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+  }
+  .error.panel p {
+    margin: 0;
+    color: var(--text);
+    white-space: pre-line;
   }
 
   .building {
