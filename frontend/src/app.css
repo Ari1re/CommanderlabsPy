@@ -42,6 +42,7 @@
 }
 
 [data-theme='light'] {
+  --app-bg: radial-gradient(ellipse 70% 50% at 0% 0%, rgba(154, 116, 38, 0.14), transparent 70%), linear-gradient(165deg, #f4f1f8, #e8e3f0);
   --ink: #f2f0f6;
   --ink-2: #e9e6ef;
   --panel: #ffffff;
@@ -61,6 +62,7 @@
 }
 
 [data-theme='vaporwave'] {
+  --accent-2: #7df9ff;
   --ink: #1a0b2e;
   --ink-2: #221038;
   --panel: #2a1446;
@@ -79,6 +81,7 @@
   color-scheme: dark;
 }
 [data-theme='azorius'] {
+  --accent-2: #c9a548;
   --ink: #eef2f8;
   --ink-2: #e3e9f3;
   --panel: #ffffff;
@@ -97,6 +100,7 @@
   color-scheme: light;
 }
 [data-theme='selesnya'] {
+  --accent-2: #d2a83e;
   --ink: #f1f4ea;
   --ink-2: #e7ecdc;
   --panel: #fffdf6;
@@ -115,6 +119,7 @@
   color-scheme: light;
 }
 [data-theme='dimir'] {
+  --accent-2: #8a6bbf;
   --ink: #0c1018;
   --ink-2: #111621;
   --panel: #151b28;
@@ -133,6 +138,7 @@
   color-scheme: dark;
 }
 [data-theme='rakdos'] {
+  --accent-2: #8c1f3a;
   --ink: #1a0c0e;
   --ink-2: #22100f;
   --panel: #2a1214;
@@ -151,24 +157,26 @@
   color-scheme: dark;
 }
 [data-theme='gruul'] {
-  --ink: #18120c;
-  --ink-2: #1f1710;
-  --panel: #261c13;
-  --panel-2: #2e2218;
-  --line: #48372a;
-  --line-soft: #382b20;
-  --text: #f0e6d8;
-  --text-2: #c9b49c;
-  --muted: #94806a;
-  --brass: #d8642c;
-  --brass-strong: #f28a4a;
-  --brass-ink: #1a0a04;
+  --accent-2: #5fa83c;
+  --ink: #13130c;
+  --ink-2: #191a10;
+  --panel: #202216;
+  --panel-2: #29291b;
+  --line: #45442c;
+  --line-soft: #33341f;
+  --text: #f1ecdc;
+  --text-2: #c9c2a3;
+  --muted: #918b6e;
+  --brass: #d8402c;
+  --brass-strong: #ff6a4a;
+  --brass-ink: #fff4ec;
   --danger: #ff6b5a;
-  --ok: #7fbf5a;
+  --ok: #6fb04a;
   --shadow: 0 18px 40px rgba(5, 3, 9, 0.55);
   color-scheme: dark;
 }
 [data-theme='orzhov'] {
+  --accent-2: #efe6cf;
   --ink: #141317;
   --ink-2: #1a191e;
   --panel: #211f26;
@@ -187,6 +195,7 @@
   color-scheme: dark;
 }
 [data-theme='izzet'] {
+  --accent-2: #3b82d6;
   --ink: #0f1420;
   --ink-2: #141a29;
   --panel: #1a2234;
@@ -205,6 +214,7 @@
   color-scheme: dark;
 }
 [data-theme='golgari'] {
+  --accent-2: #8a5a9e;
   --ink: #12140e;
   --ink-2: #181b12;
   --panel: #1e2217;
@@ -223,6 +233,7 @@
   color-scheme: dark;
 }
 [data-theme='boros'] {
+  --accent-2: #f0c75a;
   --ink: #1c1210;
   --ink-2: #241714;
   --panel: #2c1b17;
@@ -232,15 +243,16 @@
   --text: #f7ecdf;
   --text-2: #d6bfa8;
   --muted: #a08670;
-  --brass: #e8b84a;
-  --brass-strong: #ffd36a;
-  --brass-ink: #241a08;
+  --brass: #d8462c;
+  --brass-strong: #ff7a52;
+  --brass-ink: #fff6e8;
   --danger: #ff6b5a;
   --ok: #7cc28a;
   --shadow: 0 18px 40px rgba(5, 3, 9, 0.55);
   color-scheme: dark;
 }
 [data-theme='simic'] {
+  --accent-2: #3a7fd0;
   --ink: #0b1718;
   --ink-2: #0f1d1f;
   --panel: #132527;
@@ -531,6 +543,7 @@ textarea.input {
   overflow: hidden;
 }
 .progress > i {
+  background: linear-gradient(90deg, var(--brass), var(--accent-2, var(--brass)));
   display: block;
   height: 100%;
   background: var(--brass);
@@ -591,6 +604,7 @@ img.card-img {
    recolours. Emblems: components/ThemeEmblem.svelte.
    ------------------------------------------------------------------------ */
 [data-theme='vaporwave'] {
+  --emblem-opacity: 0.14;
   --display: 'Righteous', var(--body);
   --r-sm: 3px;
   --r-md: 4px;
@@ -602,6 +616,7 @@ img.card-img {
 
 /* Azorius: crisp, formal, ruled like a legal pad. */
 [data-theme='azorius'] {
+  --emblem-opacity: 0.16;
   --display: 'Cinzel', Georgia, serif;
   --r-sm: 2px;
   --r-md: 3px;
@@ -609,13 +624,16 @@ img.card-img {
   --title-spacing: 0.08em;
   --panel-shadow: 0 1px 0 rgba(20, 40, 80, 0.06), 0 8px 24px rgba(20, 40, 80, 0.06);
   --app-bg:
-    linear-gradient(90deg, rgba(42, 95, 176, 0.12) 0 1px, transparent 1px) 72px 0 / 100% 100% no-repeat,
-    repeating-linear-gradient(180deg, transparent 0 31px, rgba(42, 95, 176, 0.07) 31px 32px),
-    linear-gradient(180deg, #f4f7fc, #e6ecf6);
+    linear-gradient(90deg, rgba(42, 95, 176, 0.14) 0 1px, transparent 1px) 72px 0 / 100% 100% no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(42, 95, 176, 0.08) 31px 32px),
+    radial-gradient(ellipse 70% 55% at 0% 0%, rgba(42, 95, 176, 0.32), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 100% 100%, rgba(201, 165, 72, 0.3), transparent 70%),
+    linear-gradient(160deg, #e3ebf8 0%, #f6f8fc 45%, #ece5d2 100%);
 }
 
 /* Dimir: fog, shadow, a whisper of a serif. */
 [data-theme='dimir'] {
+  --emblem-opacity: 0.13;
   --display: 'Cormorant Garamond', Georgia, serif;
   --title-weight: 600;
   --title-spacing: 0.03em;
@@ -631,6 +649,7 @@ img.card-img {
 
 /* Rakdos: carnival poster, flames rising from the bottom. */
 [data-theme='rakdos'] {
+  --emblem-opacity: 0.16;
   --display: 'Pirata One', Georgia, serif;
   --title-spacing: 0.03em;
   --r-sm: 4px;
@@ -650,21 +669,25 @@ img.card-img {
   --r-md: 18px 6px 18px 6px;
   --panel-border-w: 2px;
   --app-bg:
-    radial-gradient(circle at 15% 20%, rgba(216, 100, 44, 0.14), transparent 30%),
-    radial-gradient(circle at 85% 70%, rgba(127, 191, 90, 0.1), transparent 35%),
-    radial-gradient(circle at 60% 10%, rgba(120, 80, 40, 0.18), transparent 25%),
-    linear-gradient(170deg, #1c150e, #120d08);
+    radial-gradient(circle at 12% 18%, rgba(216, 64, 44, 0.22), transparent 32%),
+    radial-gradient(circle at 88% 78%, rgba(95, 168, 60, 0.2), transparent 36%),
+    radial-gradient(circle at 60% 8%, rgba(150, 100, 50, 0.16), transparent 26%),
+    radial-gradient(circle at 30% 90%, rgba(95, 168, 60, 0.1), transparent 30%),
+    linear-gradient(170deg, #1a170d, #10120a);
 }
 
 /* Selesnya: soft light through leaves, rounded and calm. */
 [data-theme='selesnya'] {
+  --emblem-opacity: 0.18;
   --display: 'Philosopher', Georgia, serif;
   --r-sm: 12px;
   --r-md: 20px;
   --panel-shadow: 0 8px 24px rgba(63, 138, 74, 0.08);
   --app-bg:
-    conic-gradient(from 200deg at 50% -20%, rgba(255, 244, 200, 0.55), transparent 12%, rgba(255, 244, 200, 0.4) 20%, transparent 32%, rgba(255, 244, 200, 0.45) 42%, transparent 55%),
-    linear-gradient(180deg, #f6f8ef, #e8eedb);
+    conic-gradient(from 200deg at 50% -20%, rgba(255, 236, 170, 0.75), transparent 12%, rgba(255, 236, 170, 0.55) 20%, transparent 32%, rgba(255, 236, 170, 0.6) 42%, transparent 55%),
+    radial-gradient(ellipse 70% 55% at 0% 100%, rgba(63, 138, 74, 0.3), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 100% 0%, rgba(210, 168, 62, 0.28), transparent 70%),
+    linear-gradient(170deg, #f7f4e0 0%, #eef3e2 50%, #dbe8d2 100%);
 }
 
 /* Orzhov: gilded and ornate, a cathedral's lattice. */
@@ -697,6 +720,7 @@ img.card-img {
 
 /* Golgari: undergrowth, spores and blackletter. */
 [data-theme='golgari'] {
+  --emblem-opacity: 0.14;
   --display: 'Grenze Gotisch', Georgia, serif;
   --title-spacing: 0.02em;
   --r-sm: 6px;
@@ -711,6 +735,7 @@ img.card-img {
 
 /* Boros: banners and drill, bold condensed capitals, chevrons. */
 [data-theme='boros'] {
+  --emblem-opacity: 0.16;
   --display: 'Oswald', var(--body);
   --title-case: uppercase;
   --title-weight: 600;
@@ -719,9 +744,10 @@ img.card-img {
   --r-md: 0;
   --panel-border-w: 2px;
   --app-bg:
-    repeating-linear-gradient(135deg, rgba(232, 184, 74, 0.05) 0 10px, transparent 10px 20px),
-    linear-gradient(180deg, rgba(214, 64, 43, 0.14), transparent 30%),
-    linear-gradient(180deg, #20140f, #150d0a);
+    repeating-linear-gradient(135deg, rgba(240, 199, 90, 0.06) 0 10px, transparent 10px 20px),
+    linear-gradient(180deg, rgba(216, 70, 44, 0.26), transparent 35%),
+    radial-gradient(ellipse at 50% 100%, rgba(240, 199, 90, 0.14), transparent 60%),
+    linear-gradient(180deg, #22140f, #160d0a);
 }
 
 /* Simic: clean lab, round cells, friendly type. */
@@ -741,4 +767,16 @@ img.card-img {
 [data-theme='simic'] select.input,
 [data-theme='simic'] textarea.input {
   border-radius: 14px;
+}
+
+/* Guild themes show both guild colours: the second one edges primary
+   buttons and panels and runs through progress bars. */
+[data-theme] .btn.primary {
+  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent-2, var(--brass)) 85%, transparent);
+}
+.panel {
+  border-top-color: color-mix(in srgb, var(--accent-2, var(--line-soft)) 55%, var(--line-soft));
+}
+:focus-visible {
+  outline-color: var(--accent-2, var(--brass));
 }

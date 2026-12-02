@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.44.5
+
+- **Both guild colours, everywhere.** Every guild theme now has its second colour alongside the first: on the bottom edge of main buttons, the top edge of panels, progress bars, the active tab in the side bar and the focus outline.
+- **Gruul is red and green** now (it was orange and brown), and **Boros is red with white-gold** (it was mostly gold).
+- **Light themes have visible colour**: Azorius washes from blue to gold, Selesnya has stronger sunbeams with green and gold, and the plain Light theme has a soft lavender wash instead of flat white.
+- **The guild emblem is shown behind the page**, large and tilted in both guild colours (it was meant to be there before but was hidden behind the background).
+
 ## 0.44.4
 
 - **Fixed: card scanning didn't find cards on phones.** Phone cameras send a taller picture than the preview shows, so the scanner was reading a spot above the card's name instead of what was inside the on-screen guide. It now reads exactly what's inside the guide, on any camera.

@@ -271,7 +271,7 @@ Things to work on:
 {/if}
 
 <!-- The theme's emblem, faint, behind the page. -->
-<div class="watermark" aria-hidden="true"><ThemeEmblem theme={app.theme} size={420} /></div>
+<div class="watermark" aria-hidden="true"><ThemeEmblem theme={app.theme} size={520} /></div>
 
 <div class="toasts" role="status" aria-live="polite">
   {#each app.toasts as t (t.id)}
@@ -307,18 +307,30 @@ Things to work on:
     margin: -0.6rem 0 0.6rem;
     color: var(--brass);
   }
+  /* The theme's emblem behind the page: big, in both guild colours, faint
+     enough to read over. */
   .watermark {
     position: fixed;
-    right: -60px;
-    bottom: -60px;
-    z-index: -1;
+    right: max(2vw, 12px);
+    top: 50%;
+    transform: translateY(-50%) rotate(-8deg);
+    z-index: 0;
+    width: min(62vw, 520px);
+    aspect-ratio: 1;
     color: var(--brass);
-    opacity: 0.06;
+    opacity: var(--emblem-opacity, 0.11);
     pointer-events: none;
+    filter: drop-shadow(18px 18px 0 color-mix(in srgb, var(--accent-2, var(--brass)) 70%, transparent));
   }
+  .watermark :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  /* Above the emblem watermark (the page background is drawn over
+     anything with a negative z-index). */
   .shell {
     position: relative;
-    z-index: 0;
+    z-index: 1;
   }
   .nav-item {
     display: grid;
@@ -337,6 +349,7 @@ Things to work on:
     background: var(--panel);
   }
   .nav-item[aria-current='page'] {
+    box-shadow: inset 3px 0 0 var(--accent-2, transparent);
     color: var(--brass-strong);
     background: var(--panel);
   }
