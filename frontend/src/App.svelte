@@ -274,7 +274,14 @@ Things to work on:
 {/if}
 
 <!-- The theme's emblem, faint, behind the page. -->
-<div class="watermark" aria-hidden="true"><ThemeEmblem theme={app.theme} size={520} /></div>
+<!-- The theme's background and emblem, on one fixed layer the browser
+     composites once instead of repainting while you scroll. -->
+<div class="backdrop" aria-hidden="true">
+  <div class="watermark">
+    <span class="shadow"><ThemeEmblem theme={app.theme} size={520} /></span>
+    <ThemeEmblem theme={app.theme} size={520} />
+  </div>
+</div>
 
 <div class="toasts" role="status" aria-live="polite">
   {#each app.toasts as t (t.id)}
@@ -312,18 +319,38 @@ Things to work on:
   }
   /* The theme's emblem behind the page: big, in both guild colours, faint
      enough to read over. */
-  .watermark {
+  .backdrop {
     position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: var(--app-bg, var(--ink));
+    overflow: hidden;
+    contain: strict;
+    /* Its own compositing layer: scrolling moves the page over it without
+       repainting it. */
+    transform: translateZ(0);
+    will-change: transform;
+  }
+  .watermark {
+    position: absolute;
     right: max(2vw, 12px);
     top: 50%;
     transform: translateY(-50%) rotate(-8deg);
-    z-index: 0;
     width: min(62vw, 520px);
     aspect-ratio: 1;
     color: var(--brass);
     opacity: var(--emblem-opacity, 0.11);
-    pointer-events: none;
-    filter: drop-shadow(18px 18px 0 color-mix(in srgb, var(--accent-2, var(--brass)) 70%, transparent));
+  }
+  /* The offset "shadow" is a second flat copy (a drop-shadow filter on a
+     masked shape is slow to draw in WebKit). */
+  .watermark > :global(*) {
+    position: absolute;
+    inset: 0;
+  }
+  .watermark .shadow {
+    transform: translate(18px, 18px);
+    color: color-mix(in srgb, var(--accent-2, var(--brass)) 70%, transparent);
   }
   /* Phones: centred behind the page. */
   @media (max-width: 760px) {
@@ -335,7 +362,8 @@ Things to work on:
     }
   }
   .watermark :global(svg),
-  .watermark :global(.guild) {
+  .watermark :global(.guild),
+  .watermark .shadow {
     display: block;
     width: 100% !important;
     height: 100% !important;

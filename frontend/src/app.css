@@ -320,9 +320,11 @@ body {
   /* Nothing may widen the page: on Android that zooms the whole app out. */
   overflow-x: hidden;
   max-width: 100vw;
+  /* Only a flat colour here: the theme's gradient is drawn on its own
+     fixed layer (.backdrop in App.svelte). A fixed-attachment gradient on
+     the body makes WebKit (the Linux and macOS desktop app) repaint the
+     whole window on every scroll frame. */
   background: var(--ink);
-  background: var(--app-bg, var(--ink));
-  background-attachment: fixed;
   color: var(--text);
   font-family: var(--body);
   font-size: 15px;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.45.4
+
+- **Smoother scrolling on desktop.** The theme's background gradient was pinned to the window in a way that made the desktop app's WebKit (Linux and macOS) redraw the whole window on every scroll frame, along with the large guild emblem and its shadow effect. Both now sit on their own layer that's drawn once and stays put while the page scrolls over it. The emblem's offset shadow is a flat second copy instead of a shadow filter, which looks the same and is much cheaper to draw. Themes look the same as before.
+
 ## 0.45.3
 
 - **No zoom slider on the card scanner**: the camera stays at normal zoom and focuses by itself.
