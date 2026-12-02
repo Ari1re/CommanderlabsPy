@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.2
+
+- **Deck builds keep going on other tabs, with a progress bar at the top.** Start a build, then switch to Decks, Game or Settings:
+  - A bar pinned to the top of the tab shows what's being built, the current step and the percent done. Tap it to go back to the Build screen and the full progress and log.
+  - When the deck finishes while you're elsewhere, you're not pulled away from what you're doing: the bar turns green, says the deck is ready, and opens it when tapped (or dismiss it with ×). If you're watching on the Build screen, the new deck opens right away, as before.
+  - If the build fails while you're away, a message says so and the Build screen shows why.
+  - Browser edition: reloading the page picks the running build back up.
+
 ## 0.42.1
 
 - **Unique generation judges every card it finds, in two passes.** When the Scryfall searches found more cards than the AI's list could hold, the list used to be cut by a fixed shuffle, so strong synergy cards could be dropped unseen. Now:

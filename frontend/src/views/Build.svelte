@@ -1,7 +1,9 @@
 <!--
 The Build screen: generate a new deck. Pick a format, a commander (or
 colors for Canadian Highlander), play styles, bracket/power and an optional
-budget, then `generate` runs as a job and opens the new deck.
+budget, then `generate` runs as a job and opens the new deck. The job is
+owned by `app.build` (lib/store.svelte.ts), not this screen, so it keeps
+going on other tabs; App.svelte shows its progress bar there.
 The engine (deep learning or peer-based) comes from Settings → Deck
 generation. "Let the AI model help" appears only when an AI model is set
 up; "Deep card search" only for peer-based (deep learning always does it).
@@ -11,8 +13,8 @@ Things to work on:
   read, so link to it from the finished toast.
 -->
 <script lang="ts">
-  import { api, runJob, type Job } from '../lib/api';
-  import { app, go } from '../lib/store.svelte';
+  import { api } from '../lib/api';
+  import { app } from '../lib/store.svelte';
   import type { CardView } from '../lib/types';
   import { artCrop, BRACKETS, FORMATS, POWER_LEVELS, symbolUrl, type FormatId } from '../lib/util';
   import CommanderPicker from '../components/CommanderPicker.svelte';
@@ -82,8 +84,9 @@ Things to work on:
   let perCard = $state('');
   let total = $derived(showCustom ? (Number(customTotal) > 0 ? Number(customTotal) : null) : budgetTotal);
   let cardCap = $derived(Number(perCard) > 0 ? Number(perCard) : null);
-  let job = $state<Job | null>(null);
-  let failed = $state<string | null>(null);
+  /** The build in progress lives app-wide, so it survives switching tabs. */
+  let run = $derived(app.build);
+  let failed = $state<string | null>(app.build?.status === 'error' ? (app.build.error ?? null) : null);
 
   let spec = $derived(commanders.map((c) => c.name).join(' + '));
   let formatInfo = $derived(FORMATS.find((f) => f.id === buildFormat)!);
@@ -209,12 +212,18 @@ Things to work on:
     }
   }
 
+  // A failure that happened while on another tab shows here once, then the
+  // form is ready for another try.
+  $effect(() => {
+    if (run?.status === 'error') {
+      failed = run.error ?? 'The build failed.';
+      app.build = null;
+    }
+  });
+
   async function build() {
     failed = null;
-    job = { id: 0, kind: 'generate', subject: spec, status: 'running', percent: 0, step: 'Starting', detail: '', log: [], result: null, error: null };
-    try {
-      const res = await runJob<{ name: string }>(
-        'generate',
+    await app.startBuild(
         {
           commander: spec,
           theme: picked.join(' + '),
@@ -228,14 +237,9 @@ Things to work on:
           budget_card: arena ? null : cardCap,
           requests: { include, combos, exclude, instructions },
         },
-        (j) => (job = j),
-        800,
-      );
-      app.toast(`Built ${res.name}.`, 'success');
-      go({ page: 'deck', name: res.name, tab: 'cards' });
-    } catch (err) {
-      failed = (err as Error).message;
-    }
+        format === 'canlander' ? 'a Canadian Highlander deck' : spec,
+        commanders[0] ? artCrop(commanders[0].image_uri) : null,
+    );
   }
 </script>
 
@@ -262,21 +266,32 @@ Things to work on:
   <p class="small dim">{formatInfo.summary}</p>
 </header>
 
-{#if job && !failed}
-  <section class="building panel">
-    {#if commanders[0]}
-      <div class="building-art" style:background-image={`url("${artCrop(commanders[0].image_uri)}")`}></div>
+{#if run?.status === 'running'}
+  <section class="building panel" class:no-art={!run.art}>
+    {#if run.art}
+      <div class="building-art" style:background-image={`url("${run.art}")`}></div>
     {/if}
     <div class="building-body">
-      <h2>Building {format === 'canlander' ? `a Canadian Highlander deck` : spec}</h2>
-      <p class="dim">{job.step}</p>
-      <div class="progress"><i style:width="{job.percent}%"></i></div>
+      <h2>Building {run.title}</h2>
+      <div class="step-row">
+        <p class="dim">{run.job.step}</p>
+        <span class="num pct">{Math.round(run.job.percent)}%</span>
+      </div>
+      <div class="progress"><i style:width="{run.job.percent}%"></i></div>
       <ol class="log small">
-        {#each job.log.slice(-8) as line, i (i)}<li>{line}</li>{/each}
+        {#each run.job.log.slice(-8) as line, i (i)}<li>{line}</li>{/each}
       </ol>
+      <p class="small muted">You can switch tabs while it builds. The bar at the top shows its progress; tap it to come back here.</p>
     </div>
   </section>
 {:else}
+  {#if run?.status === 'done' && run.deck}
+    <div class="done panel">
+      <span><b>{run.deck}</b> is ready.</span>
+      <button class="btn small primary" onclick={() => app.openBuild()}>Open deck</button>
+      <button class="btn small ghost icon" aria-label="Dismiss" onclick={() => (app.build = null)}><Icon name="close" size={14} /></button>
+    </div>
+  {/if}
   <div class="layout">
     <section class="stack">
       {#if format === 'canlander'}
@@ -876,6 +891,9 @@ Things to work on:
     grid-template-columns: 320px minmax(0, 1fr);
     overflow: hidden;
   }
+  .building.no-art {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .building-art {
     background: center / cover;
     min-height: 260px;
@@ -885,6 +903,32 @@ Things to work on:
     gap: 0.75rem;
     align-content: start;
     padding: 1.5rem;
+  }
+  .step-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .step-row p {
+    margin: 0;
+  }
+  .pct {
+    font-weight: 700;
+    color: var(--brass-strong);
+  }
+  .done {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0.9rem;
+    margin-bottom: 1.5rem;
+    border-color: var(--ok);
+  }
+  .done > span {
+    flex: 1;
+    min-width: 0;
   }
   .log {
     margin: 0;

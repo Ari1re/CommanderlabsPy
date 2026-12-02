@@ -2,7 +2,7 @@
 // (theme, currency, deck generation engine), toasts and the card sheet.
 // `load()` runs once at start: reads settings and status.
 
-import { api } from './api';
+import { api, runJob, waitJob, type Job } from './api';
 import type { CardView, Deck, Entry, Status, UpdateInfo } from './types';
 import type { Currency } from './util';
 
@@ -49,6 +49,22 @@ export interface Toast {
   kind: 'info' | 'error' | 'success';
 }
 
+/**
+ * A deck being generated. Kept app-wide (not in the Build screen) so the
+ * build keeps going, and its progress stays visible, on every other tab.
+ */
+export interface BuildRun {
+  job: Job;
+  /** "Kefka, Court Mage" or "a Canadian Highlander deck". */
+  title: string;
+  /** The commander's art for the building panel, if there is one. */
+  art: string | null;
+  status: 'running' | 'done' | 'error';
+  /** The saved deck's name once it's done. */
+  deck?: string;
+  error?: string;
+}
+
 class AppState {
   route = $state<Route>(parseHash());
   status = $state<Status | null>(null);
@@ -74,7 +90,78 @@ class AppState {
   updateOpen = $state(false);
   /** Why the last update check failed, if it did. */
   updateError = $state<string | null>(null);
+  /** The deck generation in progress (or just finished), shown on every tab. */
+  build = $state<BuildRun | null>(null);
   private toastId = 0;
+
+  /**
+   * Start generating a deck. Runs here rather than in the Build screen so
+   * leaving the screen doesn't lose it; the progress bar at the top of every
+   * other tab shows it and leads back.
+   */
+  async startBuild(args: Record<string, unknown>, title: string, art: string | null) {
+    const job: Job = { id: 0, kind: 'generate', subject: String(args.commander ?? ''), status: 'running', percent: 0, step: 'Starting', detail: '', log: [], result: null, error: null };
+    this.build = { job, title, art, status: 'running' };
+    try {
+      const res = await runJob<{ name: string }>('generate', args, (j) => this.trackBuild(j), 800);
+      this.finishBuild(res.name);
+    } catch (err) {
+      this.failBuild(err);
+    }
+  }
+
+  /**
+   * After a reload (browser edition: the server kept running), pick up a
+   * deck generation that's still going.
+   */
+  async resumeBuild() {
+    if (this.build) return;
+    try {
+      const jobs = await api<Job[]>('jobs');
+      const job = jobs.find((j) => j.kind === 'generate' && j.status === 'running');
+      if (!job) return;
+      this.build = { job, title: job.subject || 'a deck', art: null, status: 'running' };
+      const res = await waitJob<{ name: string }>(job.id, (j) => this.trackBuild(j), 800);
+      this.finishBuild(res.name);
+    } catch (err) {
+      if (this.build?.status === 'running') this.failBuild(err);
+    }
+  }
+
+  private trackBuild(job: Job) {
+    if (this.build) this.build = { ...this.build, job };
+  }
+
+  private finishBuild(name: string) {
+    if (this.route.page === 'build') {
+      // Watching it: open the new deck right away.
+      this.build = null;
+      this.toast(`Built ${name}.`, 'success');
+      go({ page: 'deck', name, tab: 'cards' });
+    } else if (this.build) {
+      // Elsewhere: don't pull them off what they're doing. The bar at the top
+      // turns into "Deck ready" and opens it when tapped.
+      this.build = { ...this.build, status: 'done', deck: name, job: { ...this.build.job, percent: 100 } };
+      this.toast(`${name} is ready. Tap the bar at the top to open it.`, 'success', 6000);
+    }
+  }
+
+  private failBuild(err: unknown) {
+    const error = (err as Error)?.message ?? String(err);
+    if (this.build) this.build = { ...this.build, status: 'error', error };
+    if (this.route.page !== 'build') this.toast(`The deck build failed: ${error}`, 'error', 7000);
+  }
+
+  /** Open what the build bar points at: the finished deck, or the Build screen. */
+  openBuild() {
+    const b = this.build;
+    if (b?.status === 'done' && b.deck) {
+      this.build = null;
+      go({ page: 'deck', name: b.deck, tab: 'cards' });
+    } else {
+      go({ page: 'build' });
+    }
+  }
 
   /** Check GitHub for a newer build. Quiet unless `force` (Settings). */
   async checkUpdate(force = false, loud = force) {
@@ -104,6 +191,7 @@ class AppState {
     }
     this.applyTheme();
     await this.refreshStatus();
+    this.resumeBuild();
   }
 
   async refreshStatus() {

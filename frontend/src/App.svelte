@@ -131,6 +131,35 @@ Things to work on:
   </nav>
 
   <main class="main">
+    {#if app.build && app.route.page !== 'build' && app.build.status !== 'error'}
+      {@const b = app.build}
+      {@const pct = Math.round(b.job.percent)}
+      <div class="build-bar" class:done={b.status === 'done'}>
+        <button
+          class="build-open"
+          onclick={() => app.openBuild()}
+          aria-label={b.status === 'done' ? `${b.deck} is ready. Open the deck.` : `Building ${b.title}, ${pct}%. Open the build.`}
+        >
+          <span class="build-line">
+            <Icon name={b.status === 'done' ? 'check' : 'build'} size={16} />
+            <span class="build-text small">
+              {#if b.status === 'done'}
+                <b>{b.deck}</b> is ready <span class="dim">· tap to open</span>
+              {:else}
+                <b>Building {b.title}</b> <span class="dim">· {b.job.step}</span>
+              {/if}
+            </span>
+            <span class="num build-pct">{b.status === 'done' ? 100 : pct}%</span>
+          </span>
+          <span class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={b.status === 'done' ? 100 : pct}>
+            <i style:width="{b.status === 'done' ? 100 : b.job.percent}%"></i>
+          </span>
+        </button>
+        {#if b.status === 'done'}
+          <button class="btn small ghost icon" aria-label="Dismiss" onclick={() => (app.build = null)}><Icon name="close" size={14} /></button>
+        {/if}
+      </div>
+    {/if}
     {#if app.update?.available && !updateDismissed && app.route.page !== 'game'}
       <div class="update-bar">
         <Icon name="download" size={16} />
@@ -409,5 +438,64 @@ Things to work on:
   }
   .setup.slim {
     padding: 0.75rem 1rem;
+  }
+
+  /* Deck build progress, pinned to the top of every tab but Build. */
+  .build-bar {
+    position: sticky;
+    top: var(--safe-top, 0px);
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--brass);
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--brass) 10%, var(--panel));
+    box-shadow: var(--shadow);
+  }
+  .build-bar.done {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+  }
+  .build-open {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.55rem 0.75rem;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .build-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--brass-strong);
+  }
+  .build-bar.done .build-line {
+    color: var(--ok);
+  }
+  .build-text {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .build-open .progress {
+    display: block;
+  }
+  .build-pct {
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+  .build-bar.done .progress > i {
+    background: var(--ok);
   }
 </style>
