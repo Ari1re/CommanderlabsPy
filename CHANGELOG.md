@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.6
+
+- **The real guild symbols.** Guild themes now show the official guild symbols (from the Mana icon font by Andrew Gioia) instead of drawn stand-ins: in the theme gallery, under the app's mark in the side bar and large behind the page, in each theme's colours. Vaporwave keeps its sunset. Credits added to the README.
+
 ## 0.44.5
 
 - **Both guild colours, everywhere.** Every guild theme now has its second colour alongside the first: on the bottom edge of main buttons, the top edge of panels, progress bars, the active tab in the side bar and the focus outline.

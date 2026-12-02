@@ -359,7 +359,7 @@ When a new build is published, Commander Lab shows an **Update** button (in the 
 
 ### Settings
 
-Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **guilds** (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic). Each themed look has its own font, shapes, backdrop and emblem. Show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
+Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **guilds** (Azorius, Dimir, Rakdos, Gruul, Selesnya, Orzhov, Izzet, Golgari, Boros, Simic). Each themed look has its own font, shapes and backdrop, and each guild theme shows its guild symbol. Show prices in USD, EUR or MTGO tix, update card data, and set up the AI model.
 
 **Allow rule 0 cards** (Deck generation): for playgroups that agree to it, banned cards and other paper cards that aren't Commander-legal (Un-cards, Acorn cards, old Secret Lair oddities like the My Little Pony cards) can be built with and count as legal. Brand-new **Secret Lair** cards count as legal even while Scryfall still lists them as not legal, unless they're a reskin of a banned card (same cost and rules text under a new name), with or without this setting.
 
@@ -406,3 +406,9 @@ Back up `decks/` to keep your decks and their history. Set `COMMANDER_LAB_HOME` 
 **The deck is "too large for one QR code".** Send the share code as text instead; it works the same way.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+---
+
+## Credits
+
+Card data, images and prices from [Scryfall](https://scryfall.com). Guild symbols from the [Mana](https://mana.andrewgioia.com) icon font by Andrew Gioia. Magic: The Gathering, its card names, mana and guild symbols are © Wizards of the Coast; Commander Lab is unofficial Fan Content permitted under the Fan Content Policy, not approved or endorsed by Wizards.
