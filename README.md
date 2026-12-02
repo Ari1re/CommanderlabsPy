@@ -183,6 +183,8 @@ The **Cards** tab is a Moxfield-style editor. It opens read-only; tap **Edit** t
 - **⋯ → Edit as text** edits the whole list at once.
 - Cards you're thinking about go in **Considering** (a maybeboard). It isn't counted in the deck, its price or legality. Use **⋯ → Move to Considering** or **Move to deck**. A "Maybeboard" section in an imported list lands here.
 
+
+**Desktop editing workspace**: with **Edit** on and a wide window, the Cards tab splits like Moxfield. Your deck stays on the left; the right-hand panel has **Scryfall** search, **Card lookup** (type a name, Enter adds it) and **Suggestions**. Drag any card from the panel onto a group in your deck (or onto Sideboard, Considering or a tag), or use its add buttons. Drag the divider to resize the panel, or hide it.
 ### Search cards (Scryfall syntax)
 
 The **Search** tab works like Moxfield's card search, using Scryfall's search syntax: `t:creature o:flying mv<=2`, `otag:ramp`, `usd<1`, `is:commander`, and so on.

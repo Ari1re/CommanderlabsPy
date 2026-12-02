@@ -13,6 +13,7 @@ Things to work on:
   import { money } from '../../lib/util';
   import Icon from '../../components/Icon.svelte';
   import Mana from '../../components/Mana.svelte';
+  import { endCardDrag, startCardDrag } from '../../lib/cardDrag.svelte';
 
   let { deck, onchange }: { deck: Deck; onchange: (d: Deck) => void } = $props();
 
@@ -262,7 +263,12 @@ Things to work on:
 <div class="grid">
   {#each results as r, i (r.name + r.set + r.collector_number + i)}
     {@const have = counts.get(r.name.toLowerCase())}
-    <article class="result">
+    <article
+      class="result"
+      draggable="true"
+      ondragstart={(ev) => startCardDrag(ev, { name: r.name, set_code: unique === 'prints' ? r.set : null, collector_number: unique === 'prints' ? r.collector_number : null })}
+      ondragend={endCardDrag}
+    >
       <button class="img" onclick={() => inspect(r)} aria-label="View {r.name}">
         {#if r.image}
           <img class="card-img" src={r.image} alt={r.name} loading="lazy" />

@@ -27,8 +27,21 @@ Also like Moxfield:
   import Icon from '../../components/Icon.svelte';
   import Mana from '../../components/Mana.svelte';
   import SuggestInput from '../../components/SuggestInput.svelte';
+  import { cardDrag, endCardDrag } from '../../lib/cardDrag.svelte';
 
-  let { deck, onchange }: { deck: Deck; onchange: (d: Deck) => void } = $props();
+  let {
+    deck,
+    onchange,
+    editing = $bindable(readEditing()),
+    split = false,
+  }: {
+    deck: Deck;
+    onchange: (d: Deck) => void;
+    /** Edit mode (the page splits around it on wide screens). */
+    editing?: boolean;
+    /** Side by side with the search panel: no preview column of its own. */
+    split?: boolean;
+  } = $props();
 
   let view = $state<'list' | 'visual'>('list');
   let sort = $state<'cmc' | 'name'>('cmc');
@@ -45,7 +58,6 @@ Also like Moxfield:
   let menuFor = $state<string | null>(null);
   /** Edit mode, like Moxfield's: off shows the deck read-only (no add box,
    * quantity buttons, menus, tick boxes, dragging or shortcuts). Remembered. */
-  let editing = $state(readEditing());
   function readEditing() {
     try {
       return localStorage.getItem('cl.cardsEditing') === '1';
@@ -203,6 +215,14 @@ Also like Moxfield:
 
   /** What dropping on `group` would do, or null if nothing. */
   function dropAction(group: string): string | null {
+    // A card dragged in from the side panel (search, lookup, suggestions).
+    if (cardDrag.card && !dragging.length) {
+      if (!editing) return null;
+      if (group === 'Commander') return null;
+      if (ZONE_GROUPS[group]) return `Add to ${group}`;
+      if (groupBy === 'tag' && group !== 'Untagged') return `Add with #${group}`;
+      return 'Add to the deck';
+    }
     if (!dragging.length || group === dragFrom) return null;
     if (ZONE_GROUPS[group]) {
       if (group === 'Commander') return dragging.length === 1 && dragging[0].card?.commander_eligible && dragging[0].zone !== 'commander' ? 'Make commander' : null;
@@ -213,7 +233,31 @@ Also like Moxfield:
     return null;
   }
 
+  /** Add a card dragged in from the side panel. */
+  async function dropNew(group: string) {
+    const card = cardDrag.card;
+    const action = dropAction(group);
+    endCardDrag();
+    dropTarget = null;
+    if (!card || !action) return;
+    const zone: Zone = ZONE_GROUPS[group] ?? 'main';
+    try {
+      let next = await api<Deck>('edit_deck', { name: deck.name, action: 'add', card: card.name, zone });
+      if (card.set_code && card.collector_number) {
+        next = await api<Deck>('set_printing', { name: deck.name, zone, card: card.name, set_code: card.set_code, collector_number: card.collector_number });
+      }
+      if (zone === 'main' && groupBy === 'tag' && group !== 'Untagged' && !ZONE_GROUPS[group]) {
+        next = await api<Deck>('edit_deck_bulk', { name: deck.name, cards: [{ card: card.name, zone }], op: 'add_tag', tag: group });
+      }
+      onchange(next);
+      app.toast(`${action}: ${card.name}.`, 'success', 1800);
+    } catch (err) {
+      app.error(err);
+    }
+  }
+
   async function drop(group: string) {
+    if (cardDrag.card && !dragging.length) return dropNew(group);
     const action = dropAction(group);
     const cards = dragging;
     const from = dragFrom;
@@ -457,8 +501,15 @@ Also like Moxfield:
   </div>
 {/if}
 
-<div class="layout" class:visual={view === 'visual'}>
-  <div class="groups">
+<div class="layout" class:visual={view === 'visual'} class:split>
+  <div
+    class="groups"
+    class:drop-anywhere={!!cardDrag.card && editing}
+    role="group"
+    aria-label="Deck"
+    ondragover={(ev) => { if (cardDrag.card && editing && !(ev.target as HTMLElement).closest?.('.group')) ev.preventDefault(); }}
+    ondrop={(ev) => { if (cardDrag.card && editing && !(ev.target as HTMLElement).closest?.('.group')) { ev.preventDefault(); dropNew('Deck'); } }}
+  >
     {#each groups as g (g.title)}
       <section
         class="group"
@@ -467,7 +518,7 @@ Also like Moxfield:
         aria-label={g.title}
         ondragover={(ev) => { if (dropAction(g.title)) { ev.preventDefault(); dropTarget = g.title; } }}
         ondragleave={(ev) => { if (!(ev.currentTarget as HTMLElement).contains(ev.relatedTarget as Node)) dropTarget = null; }}
-        ondrop={(ev) => { ev.preventDefault(); drop(g.title); }}
+        ondrop={(ev) => { ev.preventDefault(); ev.stopPropagation(); drop(g.title); }}
       >
         <h3>{g.title} <span class="muted num">{g.count}</span>
           {#if dropTarget === g.title && dropAction(g.title)}<span class="drop-hint small">{dropAction(g.title)}</span>{/if}
@@ -792,8 +843,19 @@ Also like Moxfield:
     gap: 2rem;
     align-items: start;
   }
-  .layout.visual {
+  .layout.visual,
+  .layout.split {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .layout.split .preview {
+    display: none;
+  }
+  /* Somewhere to drop a card from the side panel, even on an empty deck. */
+  .groups.drop-anywhere {
+    min-height: 12rem;
+    outline: 2px dashed color-mix(in srgb, var(--brass) 45%, transparent);
+    outline-offset: 6px;
+    border-radius: var(--r-md);
   }
   .groups {
     columns: 2 320px;

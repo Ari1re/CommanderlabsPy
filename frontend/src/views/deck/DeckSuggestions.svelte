@@ -16,6 +16,7 @@ Things to work on:
   import { money, price } from '../../lib/util';
   import Icon from '../../components/Icon.svelte';
   import Mana from '../../components/Mana.svelte';
+  import { endCardDrag, startCardDrag } from '../../lib/cardDrag.svelte';
 
   let { deck, onchange }: { deck: Deck; onchange: (d: Deck) => void } = $props();
 
@@ -245,7 +246,7 @@ Things to work on:
   {/if}
   <div class="grid">
     {#each shown as m (m.card.oracle_id)}
-      <article class="sugg" class:done={addedTo[m.card.name] === 'deck'}>
+      <article class="sugg" class:done={addedTo[m.card.name] === 'deck'} draggable="true" ondragstart={(ev) => startCardDrag(ev, { name: m.card.name })} ondragend={endCardDrag}>
         <button class="img" onclick={() => app.open(m.card)} aria-label="View {m.card.name}">
           {#if m.card.image_uri}
             <img class="card-img" src={m.card.image_uri} alt={m.card.name} loading="lazy" />

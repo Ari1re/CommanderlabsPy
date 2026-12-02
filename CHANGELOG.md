@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.45.0
+
+- **Moxfield-style editing workspace on desktop.** Turn on **Edit** on a deck's Cards tab on a wide screen and the page splits: your deck on the left, a panel on the right with three tabs:
+  - **Scryfall**: full Scryfall searches (as on the Search tab).
+  - **Card lookup**: type a name and see the card big with its text, price, whether it's legal and in your colours, and how many you already run. ↑ ↓ move through matches; Enter adds it to the deck; or add it to the sideboard or Considering.
+  - **Suggestions**: the deck's suggestions.
+  - **Drag cards from the panel into the deck**: onto any group to add it to the deck, onto Sideboard or Considering, or (grouped by tag) onto a tag to add it with that tag. Scryfall printings you dragged are kept.
+  - Drag the divider (or focus it and use ← →) to resize the panel; hide it with ×. The panel's tab, width and whether it's shown are remembered. Phones keep the tabs as before.
+
 ## 0.44.9
 
 - **The guild emblem behind the page is centred on phones** (it sat off to the right, partly off screen). It also now always fits its space instead of overflowing on smaller screens.

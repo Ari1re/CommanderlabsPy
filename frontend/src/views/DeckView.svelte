@@ -29,8 +29,75 @@ Things to work on:
   import DeckGuide from './deck/DeckGuide.svelte';
   import DeckHistory from './deck/DeckHistory.svelte';
   import ShareDialog from '../components/ShareDialog.svelte';
+  import CardLookup from './deck/CardLookup.svelte';
 
   let { name }: { name: string } = $props();
+
+  // --- Editing workbench (wide screens): the deck on the left, a search
+  // panel on the right, like Moxfield. Shown while the Cards tab is in edit
+  // mode; the panel's tab, width and whether it's open are remembered.
+  let editing = $state(false);
+  const WIDE = '(min-width: 1100px)';
+  let wide = $state(typeof window !== 'undefined' && window.matchMedia(WIDE).matches);
+  onMount(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => (wide = mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
+  function remembered(key: string, fallback: string) {
+    try {
+      return localStorage.getItem(key) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function remember(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* this session only */
+    }
+  }
+  let panelTab = $state<'search' | 'lookup' | 'suggestions'>(remembered('cl.sidePanel', 'search') as 'search' | 'lookup' | 'suggestions');
+  let panelOpen = $state(remembered('cl.sidePanelOpen', '1') === '1');
+  let panelWidth = $state(Math.max(360, Number(remembered('cl.sidePanelWidth', '540')) || 540));
+  function setPanelTab(t: typeof panelTab) {
+    panelTab = t;
+    remember('cl.sidePanel', t);
+  }
+  function setPanelOpen(on: boolean) {
+    panelOpen = on;
+    remember('cl.sidePanelOpen', on ? '1' : '0');
+  }
+  /** Drag the divider to resize the panel. */
+  function startResize(ev: PointerEvent) {
+    ev.preventDefault();
+    const target = ev.currentTarget as HTMLElement;
+    target.setPointerCapture(ev.pointerId);
+    const move = (e: PointerEvent) => {
+      const max = Math.min(960, window.innerWidth * 0.62);
+      panelWidth = Math.round(Math.min(max, Math.max(360, window.innerWidth - e.clientX - 24)));
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      remember('cl.sidePanelWidth', String(panelWidth));
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+  }
+  function resizeKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    panelWidth = Math.min(960, Math.max(360, panelWidth + (e.key === 'ArrowLeft' ? 40 : -40)));
+    remember('cl.sidePanelWidth', String(panelWidth));
+  }
+  const PANEL_TABS = [
+    { id: 'search', label: 'Scryfall', icon: 'search' },
+    { id: 'lookup', label: 'Card lookup', icon: 'cards' },
+    { id: 'suggestions', label: 'Suggestions', icon: 'plus' },
+  ] as const;
 
   let deck = $state<Deck | null>(null);
   let analysis = $state<Analysis | null>(null);
@@ -326,7 +393,43 @@ Things to work on:
 
   <section class="tab-body">
     {#if tab === 'cards'}
-      <DeckCards {deck} onchange={updated} />
+      {@const splitOn = editing && wide && panelOpen}
+      <div class="workbench" class:on={splitOn} style:--panel-w="{panelWidth}px">
+        <div class="deck-pane">
+          {#if editing && wide && !panelOpen}
+            <button class="btn small open-panel" onclick={() => setPanelOpen(true)}><Icon name="search" size={14} /> Show the search panel</button>
+          {/if}
+          <DeckCards {deck} onchange={updated} bind:editing split={splitOn} />
+        </div>
+        {#if splitOn}
+          <button
+            type="button"
+            class="divider"
+            aria-label="Resize the search panel (drag, or arrow keys)"
+            onpointerdown={startResize}
+            onkeydown={resizeKey}
+          ></button>
+          <aside class="side-panel" aria-label="Find cards to add">
+            <div class="panel-tabs" role="tablist">
+              {#each PANEL_TABS as t (t.id)}
+                <button role="tab" aria-selected={panelTab === t.id} onclick={() => setPanelTab(t.id)}><Icon name={t.icon} size={15} /> {t.label}</button>
+              {/each}
+              <span class="spacer"></span>
+              <button class="btn small ghost icon" onclick={() => setPanelOpen(false)} aria-label="Hide the search panel" title="Hide the search panel"><Icon name="close" size={14} /></button>
+            </div>
+            <p class="small muted panel-hint">Drag a card onto the deck, Sideboard, Considering or a tag group, or use its add buttons.</p>
+            <div class="panel-body">
+              {#if panelTab === 'search'}
+                <DeckSearch {deck} onchange={updated} />
+              {:else if panelTab === 'lookup'}
+                <CardLookup {deck} onchange={updated} />
+              {:else}
+                <DeckSuggestions {deck} onchange={updated} />
+              {/if}
+            </div>
+          </aside>
+        {/if}
+      </div>
     {:else if tab === 'search'}
       <DeckSearch {deck} onchange={updated} />
     {:else if tab === 'suggestions'}
@@ -642,6 +745,84 @@ Things to work on:
   textarea {
     font-size: 0.9rem;
   }
+  .workbench.on {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14px var(--panel-w, 540px);
+    gap: 0.6rem;
+    align-items: start;
+  }
+  .deck-pane {
+    min-width: 0;
+  }
+  .open-panel {
+    float: right;
+    margin-left: 0.6rem;
+  }
+  .divider {
+    padding: 0;
+    border: 0;
+    position: sticky;
+    top: 3.6rem;
+    height: calc(100vh - 4.6rem);
+    border-radius: 99px;
+    cursor: col-resize;
+    background: linear-gradient(90deg, transparent 6px, var(--line) 6px 8px, transparent 8px);
+    touch-action: none;
+  }
+  .divider:hover,
+  .divider:focus-visible {
+    background: linear-gradient(90deg, transparent 5px, var(--brass) 5px 9px, transparent 9px);
+  }
+  .side-panel {
+    position: sticky;
+    /* Below the deck's sticky tab bar. */
+    top: 3.6rem;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: calc(100vh - 4.6rem);
+    min-width: 0;
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .panel-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.4rem 0.5rem 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .panel-tabs [role='tab'] {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.5rem 0.7rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--text-2);
+    font-weight: 700;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+  .panel-tabs [role='tab'][aria-selected='true'] {
+    color: var(--brass-strong);
+    border-bottom-color: var(--brass);
+  }
+  .panel-tabs .spacer {
+    flex: 1;
+  }
+  .panel-hint {
+    margin: 0;
+    padding: 0.45rem 0.9rem 0;
+  }
+  .panel-body {
+    overflow: auto;
+    padding: 0.7rem 0.9rem 1rem;
+    min-height: 0;
+  }
+
   @media (max-width: 760px) {
     .hero {
       min-height: 250px;
