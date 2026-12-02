@@ -325,9 +325,20 @@ Things to work on:
     pointer-events: none;
     filter: drop-shadow(18px 18px 0 color-mix(in srgb, var(--accent-2, var(--brass)) 70%, transparent));
   }
-  .watermark :global(svg) {
-    width: 100%;
-    height: 100%;
+  /* Phones: centred behind the page. */
+  @media (max-width: 760px) {
+    .watermark {
+      left: 50%;
+      right: auto;
+      width: min(80vw, 420px);
+      transform: translate(-50%, -50%) rotate(-8deg);
+    }
+  }
+  .watermark :global(svg),
+  .watermark :global(.guild) {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
   }
   /* Above the emblem watermark (the page background is drawn over
      anything with a negative z-index). */
