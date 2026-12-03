@@ -195,6 +195,18 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
+      # Gradle's libraries (Kotlin, AndroidX, the Android plugin) are kept
+      # between builds, so the build doesn't download them all from Maven
+      # every time (Maven Central rate-limits busy CI machines with HTTP 429).
+      # The Android project is generated during the build, so the cache is
+      # keyed per run and restores the newest one.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: gradle-android-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -246,8 +258,11 @@ jobs:
               exit 0
             fi
             if [ "$attempt" -lt 3 ] && grep -qiE 'could not resolve|could not get|could not download|could not head|read timed out|connect timed out|connection reset|received status code 5[0-9][0-9]|remote host terminated' build.log; then
-              echo "::warning title=Android build retry::A library download failed (try $attempt of 3); retrying in $((attempt * 30))s"
-              sleep $((attempt * 30))
+              # "429 Too Many Requests" needs a longer pause than a blip.
+              wait=$((attempt * 30))
+              if grep -q 'status code 429' build.log; then wait=$((attempt * 120)); fi
+              echo "::warning title=Android build retry::A library download failed (try $attempt of 3); retrying in ${wait}s"
+              sleep $wait
               continue
             fi
             echo "::error title=Android build failed::$(grep -iE 'error|failed|cannot|could not|exception' build.log | tail -n 40 | tr '\n' '|' | cut -c1-3500)"
