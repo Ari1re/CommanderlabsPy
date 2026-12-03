@@ -283,8 +283,9 @@ and price, best-supported first.\n\
 bracket, budget, not already in the deck) and refuses cutting [locked] cards, then tests the new list.\n\
 - {\"thought\": \"…\", \"action\": \"revert\"} — go back to the best-scoring version so far.\n\
 - {\"thought\": \"…\", \"action\": \"done\", \"args\": {\"summary\": \"one or two sentences on what you changed and why\"}} — finish.\n\
-The score is a guide, not the goal: keep the deck true to the player's play styles and requests. Prefer swapping \
-cards that don't serve the plan, fill missing roles, and lower the curve when mana development is poor.";
+The score is a guide, not the goal: keep the deck true to the player's play styles and requests. The PLAY STYLE TEST \
+says whether the deck actually plays as its style: fill the parts marked short first, cut anything listed as working \
+against the deck, then fill missing roles and lower the curve when mana development is poor.";
 
 /// Test a deck version: roles, curve, Game Changers, price, goldfish.
 fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
@@ -303,12 +304,14 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let mut lands = 0;
     let mut price = 0.0;
     let mut theme = 0usize;
+    let mut main_cards: Vec<Card> = Vec::new();
     for entry in deck.commanders.iter().chain(deck.main.iter()) {
         let Some(card) = db.get_card(&entry.name)? else { continue };
         price += crate::budget::price(&card) * entry.quantity as f64;
         if deck.commanders.iter().any(|c| c.name == entry.name) {
             continue;
         }
+        main_cards.push(card.clone());
         if card.type_line.to_ascii_lowercase().contains("land") {
             lands += entry.quantity;
             continue;
@@ -352,7 +355,12 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let gc_over = gcs.len().saturating_sub(setup.max_game_changers) as f64 * 10.0;
     let budget_over = setup.budget.total.map(|b| ((price - b).max(0.0) / 5.0)).unwrap_or(0.0);
     let theme_short = setup.theme_min.saturating_sub(theme) as f64 * 4.0;
-    let score = 0.6 * mana + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over - theme_short;
+    // The play style test: the deck has to play as its style, so it weighs
+    // as much as mana development.
+    let styles = crate::playstyle::test_playstyles(&main_cards, setup.commanders, &setup.themes, 600);
+    let style_score = if styles.is_empty() { 0.0 } else { styles.iter().map(|r| r.score).sum::<f64>() / styles.len() as f64 };
+    let style_lines = styles.iter().map(|r| r.line()).collect::<Vec<_>>().join("\n");
+    let score = 0.6 * mana + 0.6 * style_score + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over - theme_short;
 
     let role_line = roles
         .iter()
@@ -375,6 +383,8 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
          Goldfish ({runs} games): keepable opening hands {keep:.0}%, 3 mana on turn 3 {t3:.0}%, 4 mana on turn 4 {t4:.0}%, \
          5 mana on turn 5 {t5:.0}%; {combo_line}.\n\
          Play style ({styles}): {theme} cards play it (keep at least {theme_min}{player}).\n\
+         PLAY STYLE TEST (parts the style needs, how often its core is in play by turn 4/6 in practice games, \
+         cards that work against the deck): {style_lines}\n\
          Roles (have/target for this commander): {role_line}.\n\
          Curve (nonland, mana value 0-1/2/3/4/5/6+): {c01}/{c2}/{c3}/{c4}/{c5}/{c6}; average {avg_mv:.2}; {lands} lands.\n\
          Game Changers {gc}/{max_gc}{gc_list}. Price ${price:.0}{budget}.",
@@ -394,11 +404,12 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
         gc_list = if gcs.is_empty() { String::new() } else { format!(" ({})", gcs.join(", ")) },
         budget = setup.budget.total.map(|b| format!(" (budget ${b:.0})")).unwrap_or_default(),
         styles = setup.themes.join(" + "),
+        style_lines = if style_lines.is_empty() { "no play style chosen".to_string() } else { style_lines.clone() },
         theme_min = setup.theme_min,
         player = if setup.styles_from_player { "; the player chose this play style, so it's required" } else { "" },
     );
     let short = format!(
-        "score {score:.1} • {theme} {styles} cards • keepable {:.0}% • 3 mana T3 {:.0}% • 4 mana T4 {:.0}% • avg MV {avg_mv:.2}{}",
+        "score {score:.1} • play style {style_score:.0}/100 • {theme} {styles} cards • keepable {:.0}% • 3 mana T3 {:.0}% • 4 mana T4 {:.0}% • avg MV {avg_mv:.2}{}",
         gold.keepable_pct,
         gold.three_mana_t3_pct,
         gold.four_mana_t4_pct,
@@ -597,6 +608,39 @@ fn apply_swaps(setup: &AgentSetup, deck: &mut ParsedDeck, outs: &[String], ins: 
         if in_deck(deck, &card.name) {
             rejected.push(format!("{} is already in the deck", card.name));
             continue;
+        }
+        if let Some(why) = crate::playstyle::nonbo_reason(card, setup.commanders, &[], &setup.themes) {
+            rejected.push(format!("{why}, so it works against this deck"));
+            continue;
+        }
+        // Don't break a core part of the play style: cutting a card that
+        // fills one, for a card that doesn't, when the deck is at the minimum.
+        if let Some(out) = out_card.as_ref() {
+            let mut broken = None;
+            for style in &setup.themes {
+                let profile = crate::playstyle::profile_for(style);
+                let out_parts = crate::playstyle::parts_of(&profile, out);
+                let in_parts = crate::playstyle::parts_of(&profile, card);
+                for &i in out_parts.iter().filter(|i| !in_parts.contains(i)) {
+                    let part = &profile.components[i];
+                    if !part.core {
+                        continue;
+                    }
+                    let have = deck
+                        .main
+                        .iter()
+                        .filter_map(|e| setup.db.get_card(&e.name).ok().flatten())
+                        .filter(|c| part.matches(c))
+                        .count() as u32;
+                    if have <= part.min {
+                        broken = Some(format!("{} is one of the deck's {} {} ({}/{} needed for {})", out.name, have, part.label, have, part.min, style));
+                    }
+                }
+            }
+            if let Some(why) = broken {
+                rejected.push(format!("{why}; swap it for a card that does the same job"));
+                continue;
+            }
         }
         // The play style stays: don't trade a play-style card for one that
         // isn't when the deck is at its minimum.

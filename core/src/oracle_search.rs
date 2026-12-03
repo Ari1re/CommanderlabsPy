@@ -241,6 +241,7 @@ impl ThemeMatcher {
                 r(r"can't (enter the battlefield|be cast) from (graveyards|anywhere other than)|if a card would be put into [^.]{0,30}graveyard[^.]{0,30}exile it instead", "locks graveyards", 3),
                 r(r"(each player|that player|each opponent) sacrifices? (a|an) (permanent|land|creature|artifact)", "makes players sacrifice", 2),
                 r(r"can't untap more than|untap (only )?one|play only one|can't play more than one", "limits each turn", 3),
+                r(r"you control (your opponents|them|that player|each opponent) while|search(es)? (their|his or her) library[^.]{0,40}(instead|exile)", "controls opponents' searches", 3),
                 r(r"destroy all lands|each player sacrifices all lands|lands don't untap", "destroys mana", 2),
             ],
             "infect" | "poison" | "toxic" => vec![

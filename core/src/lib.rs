@@ -51,6 +51,7 @@ pub mod precons;
 pub mod mpc;
 pub mod mpc_autofill;
 pub mod oracle_search;
+pub mod playstyle;
 pub mod playbooks;
 pub mod ollama;
 pub mod printings;

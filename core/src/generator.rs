@@ -2792,6 +2792,24 @@ for template in relevant_templates
         ));
         match crate::ai::draft_spells(&brief) {
             Ok(draft) => {
+                // With the player's own play style, a pick has to play it,
+                // fill one of the parts it needs (playstyle.rs) or be a
+                // support card; nothing that works against the deck.
+                let style_names: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+                let profiles: Vec<crate::playstyle::Profile> = style_names.iter().map(|s| crate::playstyle::profile_for(s)).collect();
+                // Slots are held for the style's core parts: the model's
+                // other picks only go in while enough slots are left to
+                // complete the core (the picker fills it afterwards).
+                let mut draft_needs = crate::playstyle::StyleNeeds::new(&style_names);
+                for commander in &commanders {
+                    draft_needs.add(commander);
+                }
+                for entry in &main {
+                    if let Some(card) = db.get_card(&entry.name)? {
+                        draft_needs.add(&card);
+                    }
+                }
+                let mut held_for_core = 0usize;
                 let mut rejected: Vec<String> = Vec::new();
                 for (name, why) in &draft.picks {
                     if ai_drafted.len() >= ask_for || main.len() >= spell_target {
@@ -2810,6 +2828,26 @@ for template in relevant_templates
                         rejected.push(format!("{} (over the bracket's Game Changer limit)", card.name));
                         continue;
                     }
+                    if let Some(why) = crate::playstyle::nonbo_reason(card, &commanders, &[], &style_names) {
+                        rejected.push(format!("{} ({why})", card.name));
+                        continue;
+                    }
+                    if player_chose_theme
+                        && !direct_theme
+                        && !has_structural_role(roles)
+                        && !profiles.iter().any(|p| !crate::playstyle::parts_of(p, card).is_empty())
+                    {
+                        rejected.push(format!("{} (doesn't play {})", card.name, style_names.join(" + ")));
+                        continue;
+                    }
+                    if !draft_needs.fills_short_core(card) {
+                        let slots_left = spell_target.saturating_sub(main.len() + 1);
+                        if slots_left < draft_needs.core_shortfall() as usize {
+                            held_for_core += 1;
+                            continue;
+                        }
+                    }
+                    draft_needs.add(card);
                     used.insert(card.name.to_ascii_lowercase());
                     role_counts.add_card(card, roles);
                     if is_deep_obscure(card) {
@@ -2841,6 +2879,17 @@ for template in relevant_templates
                         if rejected.is_empty() { String::new() } else { format!(" • left out: {}", rejected.join(", ")) },
                     ),
                 ));
+                if held_for_core > 0 {
+                    progress(GenerationProgress::new(
+                        47,
+                        "Keeping room for the play style",
+                        format!(
+                            "{held_for_core} of the AI's picks left out to keep slots for {} (still needed: {})",
+                            style_names.join(" + "),
+                            draft_needs.short().join(", ")
+                        ),
+                    ));
+                }
                 ai_draft = Some(draft);
             }
             Err(err) => return Err(ai_failed("drafting the deck", err)),
@@ -2867,10 +2916,27 @@ for template in relevant_templates
             .collect();
         staples.sort_by_key(|(card, ..)| card.edhrec_rank.unwrap_or(u32::MAX));
         let mut picked = Vec::new();
+        // Staples don't take the slots the play style's core parts need.
+        let staple_styles: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+        let mut staple_needs = crate::playstyle::StyleNeeds::new(&staple_styles);
+        for commander in &commanders {
+            staple_needs.add(commander);
+        }
+        for entry in &main {
+            if let Some(card) = db.get_card(&entry.name)? {
+                staple_needs.add(&card);
+            }
+        }
         for (card, roles, _, direct_theme, engine_match, _, edhrec_core) in staples {
             if picked.len() >= quota || main.len() >= spell_target {
                 break;
             }
+            if !staple_needs.fills_short_core(card)
+                && spell_target.saturating_sub(main.len() + 1) < staple_needs.core_shortfall() as usize
+            {
+                break;
+            }
+            staple_needs.add(card);
             if used.contains(&card.name.to_ascii_lowercase()) {
                 continue;
             }
@@ -2905,6 +2971,25 @@ for template in relevant_templates
     // single best card. Repeats until the spell slots are full.
     // Game Changers over the bracket's limit are skipped (marked used).
     // Cost: candidates × slots (~15k × 65), fine on desktop, slowish on phones.
+    // The play style test's parts (playstyle.rs): cards that fill a part
+    // the deck is still short of get a bonus (core parts more), and cards
+    // that would shut off the deck's own engine (nonbos) are kept out.
+    let style_names: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+    let mut style_needs = crate::playstyle::StyleNeeds::new(&style_names);
+    for commander in &commanders {
+        style_needs.add(commander);
+    }
+    for entry in &main {
+        if let Some(card) = db.get_card(&entry.name)? {
+            style_needs.add(&card);
+        }
+    }
+    let mut nonbos: HashMap<String, String> = HashMap::new();
+    for (card, ..) in &spell_pool {
+        if let Some(why) = crate::playstyle::nonbo_reason(card, &commanders, &[], &style_names) {
+            nonbos.insert(card.name.to_ascii_lowercase(), why);
+        }
+    }
     while main.len() < spell_target {
         let mut best_index = None;
         let mut best_score = i32::MIN;
@@ -2983,7 +3068,9 @@ for template in relevant_templates
                 + edhrec_need
                 + coherence_adjustment
                 + need_bonus(*roles, &role_counts, target_bracket, &intelligence.role_targets)
-                + plan_bonus(card, &primary_tags);
+                + plan_bonus(card, &primary_tags)
+                + style_needs.bonus(card)
+                - if nonbos.contains_key(&card.name.to_ascii_lowercase()) { 1_000 } else { 0 };
 
             if score > best_score {
                 best_score = score;
@@ -3006,6 +3093,7 @@ for template in relevant_templates
 
         used.insert(card.name.to_ascii_lowercase());
         role_counts.add_card(card, roles);
+        style_needs.add(card);
         if is_deep_obscure(card) {
             deep_obscure_picked += 1;
         }
@@ -3023,6 +3111,23 @@ for template in relevant_templates
         main.push(DeckEntry {
             quantity: 1,
             name: card.name.clone(), ..Default::default() });
+    }
+    {
+        let short = style_needs.short();
+        let kept_out: Vec<&String> = nonbos.values().take(4).collect();
+        progress(GenerationProgress::new(
+            63,
+            "Play style parts",
+            format!(
+                "{}{}",
+                if short.is_empty() { "every part the play style needs is covered".to_string() } else { format!("still short: {}", short.join(", ")) },
+                if kept_out.is_empty() {
+                    String::new()
+                } else {
+                    format!(" • kept out (work against the deck): {}", kept_out.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("; "))
+                },
+            ),
+        ));
     }
 
     progress(GenerationProgress::new(
@@ -3833,6 +3938,18 @@ if options.ai_assist {
             outcome.score_after
         ),
     ));
+}
+
+// Step 9d: the play style test (playstyle.rs) on the finished list: does
+// it have every part its play style needs, how often does the core come
+// online in practice games, does anything work against it?
+{
+    let final_cards: Vec<Card> = deck.main.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+    let styles: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+    for report in crate::playstyle::test_playstyles(&final_cards, &commanders, &styles, 2_000) {
+        progress(GenerationProgress::new(97, "Play style test", report.line()));
+        notes.push(format!("Play style test: {}.", report.line()));
+    }
 }
 
 // Step 10: the build notes shown with the game plan (bracket or power

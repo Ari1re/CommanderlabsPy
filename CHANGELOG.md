@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.47.0
+
+- **Play style test: decks are checked to play as their style, not just to count cards.** Every play style now has a profile of the parts it needs to work, and which of those are core (the engine doesn't run without them). Prison needs lock pieces, ways to break their symmetry, protection for the lock and ways to win. Aristocrats needs sacrifice outlets, fodder and death payoffs. Tokens, Spellslinger, Voltron, Reanimator, +1/+1 Counters, Landfall, Artifacts, Enchantress, Lifegain, Mill, Burn, Blink, Wheels, Superfriends, Control and Group Hug have their own; any creature type gets a typal profile; any other style gets one from its rules-text matcher, so every style is tested. The test:
+  - counts each part (the commander counts too);
+  - finds **nonbos**, cards that work against the deck's own engine: Cursed Totem with a commander whose ability is activated (Yawgmoth), graveyard hate in a recursion deck, Torpor Orb in an enter-the-battlefield deck, Null Rod in an artifact deck, Rule of Law in a spells deck;
+  - plays 2,000 practice games and records how often every core part is actually in play (drawn and castable) by turn 4 and turn 6;
+  - gives a 0–100 score and a verdict ("plays as Prison", "partly", "doesn't yet"). It's in the build log and the deck's notes.
+- **Builds use it.** The card picker favours cards that fill a part the deck is still short of (core parts first, then extra density so the engine comes together in most games) and keeps nonbos out. With AI help, the AI's draft and the power-staples step can't take the slots the core parts need, and draft picks have to play the style, fill a part or be support. The AI's testing step sees the full play style test in every test, it counts as much as mana development in the score, and swaps that would break a core part or add a nonbo are refused.
+- In test builds: Yawgmoth Prison 86/100 (lock online by turn 4 in 62% of games), Yawgmoth Aristocrats 76/100, Gisa Zombies 84/100, Sheoldred Reanimator 75/100. A Yawgmoth Prison build with AI help went from 38/100 (2 lock pieces, it filled the deck before the style was checked) to 79/100.
+- The Prison check also recognises Opposition Agent-style "you control your opponents while they search".
+
 ## 0.46.1
 
 - **Your play style is a requirement now.** A Yawgmoth built as Prison came out as aristocrats, the commander's usual plan:
