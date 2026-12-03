@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.48.1
+
+- The Jesus theme's portrait is centred behind the page, on desktop and phones.
+
 ## 0.48.0
 
 - **Play style rulesets for EDHREC's tags.** 168 written rulesets cover EDHREC's theme tags: archetypes (Aggro, Midrange, Control, Combo, Tempo, Ramp, Stompy, Zoo, Weenies…), engines (Tokens, Aristocrats, Spellslinger, Voltron, Reanimator, Landfall, Lifegain, Wheels, Pillow Fort, Prison/Stax, Group Slug, Theft…) and mechanics (Cycling, Madness, Ninjutsu, Foretell, Mutate…). Each one lists the parts the style needs (and which are core to its engine), cards to avoid, a curve limit where the style needs one (Aggro, Weenies, Zoo, Tempo, Hatebears) and short build notes. Companion tags (Lurrus, Keruga, Obosh, Gyruda, Kaheera) are restrictions: the deck is built and tested within the companion's rule. Creature types get a typal ruleset, and any other EDHREC tag (new mechanics like Earthbending) gets one built from its name, so every tag is covered.

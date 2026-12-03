@@ -850,20 +850,20 @@ html {
   --r-md: 10px;
   --title-shadow: 0 2px 0 rgba(224, 144, 28, 0.25);
   --panel-shadow: 0 1px 0 rgba(60, 35, 20, 0.06), 0 10px 28px rgba(60, 35, 20, 0.08);
-  /* The portrait on the right, faded into the beige where content sits. */
+  /* The portrait centred behind the content, softened so text reads. */
   --app-bg:
-    linear-gradient(90deg, rgba(234, 210, 186, 0.97) 0%, rgba(234, 210, 186, 0.9) 45%, rgba(234, 210, 186, 0.35) 75%, rgba(234, 210, 186, 0.1) 100%),
-    url('/themes/jesus.jpg') right center / auto min(100vh, 1100px) no-repeat,
+    linear-gradient(rgba(234, 210, 186, 0.55), rgba(234, 210, 186, 0.55)),
+    url('/themes/jesus.jpg') center center / auto min(100vh, 1100px) no-repeat,
     #ead2ba;
   --table-tint: #241b18;
   --table-accent: #f5a524;
 }
 @media (max-width: 760px) {
   [data-theme='jesus'] {
-    /* Phones: the portrait centred at the bottom, softly behind everything. */
+    /* Phones: the portrait centred on the screen. */
     --app-bg:
-      linear-gradient(180deg, rgba(234, 210, 186, 0.96) 0%, rgba(234, 210, 186, 0.86) 50%, rgba(234, 210, 186, 0.55) 100%),
-      url('/themes/jesus.jpg') center bottom / min(110vw, 620px) auto no-repeat,
+      linear-gradient(rgba(234, 210, 186, 0.55), rgba(234, 210, 186, 0.55)),
+      url('/themes/jesus.jpg') center center / min(110vw, 620px) auto no-repeat,
       #ead2ba;
   }
 }
