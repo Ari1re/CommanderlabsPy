@@ -1162,6 +1162,15 @@ impl LocalAi {
 
         parse_local_ai_json(&content)
     }
+
+    /// A multi-turn chat answered with one JSON object: the deck agent's
+    /// conversation (its actions and the app's tool results). Returns the
+    /// raw answer too, to put back in the conversation.
+    pub fn chat_json_turns(&self, system: &str, turns: &[(String, String)]) -> Result<(Value, String)> {
+        let content = self.chat_messages(system, turns, true)?;
+        let value = parse_local_ai_json(&content)?;
+        Ok((value, content))
+    }
 }
 
 
@@ -1969,6 +1978,8 @@ pub enum BuildStep {
     Searches,
     Shortlist,
     Draft,
+    /// The deck agent: test and improve the finished list with the app's tools.
+    Review,
 }
 
 fn format_rules(format: crate::format::Format, rule0: bool) -> String {
@@ -2022,12 +2033,14 @@ impl BuildBrief {
                 (BuildStep::Searches, "Write Scryfall searches that find cards for this commander from their rules text (popularity data is left out on purpose)."),
                 (BuildStep::Shortlist, "Shortlist the strongest of the cards those searches found."),
                 (BuildStep::Draft, "Choose the deck's spells from the shortlist."),
+                (BuildStep::Review, "Test the finished deck with the app's tools (goldfish games, role counts, curve, bracket and budget checks) and swap cards until it plays best."),
             ]
         } else {
             &[
                 (BuildStep::Hints, "Suggest the play styles, key cards and cards to avoid."),
                 (BuildStep::Searches, "Write Scryfall searches for play styles the app has too few cards for (only some builds)."),
                 (BuildStep::Draft, "Choose the deck's spells from the candidates the app researched (EDHREC play rates and synergy, reference decklists, roles, prices, combos)."),
+                (BuildStep::Review, "Test the finished deck with the app's tools (goldfish games, role counts, curve, bracket and budget checks) and swap cards until it plays best."),
             ]
         };
         let pipeline = steps

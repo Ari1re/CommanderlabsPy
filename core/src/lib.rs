@@ -13,6 +13,7 @@
 //!   `ai.rs`, `references.rs`, `data.rs`); each has notes on how to split it.
 
 pub mod ai;
+pub mod ai_agent;
 pub mod ai_runtime;
 pub mod analysis;
 pub mod api;

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.46.0
+
+- **The AI now tests and improves your deck.** With "Let the AI model help" on, the AI still sets the direction early (play styles, key cards) and drafts from the researched candidates. Now, once the app has a complete, validated deck, the AI also works through it with the app as its toolset, for up to 12 actions:
+  - **test** plays 500 goldfish games (keepable hands, mana by turns 3 to 5, combo speed) and checks roles against this commander's targets, the curve, Game Changers against the bracket limit and the price against your budget, all rolled into one score;
+  - **search** looks through the legal cards not in the deck by rules text, role, type or mana value, with their EDHREC evidence and prices;
+  - **card** reads cards in full;
+  - **swap** replaces cards. The app checks every card going in (legal, colour identity, bracket, budget, singleton), never cuts your commander, must-include cards, combo pieces or the bracket's required Game Changers, then tests the new list;
+  - **revert** goes back to the best version so far, and **done** finishes.
+
+  The app keeps the AI's final list, or an earlier version if that one tested clearly better, then checks the bracket again. Every AI action moves the progress bar (the AI's testing gets its own stretch, 78 to 96%) and shows what it's doing, so the build never looks frozen. The build notes list each swap and why.
+- **Play mode follows your theme.** The life counter table takes the theme's colours, accent and font (it stays dark so life totals read well on the table; light themes get a deep version of their colours), and the button in the middle shows the guild emblem.
+- **Player colours fit the theme.** Each theme has its own version of the 8 player colours (Rakdos reds and embers, Vaporwave neons…). A player's choice is kept as a colour slot, so on every phone at the table it shows in that phone's theme.
+- **Fixed: Simic theme dropdowns** were cut into ovals (the commander search list, menus, cards). Simic keeps its round pill buttons; lists and panels get normal rounded corners.
+
 ## 0.45.6
 
 - **Fixes lag in the Linux desktop app on NVIDIA graphics.** WebKitGTK, the engine that draws the app on Linux, is very slow (and can flicker or go blank) with its default DMA-BUF renderer on NVIDIA's driver. The app now detects an NVIDIA driver at start-up and switches to the compatibility renderer automatically (and, on Wayland, turns off NVIDIA's explicit sync, which causes stutter and "Error 71" crashes).

@@ -756,7 +756,10 @@ img.card-img {
 [data-theme='simic'] {
   --display: 'Quicksand', var(--body);
   --title-weight: 400;
-  --r-sm: 999px;
+  /* Rounded, organic corners. Pills (999px) only on buttons and
+     segmented controls below: on lists, menus and cards a pill radius
+     turns tall boxes into clipped ovals. */
+  --r-sm: 14px;
   --r-md: 22px;
   --panel-border-w: 1px;
   --app-bg:
@@ -764,11 +767,11 @@ img.card-img {
     radial-gradient(ellipse at 100% 0%, rgba(98, 214, 184, 0.14), transparent 55%),
     linear-gradient(160deg, #0d1b1d, #081213);
 }
-/* Fully round buttons are fine; fully round inputs and panels aren't. */
-[data-theme='simic'] .input,
-[data-theme='simic'] select.input,
-[data-theme='simic'] textarea.input {
-  border-radius: 14px;
+[data-theme='simic'] .btn,
+[data-theme='simic'] .segmented,
+[data-theme='simic'] .segmented button,
+[data-theme='simic'] .chip {
+  border-radius: 999px;
 }
 
 /* Guild themes show both guild colours: the second one edges primary

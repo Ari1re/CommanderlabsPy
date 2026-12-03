@@ -1218,6 +1218,18 @@ where
 {
     // Unique generation is the AI model's build: it needs the AI on.
     let options = GenerationOptions { ai_assist: options.ai_assist || options.unique, ..options };
+    // With the AI on, the deck agent (ai_agent.rs) tests and improves the
+    // finished list at the end, so every step before it is scaled into the
+    // first 78% of the bar and the agent reports its rounds in 78–96%.
+    let scale_progress = std::rc::Rc::new(std::cell::Cell::new(options.ai_assist));
+    let mut report_progress = progress;
+    let scaling = scale_progress.clone();
+    let mut progress = move |mut update: GenerationProgress| {
+        if scaling.get() && update.percent < 100 {
+            update.percent = update.percent * 78 / 100;
+        }
+        report_progress(update)
+    };
     // Step 0: refuse what this builder can't do (Highlander has its own
     // builder; PDH needs the newer card data with format legalities).
     let format = options.format;
@@ -3619,6 +3631,149 @@ progress(GenerationProgress::new(
         validated_bracket.mass_land_denial,
     ),
 ));
+
+// Step 9c: the AI deck agent (ai_agent.rs). The AI model tests the
+// finished list with the app's tools (goldfish games, roles, curve,
+// bracket and budget checks), searches the legal candidates and swaps
+// cards round by round. Every swap is checked; the bracket is validated
+// again afterwards.
+if options.ai_assist {
+    scale_progress.set(false);
+    let mut protected: HashSet<String> = deck
+        .commanders
+        .iter()
+        .map(|e| e.name.to_ascii_lowercase())
+        .chain(final_combos.iter().flat_map(|c| c.cards.iter()).map(|n| n.to_ascii_lowercase()))
+        .chain(requested_names.iter().cloned())
+        .collect();
+    // The bracket's minimum Game Changers stay (cutting them would drop
+    // the deck below its bracket).
+    let deck_gcs: Vec<String> = deck
+        .main
+        .iter()
+        .filter_map(|e| db.get_card(&e.name).ok().flatten())
+        .filter(|c| c.game_changer)
+        .map(|c| c.name.to_ascii_lowercase())
+        .collect();
+    if deck_gcs.len() <= target_bracket.minimum_game_changers() as usize {
+        protected.extend(deck_gcs);
+    }
+    let candidates: Vec<&Card> = pool
+        .iter()
+        .filter(|c| allowed(c) && identity_subset(&c.color_identity, &identity) && !c.type_line.to_ascii_lowercase().contains("land"))
+        .collect();
+    let mut agent_evidence: HashMap<String, String> = HashMap::new();
+    let mut rank: HashMap<String, i64> = HashMap::new();
+    let deck_cards: Vec<Card> = deck.main.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+    for card in candidates.iter().copied().chain(deck_cards.iter()) {
+        let key = card.name.to_ascii_lowercase();
+        if agent_evidence.contains_key(&key) {
+            continue;
+        }
+        let mut parts = Vec::new();
+        let mut score: i64 = 3_000 - (card.edhrec_rank.unwrap_or(30_000) as i64 / 10).min(3_000);
+        if let Some(sig) = edhrec_signals.get(&key) {
+            parts.push(format!("EDHREC {:.0}% of this commander's decks, synergy {:+.0}%", sig.inclusion_pct() * 100.0, sig.synergy * 100.0));
+            score += (sig.inclusion_pct() * 10_000.0) as i64 + (sig.synergy * 10_000.0) as i64 + 5_000;
+        }
+        if card_matches_theme(card, selected_theme) {
+            parts.push("fits the play styles".into());
+            score += 4_000;
+        }
+        if card_matches_engine(card, &commander_engine_terms) {
+            parts.push("works with the commander's abilities".into());
+            score += 3_000;
+        }
+        if card.game_changer {
+            parts.push("Game Changer".into());
+        }
+        agent_evidence.insert(key.clone(), if parts.is_empty() { "-".into() } else { parts.join("; ") });
+        rank.insert(key, score);
+    }
+    let rt = &intelligence.role_targets;
+    let setup = crate::ai_agent::AgentSetup {
+        db,
+        brief: &ai_brief,
+        commanders: &commanders,
+        candidates,
+        evidence: agent_evidence,
+        rank,
+        role_targets: crate::intelligence::LearnedRoleTargets {
+            ramp: rt.ramp,
+            draw: rt.draw,
+            interaction: rt.interaction,
+            tutor: rt.tutor,
+            wipe: rt.wipe,
+            protection: rt.protection,
+            recursion: rt.recursion,
+        },
+        protected,
+        max_game_changers: target_bracket.max_game_changers(),
+        budget,
+        combo_lines: final_combos.iter().map(|c| c.cards.clone()).collect(),
+        themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
+    };
+    let outcome = crate::ai_agent::run_deck_agent(&setup, &deck, &mut |step, of, detail| {
+        progress(GenerationProgress::new(
+            (78 + (step * 18 / of.max(1))) as u16,
+            "AI testing the deck",
+            format!("[AI] {detail}"),
+        ));
+    })
+    .map_err(|err| ai_failed("testing and improving the deck", err))?;
+    let changed = outcome.deck.is_some();
+    if let Some(improved) = outcome.deck {
+        deck = improved;
+        for (cut, added, why) in &outcome.changes {
+            let reason = if why.is_empty() {
+                format!("added by the AI model's testing (replaced {cut})")
+            } else {
+                format!("added by the AI model's testing (replaced {cut}): {why}")
+            };
+            evidence.entry(added.clone()).or_insert((None, Vec::new())).1.insert(0, reason);
+        }
+        // Swaps can form new combos or change the power level: check again.
+        if let Ok((_, rechecked)) = integrity_gate(&mut deck, target_bracket, db, &pool, &identity, &intelligence, &final_combos) {
+            validated_bracket = rechecked;
+        }
+    }
+    notes.push(if changed {
+        format!(
+            "AI testing ({}): {} action(s), {} swap(s), score {:.1} → {:.1} ({}). Changes: {}.{}",
+            outcome.model,
+            outcome.steps,
+            outcome.changes.len(),
+            outcome.score_before,
+            outcome.score_after,
+            outcome.final_report,
+            outcome
+                .changes
+                .iter()
+                .map(|(cut, added, why)| if why.is_empty() { format!("{cut} → {added}") } else { format!("{cut} → {added} ({why})") })
+                .collect::<Vec<_>>()
+                .join("; "),
+            if outcome.summary.is_empty() { String::new() } else { format!(" {}", outcome.summary) },
+        )
+    } else {
+        format!(
+            "AI testing ({}): {} action(s); kept the list as built (score {:.1}).{}",
+            outcome.model,
+            outcome.steps,
+            outcome.score_before,
+            if outcome.summary.is_empty() { String::new() } else { format!(" {}", outcome.summary) },
+        )
+    });
+    progress(GenerationProgress::new(
+        96,
+        "AI testing done",
+        format!(
+            "[AI] {} swap(s) kept • score {:.1} → {:.1}",
+            outcome.changes.len(),
+            outcome.score_before,
+            outcome.score_after
+        ),
+    ));
+}
 
 // Step 10: the build notes shown with the game plan (bracket or power
 // level first, then source summaries, references, combos, swaps).
