@@ -819,3 +819,51 @@ html {
 [data-theme='vaporwave'] {
   --table-accent: #ff9be6;
 }
+
+/* ---------------------------------------------------------------------
+   Jesus (hidden): unlocked by a deck with "Jesus" in its name. Warm beige,
+   the halo's orange, the deep navy and rust of the portrait, and the
+   portrait itself in the background (public/themes/jesus.jpg).
+   --------------------------------------------------------------------- */
+[data-theme='jesus'] {
+  --accent-2: #a8452f;
+  --ink: #ead2ba;
+  --ink-2: #e2c6aa;
+  --panel: #fbf4ea;
+  --panel-2: #f6ead9;
+  --line: #d9bc9c;
+  --line-soft: #e6cfb6;
+  --text: #1b2230;
+  --text-2: #4a3a33;
+  --muted: #7d665a;
+  --brass: #e0901c;
+  --brass-strong: #b86a0c;
+  --brass-ink: #1b2230;
+  --danger: #a8452f;
+  --ok: #3d7a45;
+  --shadow: 0 18px 40px rgba(60, 35, 20, 0.18);
+  color-scheme: light;
+  --emblem-opacity: 0;
+  --display: 'Cinzel', Georgia, serif;
+  --title-spacing: 0.04em;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --title-shadow: 0 2px 0 rgba(224, 144, 28, 0.25);
+  --panel-shadow: 0 1px 0 rgba(60, 35, 20, 0.06), 0 10px 28px rgba(60, 35, 20, 0.08);
+  /* The portrait on the right, faded into the beige where content sits. */
+  --app-bg:
+    linear-gradient(90deg, rgba(234, 210, 186, 0.97) 0%, rgba(234, 210, 186, 0.9) 45%, rgba(234, 210, 186, 0.35) 75%, rgba(234, 210, 186, 0.1) 100%),
+    url('/themes/jesus.jpg') right center / auto min(100vh, 1100px) no-repeat,
+    #ead2ba;
+  --table-tint: #241b18;
+  --table-accent: #f5a524;
+}
+@media (max-width: 760px) {
+  [data-theme='jesus'] {
+    /* Phones: the portrait centred at the bottom, softly behind everything. */
+    --app-bg:
+      linear-gradient(180deg, rgba(234, 210, 186, 0.96) 0%, rgba(234, 210, 186, 0.86) 50%, rgba(234, 210, 186, 0.55) 100%),
+      url('/themes/jesus.jpg') center bottom / min(110vw, 620px) auto no-repeat,
+      #ead2ba;
+  }
+}

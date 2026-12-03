@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.48.0
+
+- **Play style rulesets for EDHREC's tags.** 168 written rulesets cover EDHREC's theme tags: archetypes (Aggro, Midrange, Control, Combo, Tempo, Ramp, Stompy, Zoo, Weenies…), engines (Tokens, Aristocrats, Spellslinger, Voltron, Reanimator, Landfall, Lifegain, Wheels, Pillow Fort, Prison/Stax, Group Slug, Theft…) and mechanics (Cycling, Madness, Ninjutsu, Foretell, Mutate…). Each one lists the parts the style needs (and which are core to its engine), cards to avoid, a curve limit where the style needs one (Aggro, Weenies, Zoo, Tempo, Hatebears) and short build notes. Companion tags (Lurrus, Keruga, Obosh, Gyruda, Kaheera) are restrictions: the deck is built and tested within the companion's rule. Creature types get a typal ruleset, and any other EDHREC tag (new mechanics like Earthbending) gets one built from its name, so every tag is covered.
+  - **The app uses them.** The play style test, the card picker (parts still short, the curve limit, restrictions and cards to avoid) and the AI's testing step all read the same rulesets.
+  - **The AI uses them.** Every AI step's briefing now includes the full ruleset for each of the deck's play styles, and is told the app will test the finished deck against it.
+  - The rulesets live in `core/data/playstyles.json`, written by `scripts/playstyles.py`; edit them there.
+- **A hidden theme.** Name a deck with "Jesus" in it and the Jesus theme unlocks (with a note saying where to find it). It then appears in Settings → Theme next to Vaporwave: warm beige with the halo's orange, the portrait in the background, a halo-and-cross emblem, and matching play mode colours. Once unlocked it stays unlocked.
+
 ## 0.47.0
 
 - **Play style test: decks are checked to play as their style, not just to count cards.** Every play style now has a profile of the parts it needs to work, and which of those are core (the engine doesn't run without them). Prison needs lock pieces, ways to break their symmetry, protection for the lock and ways to win. Aristocrats needs sacrifice outlets, fodder and death payoffs. Tokens, Spellslinger, Voltron, Reanimator, +1/+1 Counters, Landfall, Artifacts, Enchantress, Lifegain, Mill, Burn, Blink, Wheels, Superfriends, Control and Group Hug have their own; any creature type gets a typal profile; any other style gets one from its rules-text matcher, so every style is tested. The test:

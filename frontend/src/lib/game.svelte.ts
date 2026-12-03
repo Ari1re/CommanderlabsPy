@@ -47,6 +47,7 @@ const PLAYER_PALETTES: Record<string, string[]> = {
   golgari: ['#c4a64a', '#4a7a9a', '#a84a3a', '#8fae4a', '#7a5a9a', '#b8783a', '#4a9a7a', '#9a5a7a'],
   boros: ['#e8b84a', '#4f7fc0', '#d0442c', '#5a9a4a', '#9a5fb0', '#e8782c', '#3fa0a0', '#c8506a'],
   simic: ['#c9b04a', '#3f86c8', '#c8584a', '#3fb59a', '#7a6ac8', '#d08a3a', '#2ac0c0', '#b86aa0'],
+  jesus: ['#f5a524', '#3f6f9e', '#a8452f', '#5f8a4a', '#7a5a8e', '#e07a2c', '#3f8f8a', '#c25a6e'],
 };
 
 /** Which slot a stored colour is (the nearest default colour, so colours

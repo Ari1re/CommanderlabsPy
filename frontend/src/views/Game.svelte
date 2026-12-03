@@ -356,7 +356,7 @@ Things to work on:
     </button>
 
     <button class="hub" class:linked={!!link.role} onclick={() => { game.cmdFrom = null; panel = 'main'; menu = true; }} aria-label="Game menu">
-      {#if app.theme === 'vaporwave' || THEMES.find((t) => t.id === app.theme)?.group === 'Guilds'}
+      {#if app.theme === 'vaporwave' || app.theme === 'jesus' || THEMES.find((t) => t.id === app.theme)?.group === 'Guilds'}
         <span class="hub-emblem"><ThemeEmblem theme={app.theme} size={28} /></span>
       {:else}
         <img src="/icon.svg" alt="" width="30" height="30" />

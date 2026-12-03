@@ -24,6 +24,11 @@ currentColor (the symbol is a mask), so it takes the theme's colours.
     aria-label={title}
     aria-hidden={title ? undefined : 'true'}
   ></span>
+{:else if theme === 'jesus'}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : 'true'}>
+    <circle cx="12" cy="9" r="6.5" opacity="0.55" />
+    <path d="M12 3.5v17M7.5 9h9" stroke-width="2" />
+  </svg>
 {:else if theme === 'vaporwave'}
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : 'true'}>
     <path d="M3 14.5a9 9 0 0 1 18 0zM2 17h20M4 19.5h16M6.5 22h11" />

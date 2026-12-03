@@ -23,6 +23,7 @@ Things to work on:
   async function load() {
     try {
       decks = await api<DeckSummary[]>('list_decks');
+      app.checkHiddenThemes(decks.map((d) => d.name));
     } catch (err) {
       app.error(err);
       decks = [];

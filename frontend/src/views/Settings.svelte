@@ -305,7 +305,7 @@ Things to work on:
       {#each ['Basics', 'Styles', 'Guilds'] as group (group)}
         <span class="small muted theme-group">{group}</span>
         <div class="theme-grid" role="radiogroup" aria-label="{group} themes">
-          {#each THEMES.filter((t) => t.group === group) as t (t.id)}
+          {#each THEMES.filter((t) => t.group === group && (!t.hidden || app.unlockedThemes.includes(t.id) || app.theme === t.id)) as t (t.id)}
             <button
               class="theme-pick"
               role="radio"

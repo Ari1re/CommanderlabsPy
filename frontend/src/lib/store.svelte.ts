@@ -5,7 +5,7 @@
 import { api, runJob, waitJob, type Job } from './api';
 import type { CardView, Deck, Entry, Status, UpdateInfo } from './types';
 import type { Currency } from './util';
-import { themeExists } from './themes';
+import { themeExists, themesUnlockedBy, THEMES } from './themes';
 
 /** The theme is also kept in the WebView's own storage: it's applied the
  *  moment the app opens (no flash of the default theme), and it survives
@@ -205,6 +205,24 @@ class AppState {
     }
   }
 
+  /** Hidden themes this player has unlocked (Settings → Theme shows them). */
+  unlockedThemes = $state<string[]>([]);
+
+  /** Unlock any hidden theme these deck names earn ("Jesus" in a deck
+   *  name unlocks the Jesus theme), once, with a note saying where it is. */
+  async checkHiddenThemes(deckNames: string[]) {
+    const fresh = themesUnlockedBy(deckNames).filter((id) => !this.unlockedThemes.includes(id));
+    if (!fresh.length) return;
+    this.unlockedThemes = [...this.unlockedThemes, ...fresh];
+    try {
+      await this.saveSetting('unlocked_themes', this.unlockedThemes);
+    } catch {
+      /* stays unlocked for this session */
+    }
+    const names = fresh.map((id) => THEMES.find((t) => t.id === id)?.label ?? id).join(', ');
+    this.toast(`Hidden theme unlocked: ${names}. Find it in Settings → Theme.`, 'success', 8000);
+  }
+
   /** Pick a theme: shown at once, kept on this device and in settings. */
   async setTheme(theme: string) {
     this.theme = theme;
@@ -236,6 +254,7 @@ class AppState {
         // Settings lost the theme (an earlier save failed): put it back.
         this.saveSetting('theme', local).catch(() => undefined);
       }
+      if (Array.isArray(settings.unlocked_themes)) this.unlockedThemes = settings.unlocked_themes;
       if (settings.currency) this.currency = settings.currency;
       if (settings.generation === 'peer') this.generation = 'peer';
     } catch {
@@ -244,6 +263,10 @@ class AppState {
     this.applyTheme();
     await this.refreshStatus();
     this.resumeBuild();
+    // Decks named before the theme existed unlock it too.
+    api<{ name: string }[]>('list_decks')
+      .then((decks) => this.checkHiddenThemes(decks.map((d) => d.name)))
+      .catch(() => undefined);
   }
 
   async refreshStatus() {
