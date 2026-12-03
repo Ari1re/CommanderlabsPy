@@ -1293,7 +1293,7 @@ where
     let requests = options.requests.clone();
     // What every AI step of this build is told (format, bracket, budget,
     // the player's requests, the pipeline): see ai::BuildBrief.
-    let ai_brief = crate::ai::BuildBrief {
+    let mut ai_brief = crate::ai::BuildBrief {
         format,
         bracket: target_bracket.bracket,
         bracket_rules: bracket_rules_text(target_bracket),
@@ -1301,6 +1301,8 @@ where
         requests: requests.clone(),
         unique: options.unique,
         rule0: crate::api::allow_rule0(),
+        play_styles: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
+        styles_from_player: !selected_theme.trim().is_empty(),
     };
     let excluded: HashSet<String> = requests
         .exclude
@@ -1439,7 +1441,21 @@ where
         progress(GenerationProgress::new(18, "Asking the AI model", "Themes, key cards and cards to avoid"));
         let edhrec_names: Vec<String> = commander_edhrec_themes.iter().take(6).map(|t| t.name.clone()).collect();
         match crate::ai::generation_hints(&ai_brief, &commanders, &edhrec_names, selected_theme) {
-            Ok(hints) => {
+            Ok(mut hints) => {
+                // The player's play styles are a requirement: the model's
+                // extra or different themes are dropped.
+                if !selected_theme.trim().is_empty() {
+                    let theirs: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+                    let dropped: Vec<String> = hints.themes.iter().filter(|t| !theirs.iter().any(|x| x.eq_ignore_ascii_case(t))).cloned().collect();
+                    if !dropped.is_empty() {
+                        progress(GenerationProgress::new(
+                            19,
+                            "Keeping your play style",
+                            format!("[AI] The AI suggested {} too; ignored, building {} as you asked", dropped.join(", "), theirs.join(" + ")),
+                        ));
+                    }
+                    hints.themes = theirs;
+                }
                 progress(GenerationProgress::new(
                     20,
                     "AI suggestions",
@@ -1519,6 +1535,10 @@ where
         selected_theme
     };
 
+    if !ai_brief.styles_from_player {
+        ai_brief.play_styles = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
+    }
+
     // Chosen themes jump to the front of `tags`, then the commander's EDHREC
     // core tags are sorted first; the top 4 become `primary_tags` (saved in the
     // plan and used for scoring with `plan_bonus`).
@@ -1541,7 +1561,15 @@ where
         }
     }
 
+    // The player's own play styles always lead; then the commander's EDHREC
+    // core tags. (They used to sort after the core tags, so a commander's
+    // popular style could push the player's choice out of the top 4.)
+    let picked_by_player = |name: &str| player_chose_theme && selected_themes.iter().any(|t| name.eq_ignore_ascii_case(t));
     tags.sort_by(|a, b| {
+        let picked = picked_by_player(&b.name).cmp(&picked_by_player(&a.name));
+        if picked != std::cmp::Ordering::Equal {
+            return picked;
+        }
         let a_core = commander_core_tags
             .iter()
             .position(|tag| tag.eq_ignore_ascii_case(&a.name));
@@ -1683,6 +1711,15 @@ where
         let mut rejected = Vec::new();
         for name in &hints.key_cards {
             match db.get_card(name)? {
+                Some(card)
+                    if ai_brief.styles_from_player
+                        && allowed(&card)
+                        && identity_subset(&card.color_identity, &identity)
+                        && !card_matches_theme(&card, selected_theme)
+                        && !has_structural_role(classify_card(&card)) =>
+                {
+                    rejected.push(format!("{} (doesn't play {})", card.name, ai_brief.play_styles.join(" + ")));
+                }
                 Some(card) if allowed(&card) && identity_subset(&card.color_identity, &identity) => {
                     ai_key.insert(card.name.to_ascii_lowercase());
                     if !pool.iter().any(|c| c.name == card.name) {
@@ -1979,7 +2016,7 @@ where
 
     // Theme fit influences score but never excludes otherwise useful cards.
     let theme_preference_target =
-        if theme_list(selected_theme).iter().any(|t| t.eq_ignore_ascii_case("stax")) {
+        if theme_list(selected_theme).iter().any(|t| t.eq_ignore_ascii_case("stax") || t.eq_ignore_ascii_case("prison")) {
             match target_bracket.bracket {
                 1 => 16,
                 2 => 20,
@@ -2882,11 +2919,14 @@ for template in relevant_templates
 
             let structural = has_structural_role(*roles);
 
+            // The player's own play style outranks the commander's usual
+            // plan: a Prison Yawgmoth is built from prison pieces, not the
+            // aristocrats cards his abilities and EDHREC data point to.
             let theme_need =
                 if *direct_theme && theme_cards < theme_preference_target {
-                    90
+                    if player_chose_theme { 260 } else { 90 }
                 } else if *direct_theme {
-                    if thin_evidence && !player_chose_theme { 10 } else { 45 }
+                    if player_chose_theme { 120 } else if thin_evidence { 10 } else { 45 }
                 } else {
                     0
                 };
@@ -2896,7 +2936,11 @@ for template in relevant_templates
             // coherence penalty and can still win the slot on overall value.
             let widely_played = card.edhrec_rank.map(|r| r <= 6_000).unwrap_or(false);
             let coherence_adjustment =
-                if !*direct_theme && !structural && *reference_frequency == 0
+                if player_chose_theme && !*direct_theme && !structural {
+                    // A card for some other strategy than the one the player
+                    // asked for (support cards are exempt).
+                    -90
+                } else if !*direct_theme && !structural && *reference_frequency == 0
                     && !(thin_evidence && widely_played)
                 {
                     -24
@@ -2904,13 +2948,17 @@ for template in relevant_templates
                     0
                 };
 
+            // Cards that work with the commander's abilities. When the player
+            // chose a play style, that only counts in full for cards that
+            // also play it.
+            let engine_scale = if player_chose_theme && !*direct_theme { 3 } else { 1 };
             let engine_need =
                 if *engine_match
                     && commander_engine_cards < commander_engine_target
                 {
-                    if thin_evidence { 45 } else { 180 }
+                    (if thin_evidence { 45 } else { 180 }) / engine_scale
                 } else if *engine_match {
-                    if thin_evidence { 15 } else { 70 }
+                    (if thin_evidence { 15 } else { 70 }) / engine_scale
                 } else {
                     0
                 };
@@ -3665,6 +3713,13 @@ if options.ai_assist {
     let mut agent_evidence: HashMap<String, String> = HashMap::new();
     let mut rank: HashMap<String, i64> = HashMap::new();
     let deck_cards: Vec<Card> = deck.main.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+    let agent_theme_cards: HashSet<String> = candidates
+        .iter()
+        .copied()
+        .chain(deck_cards.iter())
+        .filter(|c| card_matches_theme(c, selected_theme))
+        .map(|c| c.name.to_ascii_lowercase())
+        .collect();
     for card in candidates.iter().copied().chain(deck_cards.iter()) {
         let key = card.name.to_ascii_lowercase();
         if agent_evidence.contains_key(&key) {
@@ -3712,6 +3767,11 @@ if options.ai_assist {
         budget,
         combo_lines: final_combos.iter().map(|c| c.cards.clone()).collect(),
         themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
+        theme_cards: agent_theme_cards.clone(),
+        theme_min: theme_preference_target.min(
+            deck.main.iter().filter(|e| agent_theme_cards.contains(&e.name.to_ascii_lowercase())).count(),
+        ),
+        styles_from_player: ai_brief.styles_from_player,
     };
     let outcome = crate::ai_agent::run_deck_agent(&setup, &deck, &mut |step, of, detail| {
         progress(GenerationProgress::new(

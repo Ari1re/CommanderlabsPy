@@ -321,6 +321,8 @@ impl Engine {
         for dir in [DECKS_DIR, "./data", "./data/images", EXPORTS_DIR] {
             fs::create_dir_all(dir)?;
         }
+        // Research saved by older versions (see storage::clear_research).
+        crate::storage::clear_research();
 
         let db = CardDb::open(DB_PATH)?;
         // Commander legality house rules (new Secret Lair cards, Rule 0).
@@ -2062,6 +2064,7 @@ impl Engine {
         let engine = self.clone();
         let label = if options.format == Format::Canlander { format!("Highlander {colors}") } else { commander.clone() };
         Ok(self.jobs.spawn("generate", &label, move |job| {
+            let _research = crate::storage::ResearchScope::new();
             let db = CardDb::open(DB_PATH)?;
             let generated = if options.format == Format::Canlander {
                 generate_highlander(&colors, &theme, bracket, options.deep_search, options.budget, &options.requests, &db, |p| {
@@ -2099,6 +2102,7 @@ impl Engine {
     fn start_highlander_rebuild(self: &Arc<Self>, name: String, power: u8, message: String) -> u64 {
         let engine = self.clone();
         self.jobs.spawn("highlander_rebuild", &name.clone(), move |job| {
+            let _research = crate::storage::ResearchScope::new();
             job.progress(5, "Reading the deck", name.clone());
             let deck = engine.load(&name)?;
             let db = CardDb::open(DB_PATH)?;
@@ -2753,6 +2757,7 @@ impl Engine {
         }
         let engine = self.clone();
         Ok(self.jobs.spawn("agent", &name.clone(), move |job| {
+            let _research = crate::storage::ResearchScope::new();
             let deck = engine.load(&name)?;
             let path = engine.deck_path(&name)?;
             let db = CardDb::open(DB_PATH)?;
@@ -2823,6 +2828,7 @@ impl Engine {
         }
         let engine = self.clone();
         Ok(self.jobs.spawn("agent_chat", &name.clone(), move |job| {
+            let _research = crate::storage::ResearchScope::new();
             job.progress(10, "Reading the deck", name.clone());
             let deck = engine.load(&name)?;
             let path = engine.deck_path(&name)?;
@@ -3135,6 +3141,7 @@ impl Engine {
         }
         let engine = self.clone();
         self.jobs.spawn("recommendations", &name.clone(), move |job| {
+            let _research = crate::storage::ResearchScope::new();
             let deck = engine.load(&name)?;
             let db = CardDb::open(DB_PATH)?;
             let commanders: Vec<Card> = deck.commanders.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
@@ -3285,6 +3292,7 @@ impl Engine {
     fn start_upgrade(self: &Arc<Self>, name: String, bracket: u8, direction: Option<String>) -> Result<u64> {
         let engine = self.clone();
         Ok(self.jobs.spawn("upgrade", &name.clone(), move |job| {
+            let _research = crate::storage::ResearchScope::new();
             let deck = engine.load(&name)?;
             let db = CardDb::open(DB_PATH)?;
             let theme = direction

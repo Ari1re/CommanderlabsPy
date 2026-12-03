@@ -16,13 +16,28 @@ Things to work on:
 
   let guide = $state<PlayGuide | null>(null);
   let error = $state<string | null>(null);
+  /** The guide hasn't come back after a while (the app may be busy with
+   *  another task): say so and offer to try again. */
+  let slow = $state(false);
+  let attempt = 0;
 
   async function load() {
+    const mine = ++attempt;
+    slow = false;
+    error = null;
+    const timer = setTimeout(() => {
+      if (mine === attempt && !guide) slow = true;
+    }, 20_000);
     try {
-      guide = await api<PlayGuide>('guide', { name });
+      const result = await api<PlayGuide>('guide', { name });
+      if (mine !== attempt) return;
+      guide = result;
       error = null;
     } catch (err) {
-      error = (err as Error).message;
+      if (mine === attempt) error = (err as Error).message;
+    } finally {
+      clearTimeout(timer);
+      if (mine === attempt) slow = false;
     }
   }
 
@@ -42,8 +57,13 @@ Things to work on:
 
 {#if error}
   <p class="dim">{error}</p>
+  <button class="btn" onclick={load}><Icon name="refresh" size={16} /> Try again</button>
 {:else if !guide}
   <p class="muted">Reading your deck…</p>
+  {#if slow}
+    <p class="small dim">This is taking longer than usual; the app may be busy with another task (a combo check or simulation).</p>
+    <button class="btn" onclick={load}><Icon name="refresh" size={16} /> Try again</button>
+  {/if}
 {:else}
   <div class="intro">
     <h2>How to play this deck</h2>

@@ -228,9 +228,20 @@ impl ThemeMatcher {
             "stax" | "prison" => vec![
                 r(r"players can't|can't cast more than one|each player can't", "restricts what players can do", 3),
                 r(r"(spells|abilities) (your opponents cast )?cost \{\d\} more", "taxes spells", 3),
-                r(r"doesn't untap|don't untap|skip (their|his or her) untap", "stops untapping", 3),
-                r(r"enters? (the battlefield )?tapped", "makes things enter tapped", 2),
+                // Only when it hits other permanents, not a card that keeps
+                // itself tapped ("~ doesn't untap during your untap step").
+                r(r"(creatures|artifacts|lands|permanents|nonbasic lands)[^.]{0,40}(don't|doesn't) untap|skip (their|his or her) untap", "stops untapping", 3),
+                r(r"(creatures|artifacts|lands|permanents|nonbasic lands)[^.]{0,40}(your opponents control |opponents control )?enter (the battlefield )?tapped", "makes things enter tapped", 2),
                 r(r"can't search|activated abilities .* can't be activated", "shuts off abilities", 3),
+                r(r"costs? (that much|\{\d\}) more|(spells|abilities)[^.]{0,30}cost \{\d\} more", "taxes spells", 3),
+                r(r"nonbasic lands are|nonbasic lands don't untap|lands don't untap", "attacks the mana base", 3),
+                r(r"(your )?opponents can't|each opponent can't|creatures can't attack you", "stops opponents", 3),
+                r(r"can't attack (you|you or planeswalkers you control) unless", "taxes attacks", 3),
+                r(r"(can't|don't) cause abilities to trigger|abilities of [^.]{0,30} don't trigger", "stops triggers", 3),
+                r(r"can't (enter the battlefield|be cast) from (graveyards|anywhere other than)|if a card would be put into [^.]{0,30}graveyard[^.]{0,30}exile it instead", "locks graveyards", 3),
+                r(r"(each player|that player|each opponent) sacrifices? (a|an) (permanent|land|creature|artifact)", "makes players sacrifice", 2),
+                r(r"can't untap more than|untap (only )?one|play only one|can't play more than one", "limits each turn", 3),
+                r(r"destroy all lands|each player sacrifices all lands|lands don't untap", "destroys mana", 2),
             ],
             "infect" | "poison" | "toxic" => vec![
                 r(r"\binfect\b|\btoxic\b|\bpoison counters?\b", "deals poison", 4),
@@ -548,6 +559,28 @@ mod tests {
         assert!(!m.matches(&card("Grizzly Bears", "Creature — Bear", "")));
         assert_eq!(singular("Wolves"), "wolf");
         assert_eq!(singular("Zombies"), "zombie");
+    }
+
+    #[test]
+    fn prison_matches_classic_prison_pieces() {
+        let m = ThemeMatcher::new("Prison");
+        for (name, text) in [
+            ("Blood Moon", "Nonbasic lands are Mountains."),
+            ("Trinisphere", "As long as Trinisphere is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any type of mana. For example, a one-mana spell would cost three mana. If it costs less than three mana, it costs that much more.)"),
+            ("Ghostly Prison", "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."),
+            ("Torpor Orb", "Creatures entering the battlefield don't cause abilities to trigger."),
+            ("Sphere of Resistance", "Spells cost {1} more to cast."),
+            ("Rule of Law", "Each player can't cast more than one spell each turn."),
+            ("Drannith Magistrate", "Your opponents can't cast spells from anywhere other than their hands."),
+            ("Winter Orb", "As long as Winter Orb is untapped, players can't untap more than one land during their untap steps."),
+        ] {
+            assert!(m.matches(&card(name, "Artifact", text)), "{name} should count as Prison");
+        }
+        assert!(m.matches(&card("Root Maze", "Enchantment", "Artifacts and lands enter tapped.")));
+        assert!(m.matches(&card("Static Orb", "Artifact", "As long as Static Orb is untapped, players can't untap more than two permanents during their untap steps.")));
+        assert!(!m.matches(&card("Steel Dromedary", "Artifact Creature — Camel", "Steel Dromedary enters tapped with two +1/+1 counters on it. Steel Dromedary doesn't untap during your untap step if it has a +1/+1 counter on it.")));
+        assert!(!m.matches(&card("Blood Artist", "Creature — Vampire", "Whenever Blood Artist or another creature dies, target player loses 1 life and you gain 1 life.")));
+        assert!(!m.matches(&card("Grizzly Bears", "Creature — Bear", "")));
     }
 
     #[test]

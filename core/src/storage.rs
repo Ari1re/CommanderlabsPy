@@ -37,6 +37,7 @@ const CATEGORIES: &[Category] = &[
             "data/source_cache/search_pages",
             "data/source_cache/crawl_state",
             "data/source_cache/commander_archives",
+            "data/source_cache/edhtop16",
             "data/source_cache/mtgjson_decklist.json",
         ],
         warning: Some("The next build or suggestion for each commander takes longer while it downloads again."),
@@ -196,6 +197,32 @@ pub fn report() -> StorageReport {
         kept,
         other: total.saturating_sub(accounted),
         folder: std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default(),
+    }
+}
+
+/// Deck research (EDHREC pages, reference decklists, tournament data, the
+/// AI's web research) is no longer kept between builds: a saved snapshot was
+/// keyed by commander and bracket only, so a build with different play
+/// styles could reuse research gathered for another one. It lives only for
+/// the job that downloads it.
+pub fn clear_research() {
+    let _ = clean(&["research".to_string(), "ai_research".to_string()]);
+}
+
+/// Clears deck research when a job starts and again when it ends (also when
+/// it fails), so nothing is left for the next build.
+pub struct ResearchScope;
+
+impl ResearchScope {
+    pub fn new() -> Self {
+        clear_research();
+        ResearchScope
+    }
+}
+
+impl Drop for ResearchScope {
+    fn drop(&mut self) {
+        clear_research();
     }
 }
 

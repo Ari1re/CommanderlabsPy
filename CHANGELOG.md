@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.46.1
+
+- **Your play style is a requirement now.** A Yawgmoth built as Prison came out as aristocrats, the commander's usual plan:
+  - The AI is told your play style is required at every step. If it suggests other themes anyway, they're ignored (the build log says so), and its key cards only count if they play your style or are support cards (ramp, draw, interaction, protection).
+  - The card picker ranked cards that work with the commander's abilities (180) above cards in your play style (90). Your style now comes first (260 until the deck has enough, then 120), cards for other strategies are marked down, and the commander bonus only counts in full for cards that also play your style. Your styles also come first in the deck's main themes.
+  - The AI's testing step can't swap out your-style cards below the deck's minimum.
+  - Prison now gets the stricter stax card quota, and the app recognises far more prison cards: land hate (Blood Moon), taxes (Trinisphere, Sphere of Resistance), attack taxes (Ghostly Prison), "opponents can't" effects, trigger and graveyard locks, sacrifice locks (Smokestack) and untap limits. Cards that only keep themselves tapped no longer count.
+  - In a test Yawgmoth Prison build the deck went from 9 prison cards to 28 (Smokestack, Winter Orb, Braids, Cabal Minion, Gríma…).
+- **Deck research is no longer saved.** EDHREC pages, reference decklists, tournament data and the AI's web research are cleared when the app starts and before and after every build, suggestion or agent job. A saved snapshot was keyed by commander only, so a build with different tags could reuse research gathered for another one.
+- **Empty AI answers are retried.** Gemini and other hosted models sometimes answer with no text ("AI API response did not include choices[0].message.content"). The app now asks again up to twice, and if it still fails, says why (cut off, or blocked by the service's safety filter).
+- **How to play** shows a note and a Try again button if the guide takes more than 20 seconds, instead of "Reading your deck…" forever.
+
 ## 0.46.0
 
 - **The AI now tests and improves your deck.** With "Let the AI model help" on, the AI still sets the direction early (play styles, key cards) and drafts from the researched candidates. Now, once the app has a complete, validated deck, the AI also works through it with the app as its toolset, for up to 12 actions:

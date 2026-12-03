@@ -858,7 +858,31 @@ impl LocalAi {
         Ok(reply)
     }
 
+    /// One chat request, asked again (up to twice) when the service sends
+    /// an answer with no text: Gemini and some other hosted models do that
+    /// now and then, and the next try usually works.
     fn api_request(
+        &self,
+        model: &str,
+        api_messages: &[Value],
+        low_thinking: bool,
+        on_text: Option<&dyn Fn(&str)>,
+    ) -> Result<ApiReply> {
+        let mut last = None;
+        for attempt in 0..3 {
+            match self.api_request_once(model, api_messages, low_thinking, on_text) {
+                Err(err) if err.downcast_ref::<EmptyAnswer>().is_some() => {
+                    logging::record("AI", format!("EMPTY ANSWER • {model} • try {} • {err}", attempt + 1));
+                    last = Some(err);
+                    std::thread::sleep(std::time::Duration::from_millis(1500 * (attempt + 1) as u64));
+                }
+                other => return other,
+            }
+        }
+        Err(last.unwrap_or_else(|| anyhow!("The AI model sent an empty answer")).context("after 3 tries"))
+    }
+
+    fn api_request_once(
         &self,
         model: &str,
         api_messages: &[Value],
@@ -957,16 +981,34 @@ impl LocalAi {
                 }
             }
             if text.trim().is_empty() {
-                return Err(anyhow!("The AI API sent an empty answer"));
+                return Err(EmptyAnswer(String::new()).into());
             }
             return Ok(ApiReply::Text(text));
         }
         let response = response.json::<Value>().context("Could not parse AI API response")?;
-        response
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .map(|text| ApiReply::Text(text.to_string()))
-            .ok_or_else(|| anyhow!("AI API response did not include choices[0].message.content"))
+        if let Some(err) = response.get("error") {
+            return Ok(ApiReply::Failed(reqwest::StatusCode::BAD_GATEWAY, json!({ "error": err }).to_string()));
+        }
+        let message = response.pointer("/choices/0/message");
+        // Plain text, or (some services) a list of text parts.
+        let text = match message.and_then(|m| m.get("content")) {
+            Some(Value::String(t)) => t.clone(),
+            Some(Value::Array(parts)) => parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str).or_else(|| p.as_str()))
+                .collect::<Vec<_>>()
+                .join(""),
+            _ => String::new(),
+        };
+        if text.trim().is_empty() {
+            let reason = response
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            return Err(EmptyAnswer(reason).into());
+        }
+        Ok(ApiReply::Text(text))
     }
 
     /// The provider in use.
@@ -1911,18 +1953,31 @@ pub fn generation_hints(
          Popular themes for this commander on EDHREC: {edhrec}.\n\
          Play styles the player picked: {picked}.\n\n\
          Give:\n\
-         - \"themes\": up to 3 play styles, best first. If the player picked some, keep theirs first and only add ones \
-           that fit with them.\n\
-         - \"key_cards\": 10 to 15 nonland cards that make this commander's plan work at the target bracket: the engines, \
-           payoffs and enablers specific to this commander, not generic staples the app adds anyway (Sol Ring, signets, \
+         - \"themes\": {themes_rule}\n\
+         - \"key_cards\": 10 to 15 nonland cards that make {plan_of} work with this commander at the target bracket: \
+           the engines, payoffs and enablers specific to it, not generic staples the app adds anyway (Sol Ring, signets, \
            Command Tower). Don't repeat cards the player already asked for.\n\
-         - \"avoid\": up to 5 cards that look like they fit but are traps for this commander or break the bracket.\n\
+         - \"avoid\": up to 5 cards that look like they fit but are traps for this deck, break the bracket, or pull it \
+           toward a different strategy.\n\
          - \"plan\": one or two sentences on how this deck wins.\n\
          Shape (example content):\n\
          {{\"themes\": [\"Tokens\", \"Aristocrats\"], \"key_cards\": [\"Skullclamp\", \"Pitiless Plunderer\"], \
          \"avoid\": [\"Card Name\"], \"plan\": \"Make many small creatures, then drain the table by sacrificing them.\"}}",
         edhrec = if edhrec_themes.is_empty() { "unknown (new or rarely played commander)".to_string() } else { edhrec_themes.join(", ") },
         picked = if user_themes.trim().is_empty() { "none; choose for them".to_string() } else { user_themes.to_string() },
+        themes_rule = if brief.styles_from_player && !brief.play_styles.is_empty() {
+            format!(
+                "exactly the player's play styles, {:?}. Don't add, replace or reorder them.",
+                brief.play_styles
+            )
+        } else {
+            "up to 3 play styles that suit this commander, best first.".to_string()
+        },
+        plan_of = if brief.styles_from_player && !brief.play_styles.is_empty() {
+            format!("the player's {} plan", brief.play_styles.join(" + "))
+        } else {
+            "this commander's plan".to_string()
+        },
     );
     let value = ai.chat_json(&system, &prompt)?;
     // Small models stray from the shape (numbers in a name list, a string
@@ -1950,6 +2005,26 @@ pub fn generation_hints(
     Ok(hints)
 }
 
+/// The AI service answered without any text. The reason is the service's
+/// finish_reason, when it gave one.
+#[derive(Debug)]
+pub struct EmptyAnswer(pub String);
+
+impl std::fmt::Display for EmptyAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.to_ascii_lowercase().as_str() {
+            "length" | "max_tokens" => write!(f, "The AI model's answer was cut off before it wrote anything (it ran out of room to answer). Try a different model in Settings → AI model."),
+            r if r.contains("safety") || r.contains("filter") || r.contains("recitation") || r.contains("blocked") => {
+                write!(f, "The AI service blocked the answer with its safety filter ({}). Trying again or using a different model usually works.", self.0)
+            }
+            "" => write!(f, "The AI model sent an empty answer."),
+            r => write!(f, "The AI model sent an empty answer (finish reason: {r})."),
+        }
+    }
+}
+
+impl std::error::Error for EmptyAnswer {}
+
 /// What every AI step of one build is told, so the model knows what's
 /// going on: who it's working for, the whole pipeline and where this step
 /// fits, what happens to its answer, the format's rules, the bracket in
@@ -1969,6 +2044,11 @@ pub struct BuildBrief {
     pub unique: bool,
     /// Banned and not-legal cards are allowed (Settings → Allow rule 0 cards).
     pub rule0: bool,
+    /// The deck's play styles.
+    pub play_styles: Vec<String>,
+    /// The player picked `play_styles` (a hard requirement), rather than the
+    /// app choosing them because the player left them blank.
+    pub styles_from_player: bool,
 }
 
 /// The step a prompt is for, to tell the model where it is in the build.
@@ -2025,6 +2105,23 @@ fn commander_block(commanders: &[crate::data::Card]) -> String {
 }
 
 impl BuildBrief {
+    /// The play-style section of the briefing.
+    pub fn play_style_rule(&self) -> String {
+        let styles = self.play_styles.join(" + ");
+        if self.play_styles.is_empty() {
+            "not chosen yet; the app will settle it.".into()
+        } else if self.styles_from_player {
+            format!(
+                "the player chose {styles}. This is a requirement, not a suggestion: build a {styles} deck. Every card \
+                 that isn't support (ramp, card draw, interaction, board wipes, protection) must play {styles}. Don't \
+                 switch to, add or blend in other strategies, even ones this commander is famous for, and don't \
+                 suggest other play styles."
+            )
+        } else {
+            format!("{styles} (chosen by the app because the player didn't pick any).")
+        }
+    }
+
     /// The system message for one step of this build.
     pub fn system(&self, commanders: &[crate::data::Card], step: BuildStep) -> String {
         let steps: &[(BuildStep, &str)] = if self.unique {
@@ -2076,6 +2173,7 @@ impl BuildBrief {
              FORMAT: {format}\n\n\
              POWER LEVEL (Commander brackets; build to the target, neither weaker nor stronger):\n{scale}\n\
              Limits the app enforces for this deck: {rules}\n\n\
+             PLAY STYLE: {styles}\n\n\
              BUDGET: {budget}\n\n\
              COMMANDER:\n{commander}\n\n\
              THE PLAYER'S REQUESTS:\n{requests}\n\n\
@@ -2086,6 +2184,7 @@ impl BuildBrief {
             scale = bracket_scale(self.bracket),
             rules = if self.bracket_rules.is_empty() { "as above".into() } else { self.bracket_rules.clone() },
             budget = if self.budget.is_empty() { "no limit".into() } else { self.budget.clone() },
+            styles = self.play_style_rule(),
             commander = commander_block(commanders),
             requests = if requests.is_empty() { "none".into() } else { requests.join("\n") },
         )
@@ -2302,9 +2401,14 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
             String::new()
         } else {
             format!(
-                ". {}At least {} of your picks must be cards marked \"theme\" in the evidence; fill the rest with the support the deck needs",
-                if brief.player_themes { "The player chose these, so they come first. " } else { "" },
-                brief.theme_target
+                ". {}At least {} of your picks must be cards marked \"theme\" in the evidence; fill the rest with the support the deck needs{}",
+                if brief.player_themes { "The player chose these: they are required. " } else { "" },
+                brief.theme_target,
+                if brief.player_themes {
+                    " (ramp, card draw, interaction, board wipes, protection). Don't pick cards for any other strategy"
+                } else {
+                    ""
+                }
             )
         },
         roles = brief.role_targets,
@@ -2478,6 +2582,8 @@ mod brief_tests {
             },
             unique: false,
             rule0: false,
+            play_styles: vec!["Prison".into()],
+            styles_from_player: true,
         };
         let cmd = crate::data::Card {
             name: "Glarb, Calamity's Augur".into(),
@@ -2499,6 +2605,8 @@ mod brief_tests {
             "Ghostly Flicker + Mnemonic Wall",
             "Never use these cards: Rhystic Study",
             "one JSON object only",
+            "the player chose Prison. This is a requirement",
+            "Don't switch to, add or blend in other strategies",
         ] {
             assert!(s.contains(must), "missing {must:?}");
         }

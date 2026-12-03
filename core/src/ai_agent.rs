@@ -68,6 +68,12 @@ pub struct AgentSetup<'a> {
     /// Known combo lines, for the goldfish combo-turn odds.
     pub combo_lines: Vec<Vec<String>>,
     pub themes: Vec<String>,
+    /// Cards (lowercase names) that play the deck's play styles.
+    pub theme_cards: HashSet<String>,
+    /// The fewest play-style cards the deck may have. With the player's
+    /// own play styles, swaps that would go below it are refused.
+    pub theme_min: usize,
+    pub styles_from_player: bool,
 }
 
 /// What the agent did.
@@ -120,11 +126,13 @@ pub fn run_deck_agent(
          THE DECK (nonland cards; [locked] cards can't be cut):\n{list}\n\n\
          LANDS ({lands}): the app builds and balances the mana base, so leave lands alone.\n\n\
          FIRST TEST:\n{report}\n\n\
+         PLAY STYLE: {style_note}\n\n\
          Answer with your first action.",
         tools = TOOLS_HELP,
         list = deck_listing(setup, &current),
         lands = land_count(setup, &current),
         report = first.report,
+        style_note = setup.brief.play_style_rule(),
     );
     let mut turns: Vec<(String, String)> = vec![("user".into(), opening)];
     let mut summary = String::new();
@@ -294,6 +302,7 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let mut curve = [0u32; 7];
     let mut lands = 0;
     let mut price = 0.0;
+    let mut theme = 0usize;
     for entry in deck.commanders.iter().chain(deck.main.iter()) {
         let Some(card) = db.get_card(&entry.name)? else { continue };
         price += crate::budget::price(&card) * entry.quantity as f64;
@@ -314,6 +323,9 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
         recursion += r.recursion as u32;
         if card.game_changer {
             gcs.push(card.name.clone());
+        }
+        if setup.theme_cards.contains(&card.name.to_ascii_lowercase()) {
+            theme += 1;
         }
         nonland += 1;
         mv_sum += card.cmc;
@@ -339,7 +351,8 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let combo_bonus = if setup.combo_lines.is_empty() { 0.0 } else { 0.15 * gold.combo_by_t6_pct };
     let gc_over = gcs.len().saturating_sub(setup.max_game_changers) as f64 * 10.0;
     let budget_over = setup.budget.total.map(|b| ((price - b).max(0.0) / 5.0)).unwrap_or(0.0);
-    let score = 0.6 * mana + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over;
+    let theme_short = setup.theme_min.saturating_sub(theme) as f64 * 4.0;
+    let score = 0.6 * mana + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over - theme_short;
 
     let role_line = roles
         .iter()
@@ -361,6 +374,7 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
         "SCORE {score:.1}\n\
          Goldfish ({runs} games): keepable opening hands {keep:.0}%, 3 mana on turn 3 {t3:.0}%, 4 mana on turn 4 {t4:.0}%, \
          5 mana on turn 5 {t5:.0}%; {combo_line}.\n\
+         Play style ({styles}): {theme} cards play it (keep at least {theme_min}{player}).\n\
          Roles (have/target for this commander): {role_line}.\n\
          Curve (nonland, mana value 0-1/2/3/4/5/6+): {c01}/{c2}/{c3}/{c4}/{c5}/{c6}; average {avg_mv:.2}; {lands} lands.\n\
          Game Changers {gc}/{max_gc}{gc_list}. Price ${price:.0}{budget}.",
@@ -379,9 +393,12 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
         max_gc = setup.max_game_changers,
         gc_list = if gcs.is_empty() { String::new() } else { format!(" ({})", gcs.join(", ")) },
         budget = setup.budget.total.map(|b| format!(" (budget ${b:.0})")).unwrap_or_default(),
+        styles = setup.themes.join(" + "),
+        theme_min = setup.theme_min,
+        player = if setup.styles_from_player { "; the player chose this play style, so it's required" } else { "" },
     );
     let short = format!(
-        "score {score:.1} • keepable {:.0}% • 3 mana T3 {:.0}% • 4 mana T4 {:.0}% • avg MV {avg_mv:.2}{}",
+        "score {score:.1} • {theme} {styles} cards • keepable {:.0}% • 3 mana T3 {:.0}% • 4 mana T4 {:.0}% • avg MV {avg_mv:.2}{}",
         gold.keepable_pct,
         gold.three_mana_t3_pct,
         gold.four_mana_t4_pct,
@@ -389,7 +406,8 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
             .iter()
             .filter(|(_, have, want, _)| have < want)
             .map(|(name, have, want, _)| format!(" • {name} {have}/{want}"))
-            .collect::<String>()
+            .collect::<String>(),
+        styles = setup.themes.join(" + "),
     );
     Ok(Eval { score, report, short })
 }
@@ -579,6 +597,23 @@ fn apply_swaps(setup: &AgentSetup, deck: &mut ParsedDeck, outs: &[String], ins: 
         if in_deck(deck, &card.name) {
             rejected.push(format!("{} is already in the deck", card.name));
             continue;
+        }
+        // The play style stays: don't trade a play-style card for one that
+        // isn't when the deck is at its minimum.
+        let is_theme = |n: &str| setup.theme_cards.contains(&n.to_ascii_lowercase());
+        if is_theme(&out_name) && !is_theme(&card.name) {
+            let now = deck.main.iter().filter(|e| is_theme(&e.name)).count();
+            if now <= setup.theme_min {
+                rejected.push(format!(
+                    "cutting {out_name} for {} would leave fewer than {} {} cards{}; swap it for another {} card",
+                    card.name,
+                    setup.theme_min,
+                    setup.themes.join(" + "),
+                    if setup.styles_from_player { " (the player chose this play style)" } else { "" },
+                    setup.themes.join(" + ")
+                ));
+                continue;
+            }
         }
         if card.game_changer && !out_card.as_ref().map(|c| c.game_changer).unwrap_or(false) {
             let gcs = deck
