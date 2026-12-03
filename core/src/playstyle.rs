@@ -302,10 +302,27 @@ pub fn ruleset_names() -> Vec<String> {
     RULESETS.iter().map(|s| s.name.clone()).collect()
 }
 
-/// The profile for one play style: its written ruleset (by name or alias),
-/// a typal profile for a creature type, or one built from the tag's name
-/// (EDHREC mechanic tags like "Earthbending" or "Squad").
-pub fn profile_for(style: &str) -> Profile {
+/// Built profiles by lowercase style name: building one compiles dozens of
+/// patterns, and the picker asks for the same few styles thousands of times.
+static PROFILES: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::sync::Arc<Profile>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// The profile for one play style (built once, then shared): its written
+/// ruleset (by name or alias), a typal profile for a creature type, or one
+/// built from the tag's name (EDHREC mechanic tags like "Earthbending").
+pub fn profile_for(style: &str) -> std::sync::Arc<Profile> {
+    let key = style.trim().to_ascii_lowercase();
+    if let Some(p) = PROFILES.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return p;
+    }
+    let built = std::sync::Arc::new(build_profile(style));
+    if let Ok(mut m) = PROFILES.lock() {
+        m.insert(key, built.clone());
+    }
+    built
+}
+
+fn build_profile(style: &str) -> Profile {
     let wanted = style.trim();
     let key = wanted.to_ascii_lowercase();
     if let Some(def) = RULESETS
@@ -467,6 +484,29 @@ pub fn parts_of(profile: &Profile, card: &Card) -> Vec<usize> {
     profile.components.iter().enumerate().filter(|(_, c)| c.matches(card)).map(|(i, _)| i).collect()
 }
 
+/// The nonbo checks' patterns, compiled once.
+struct NonboPatterns {
+    commander_activates: Regex,
+    creature_abilities: Regex,
+    no_triggers: Regex,
+    artifact_abilities: Regex,
+    one_spell: Regex,
+    one_draw: Regex,
+    recursion: Regex,
+    symmetric_gy: Regex,
+}
+
+static NONBO: std::sync::LazyLock<NonboPatterns> = std::sync::LazyLock::new(|| NonboPatterns {
+    commander_activates: Regex::new(r"(?m)^[^\n]*\{[^}]*\}[^\n]*:|^\s*(pay \d+ life|sacrifice [^:\n]+):").unwrap(),
+    creature_abilities: Regex::new(r"activated abilities of (creatures|nonland permanents|permanents)[^.]{0,30}can't be activated").unwrap(),
+    no_triggers: Regex::new(r"(don't|doesn't) cause abilities to trigger").unwrap(),
+    artifact_abilities: Regex::new(r"activated abilities of artifacts[^.]{0,30}can't be activated").unwrap(),
+    one_spell: Regex::new(r"can't cast more than one spell").unwrap(),
+    one_draw: Regex::new(r"can't draw more than one card").unwrap(),
+    recursion: Regex::new(r"from (your|a) graveyard").unwrap(),
+    symmetric_gy: Regex::new(r"if a card (or token )?would be put into a graveyard from anywhere|cards in graveyards (can't|lose)|can't (enter the battlefield|be cast) from graveyards|players can't cast spells from graveyards").unwrap(),
+});
+
 /// Why `card` would work against this deck's own plan, if it does.
 /// `commanders` are the deck's commanders; `deck` the other cards (used to
 /// see what the deck relies on: recursion, enter triggers, artifacts…).
@@ -476,43 +516,43 @@ pub fn nonbo_reason(card: &Card, commanders: &[Card], deck: &[&Card], styles: &[
     let commander_names = commanders.iter().map(|c| c.name.clone()).collect::<Vec<_>>().join(" + ");
     let count = |pred: &dyn Fn(&str) -> bool| deck.iter().filter(|c| pred(&c.oracle_text.to_ascii_lowercase())).count();
     let style_is = |names: &[&str]| styles.iter().any(|s| names.iter().any(|n| s.eq_ignore_ascii_case(n)));
-    let commander_activates = Regex::new(r"(?m)^[^\n]*\{[^}]*\}[^\n]*:|^\s*(pay \d+ life|sacrifice [^:\n]+):").unwrap().is_match(&commander_text);
+    let commander_activates = NONBO.commander_activates.is_match(&commander_text);
 
     // Shuts off creatures' activated abilities while the commander has one.
-    if Regex::new(r"activated abilities of (creatures|nonland permanents|permanents)[^.]{0,30}can't be activated").unwrap().is_match(&text)
+    if NONBO.creature_abilities.is_match(&text)
         && commander_activates
     {
         return Some(format!("{} stops {}'s activated ability", card.name, commander_names));
     }
     // Stops enter triggers in a deck built on them.
-    if Regex::new(r"(don't|doesn't) cause abilities to trigger").unwrap().is_match(&text) {
+    if NONBO.no_triggers.is_match(&text) {
         let etb = count(&|t| t.contains("enters") && (t.contains("when ") || t.contains("whenever ")));
         if etb >= 8 || commander_text.contains("enters") || style_is(&["blink", "flicker", "etb"]) {
             return Some(format!("{} stops this deck's own enter-the-battlefield triggers", card.name));
         }
     }
     // Symmetric graveyard hate in a deck that uses its graveyard.
-    let symmetric_gy = Regex::new(r"if a card (or token )?would be put into a graveyard from anywhere|cards in graveyards (can't|lose)|can't (enter the battlefield|be cast) from graveyards|players can't cast spells from graveyards").unwrap();
+    let symmetric_gy = &NONBO.symmetric_gy;
     if symmetric_gy.is_match(&text) && !text.contains("opponent") {
-        let recursion = count(&|t| Regex::new(r"from (your|a) graveyard").unwrap().is_match(t));
+        let recursion = count(&|t| NONBO.recursion.is_match(t));
         let gy_commander = commander_text.contains("graveyard") || commander_text.contains("dies") || commander_text.contains("sacrifice");
         if recursion >= 5 || gy_commander || style_is(&["reanimator", "graveyard", "aristocrats", "sacrifice"]) {
             return Some(format!("{} hoses this deck's own graveyard and recursion", card.name));
         }
     }
     // Shuts off artifacts' activated abilities in an artifact-heavy deck.
-    if Regex::new(r"activated abilities of artifacts[^.]{0,30}can't be activated").unwrap().is_match(&text) {
+    if NONBO.artifact_abilities.is_match(&text) {
         let rocks = count(&|t| t.contains("{t}: add"));
         if rocks >= 6 || style_is(&["artifacts"]) {
             return Some(format!("{} turns off this deck's own mana rocks and artifacts", card.name));
         }
     }
     // Spell limits in a spell-chaining deck.
-    if Regex::new(r"can't cast more than one spell").unwrap().is_match(&text) && style_is(&["spellslinger", "spells", "storm"]) {
+    if NONBO.one_spell.is_match(&text) && style_is(&["spellslinger", "spells", "storm"]) {
         return Some(format!("{} stops this deck from chaining spells", card.name));
     }
     // Draw limits in a draw-heavy deck.
-    if Regex::new(r"can't draw more than one card").unwrap().is_match(&text) && style_is(&["wheels", "wheel", "spellslinger", "spells"]) {
+    if NONBO.one_draw.is_match(&text) && style_is(&["wheels", "wheel", "spellslinger", "spells"]) {
         return Some(format!("{} stops this deck's own card draw", card.name));
     }
     // The styles' own avoid rules (playstyles.json).
@@ -688,7 +728,7 @@ fn test_one(profile: &Profile, cards: &[Card], commanders: &[Card], styles: &[St
 
 /// For the picker: how many cards each part of each style has so far.
 pub struct StyleNeeds {
-    pub profiles: Vec<Profile>,
+    pub profiles: Vec<std::sync::Arc<Profile>>,
     pub counts: Vec<Vec<u32>>,
     /// Card name (lowercase) → parts it fills, per profile.
     cache: HashMap<String, Vec<Vec<usize>>>,
@@ -696,7 +736,7 @@ pub struct StyleNeeds {
 
 impl StyleNeeds {
     pub fn new(styles: &[String]) -> Self {
-        let profiles: Vec<Profile> = styles.iter().filter(|s| !s.trim().is_empty()).map(|s| profile_for(s)).collect();
+        let profiles: Vec<std::sync::Arc<Profile>> = styles.iter().filter(|s| !s.trim().is_empty()).map(|s| profile_for(s)).collect();
         let counts = profiles.iter().map(|p| vec![0; p.components.len()]).collect();
         Self { profiles, counts, cache: HashMap::new() }
     }

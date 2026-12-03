@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.48.3
+
+- **Fixed: builds with a play style (Yawgmoth Prison, for one) could run for many minutes and never finish.** While picking cards, the app rebuilt the play style's whole ruleset (dozens of rules-text patterns) for every candidate card; with AI help on there are more candidates, so it effectively hung, worst on phones. Rulesets are now built once and reused, and the checks for cards that work against the deck compile their patterns once. A Yawgmoth Prison build with AI help went from 10+ minutes (unfinished) to about 20 seconds.
+
 ## 0.48.2
 
 - **Fixed: "The AI model's draft had no cards in it."** The app only read the AI's picks from a list called "picks"; models sometimes answer with "cards", "deck", a bare list, a nested object or a {"Card": "why"} map, and the build stopped. All of those work now. If an answer still has no picks, the app tells the model exactly what's needed and asks once more; if that fails too, the error shows the start of the model's answer.

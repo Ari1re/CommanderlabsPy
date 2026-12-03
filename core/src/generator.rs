@@ -2796,7 +2796,7 @@ for template in relevant_templates
                 // fill one of the parts it needs (playstyle.rs) or be a
                 // support card; nothing that works against the deck.
                 let style_names: Vec<String> = theme_list(selected_theme).iter().map(|t| t.to_string()).collect();
-                let profiles: Vec<crate::playstyle::Profile> = style_names.iter().map(|s| crate::playstyle::profile_for(s)).collect();
+                let profiles: Vec<std::sync::Arc<crate::playstyle::Profile>> = style_names.iter().map(|s| crate::playstyle::profile_for(s)).collect();
                 // Slots are held for the style's core parts: the model's
                 // other picks only go in while enough slots are left to
                 // complete the core (the picker fills it afterwards).
