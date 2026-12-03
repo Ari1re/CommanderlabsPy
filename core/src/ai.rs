@@ -2025,6 +2025,77 @@ impl std::fmt::Display for EmptyAnswer {
 
 impl std::error::Error for EmptyAnswer {}
 
+/// The card picks in a draft answer, whatever shape the model used:
+/// {"picks": [...]} (also "cards", "deck", "spells", "choices", "list",
+/// "selection"), nested one level ({"draft": {"picks": [...]}}), a bare
+/// list, or a {"Card Name": "why"} object. Each pick may be a
+/// {"card"/"name", "why"/"reason"} object, a plain name, or "Name — why".
+pub fn extract_picks(value: &Value) -> Vec<(String, String)> {
+    const KEYS: [&str; 8] = ["picks", "cards", "deck", "spells", "choices", "list", "selection", "selected"];
+    fn from_items(items: &[Value]) -> Vec<(String, String)> {
+        items
+            .iter()
+            .filter_map(|p| match p {
+                Value::String(s) => {
+                    let (name, why) = s.split_once(" — ").or_else(|| s.split_once(" - ")).unwrap_or((s.as_str(), ""));
+                    Some((name.trim().to_string(), why.trim().to_string()))
+                }
+                Value::Object(_) => {
+                    let name = ["card", "name", "card_name", "title"].iter().find_map(|k| p.get(*k).and_then(Value::as_str))?;
+                    let why = ["why", "reason", "role", "note"].iter().find_map(|k| p.get(*k).and_then(Value::as_str)).unwrap_or_default();
+                    Some((name.trim().to_string(), why.trim().to_string()))
+                }
+                _ => None,
+            })
+            .filter(|(name, _)| !name.is_empty())
+            .collect()
+    }
+    fn from_value(v: &Value, depth: u8) -> Vec<(String, String)> {
+        match v {
+            Value::Array(items) => from_items(items),
+            Value::Object(map) => {
+                for key in KEYS {
+                    if let Some(found) = map.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v) {
+                        match found {
+                            Value::Array(items) => {
+                                let picks = from_items(items);
+                                if !picks.is_empty() {
+                                    return picks;
+                                }
+                            }
+                            // {"picks": {"Card Name": "why"}}
+                            Value::Object(m) => {
+                                let picks: Vec<(String, String)> = m
+                                    .iter()
+                                    .map(|(k, v)| (k.trim().to_string(), v.as_str().unwrap_or_default().trim().to_string()))
+                                    .filter(|(k, _)| !k.is_empty())
+                                    .collect();
+                                if !picks.is_empty() {
+                                    return picks;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if depth > 0 {
+                    for inner in map.values() {
+                        if inner.is_object() || inner.is_array() {
+                            let picks = from_value(inner, depth - 1);
+                            if !picks.is_empty() {
+                                return picks;
+                            }
+                        }
+                    }
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+    from_value(value, 1)
+}
+
 /// What every AI step of one build is told, so the model knows what's
 /// going on: who it's working for, the whole pipeline and where this step
 /// fits, what happens to its answer, the format's rules, the bracket in
@@ -2448,29 +2519,30 @@ pub fn draft_spells(brief: &DraftBrief) -> Result<AiDraft> {
              styles and how the deck wins."
         },
     );
-    let value = ai.chat_json(&system, &prompt)?;
-    // Accept {"card","why"} objects, plain names, or "Name — why" strings.
-    let picks: Vec<(String, String)> = value
-        .get("picks")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|p| match p {
-            Value::String(s) => {
-                let (name, why) = s.split_once(" — ").or_else(|| s.split_once(" - ")).unwrap_or((s.as_str(), ""));
-                Some((name.trim().to_string(), why.trim().to_string()))
-            }
-            Value::Object(_) => {
-                let name = p.get("card").or_else(|| p.get("name")).and_then(Value::as_str)?;
-                let why = p.get("why").or_else(|| p.get("reason")).and_then(Value::as_str).unwrap_or_default();
-                Some((name.trim().to_string(), why.trim().to_string()))
-            }
-            _ => None,
-        })
-        .filter(|(name, _)| !name.is_empty())
-        .collect();
+    let (mut value, raw) = ai.chat_json_turns(&system, &[("user".to_string(), prompt.clone())])?;
+    let mut picks = extract_picks(&value);
     if picks.is_empty() {
-        return Err(anyhow!("The AI model's draft had no cards in it."));
+        // The model answered in another shape or left the list out: say
+        // exactly what's needed and ask once more.
+        logging::record("AI", format!("DRAFT WITHOUT PICKS • {}", raw.chars().take(400).collect::<String>()));
+        let retry = format!(
+            "Your answer had no picks the app could read. Reply with only this JSON object: \
+             {{\"strategy\": \"one or two sentences\", \"picks\": [{{\"card\": \"Exact Card Name\", \"why\": \"a few words\"}}]}} \
+             with exactly {} cards from CANDIDATES.",
+            brief.slots
+        );
+        let (again, raw_again) = ai.chat_json_turns(
+            &system,
+            &[("user".to_string(), prompt), ("assistant".to_string(), raw.clone()), ("user".to_string(), retry)],
+        )?;
+        picks = extract_picks(&again);
+        if picks.is_empty() {
+            return Err(anyhow!(
+                "The AI model's draft had no cards in it, twice. Its answer began: {}",
+                raw_again.chars().take(240).collect::<String>()
+            ));
+        }
+        value = again;
     }
     Ok(AiDraft {
         picks,
@@ -2624,5 +2696,24 @@ mod brief_tests {
             assert!(s.contains(must), "missing {must:?}");
         }
         eprintln!("{s}");
+    }
+
+    #[test]
+    fn draft_picks_in_any_common_shape() {
+        use serde_json::json;
+        let shapes = [
+            json!({"picks": [{"card": "Sol Ring", "why": "ramp"}]}),
+            json!({"cards": ["Sol Ring — ramp"]}),
+            json!({"deck": [{"name": "Sol Ring", "reason": "ramp"}]}),
+            json!(["Sol Ring"]),
+            json!({"draft": {"picks": [{"card": "Sol Ring"}]}}),
+            json!({"Picks": {"Sol Ring": "ramp"}}),
+            json!({"strategy": "x", "result": {"selected": ["Sol Ring - ramp"]}}),
+        ];
+        for v in shapes {
+            let picks = extract_picks(&v);
+            assert_eq!(picks.first().map(|p| p.0.as_str()), Some("Sol Ring"), "{v}");
+        }
+        assert!(extract_picks(&json!({"strategy": "only words"})).is_empty());
     }
 }

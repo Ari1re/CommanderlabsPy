@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.48.2
+
+- **Fixed: "The AI model's draft had no cards in it."** The app only read the AI's picks from a list called "picks"; models sometimes answer with "cards", "deck", a bare list, a nested object or a {"Card": "why"} map, and the build stopped. All of those work now. If an answer still has no picks, the app tells the model exactly what's needed and asks once more; if that fails too, the error shows the start of the model's answer.
+
 ## 0.48.1
 
 - The Jesus theme's portrait is centred behind the page, on desktop and phones.
