@@ -61,12 +61,24 @@ impl EdhrecCardSignal {
 /// or the base commander page when no theme page has data. Each card keeps
 /// its strongest signal. Partners are fetched one commander at a time (not
 /// the pair's own page), then merged.
+/// Why the last commander page couldn't be read, for the build's Sources
+/// tab ("couldn't reach EDHREC: …" instead of a bare "empty").
+static LAST_BUILD_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The reason the last `commander_build_cards` call got nothing, if any.
+pub fn last_build_error() -> Option<String> {
+    LAST_BUILD_ERROR.lock().ok().and_then(|e| e.clone())
+}
+
 pub fn commander_build_cards(
     commanders: &[Card],
     selected_theme: &str,
     limit: usize,
 ) -> Vec<EdhrecCardSignal> {
     use std::collections::HashMap;
+    if let Ok(mut e) = LAST_BUILD_ERROR.lock() {
+        *e = None;
+    }
 
     let mut merged = HashMap::<String, EdhrecCardSignal>::new();
 
@@ -82,11 +94,14 @@ pub fn commander_build_cards(
         }
         let themed = Some(themed_cards).filter(|cards| !cards.is_empty());
 
-        let cards = themed.unwrap_or_else(|| {
-            load_or_fetch_build_json(commander, None)
-                .ok()
-                .map(|value| extract_build_cards(&value))
-                .unwrap_or_default()
+        let cards = themed.unwrap_or_else(|| match load_or_fetch_build_json(commander, None) {
+            Ok(value) => extract_build_cards(&value),
+            Err(err) => {
+                if let Ok(mut e) = LAST_BUILD_ERROR.lock() {
+                    *e = Some(format!("{} ({})", err, slugify(&commander.name)));
+                }
+                Vec::new()
+            }
         });
 
         for card in cards {
@@ -188,11 +203,19 @@ fn load_or_fetch_build_json(
     let mut last_error = None;
 
     for url in urls {
-        match client
-            .get(&url)
-            .header(USER_AGENT, USER_AGENT_VALUE)
-            .header(ACCEPT, "application/json")
-            .send()
+        // One retry after a network error or a server error (5xx/429):
+        // research isn't saved any more, so there's no older copy to use.
+        let send = || client.get(&url).header(USER_AGENT, USER_AGENT_VALUE).header(ACCEPT, "application/json").send();
+        let mut sent = send();
+        let transient = match &sent {
+            Err(_) => true,
+            Ok(r) => r.status().is_server_error() || r.status().as_u16() == 429,
+        };
+        if transient {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            sent = send();
+        }
+        match sent
         {
             Ok(response) => match response.error_for_status() {
                 Ok(response) => match response.json::<Value>() {
@@ -784,18 +807,42 @@ fn valid_theme_name(name: &str) -> bool {
 /// TODO: non-ASCII letters are dropped, not folded: "Éowyn" becomes
 /// "owyn" instead of EDHREC's "eowyn", so accented commanders get no EDHREC
 /// data. Running `data::fold_name` first would fix it.
-fn slugify(value: &str) -> String {
+/// EDHREC's slug for a name: "Sythis, Harvest's Hand" → "sythis-harvests-hand",
+/// "Lim-Dûl the Necromancer" → "lim-dul-the-necromancer". Only the front
+/// face of a double-faced card counts; apostrophes and quotes are dropped
+/// (not turned into dashes) and accented letters lose their accents.
+pub fn slugify(value: &str) -> String {
+    let front = value.split(" // ").next().unwrap_or(value);
     let mut slug = String::new();
     let mut dash = false;
 
-    for c in value.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !slug.is_empty() {
-            slug.push('-');
-            dash = true;
-        }
+    for c in front.chars() {
+        let plain: &str = match c {
+            '\'' | '’' | '‘' | '"' | '“' | '”' => continue,
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => "a",
+            'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => "i",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' => "o",
+            'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' => "u",
+            'ñ' | 'Ñ' => "n",
+            'ç' | 'Ç' => "c",
+            'æ' | 'Æ' => "ae",
+            'œ' | 'Œ' => "oe",
+            c if c.is_ascii_alphanumeric() => {
+                slug.push(c.to_ascii_lowercase());
+                dash = false;
+                continue;
+            }
+            _ => {
+                if !dash && !slug.is_empty() {
+                    slug.push('-');
+                    dash = true;
+                }
+                continue;
+            }
+        };
+        slug.push_str(plain);
+        dash = false;
     }
 
     slug.trim_matches('-').to_string()
@@ -875,5 +922,21 @@ mod tag_tests {
         assert_eq!(tags[0].slug, "miracle");
         assert_eq!(tags[1].deck_count, 16575);
         assert!(tags[1].typal);
+    }
+}
+
+#[cfg(test)]
+mod slug_tests {
+    use super::slugify;
+
+    #[test]
+    fn slugs_match_edhrec() {
+        assert_eq!(slugify("Sythis, Harvest's Hand"), "sythis-harvests-hand");
+        assert_eq!(slugify("Yawgmoth, Thran Physician"), "yawgmoth-thran-physician");
+        assert_eq!(slugify("Lim-Dûl the Necromancer"), "lim-dul-the-necromancer");
+        assert_eq!(slugify("Séance Board"), "seance-board");
+        assert_eq!(slugify("Æthersnatch"), "aethersnatch");
+        assert_eq!(slugify("Esika, God of the Tree // The Prismatic Bridge"), "esika-god-of-the-tree");
+        assert_eq!(slugify("Kwain, Itinerant Meddler"), "kwain-itinerant-meddler");
     }
 }

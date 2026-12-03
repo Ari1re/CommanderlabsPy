@@ -877,12 +877,23 @@ fn fetch_moxfield_references(
     let encoded = urlencoding::encode(primary);
     let page = page.max(1);
 
-    let url = format!(
-        "https://api2.moxfield.com/v2/decks/search?pageNumber={page}&pageSize={}&sortType=Views&sortDirection=Descending&q={}&fmt=commander&commander={}",
-        limit.max(5),
-        encoded,
-        encoded,
-    );
+    // Moxfield's deck search filters by commander through its own card ID
+    // (commanderCardId); a name in `commander=` is ignored, so the search
+    // used to return unrelated decks. Look the ID up first; without it,
+    // fall back to the name search (every deck is still checked below).
+    let url = match moxfield_card_id(&client, primary) {
+        Some(card_id) => format!(
+            "https://api2.moxfield.com/v2/decks/search?pageNumber={page}&pageSize={}&sortType=Views&sortDirection=Descending&fmt=commander&commanderCardId={}",
+            limit.max(5),
+            urlencoding::encode(&card_id),
+        ),
+        None => format!(
+            "https://api2.moxfield.com/v2/decks/search?pageNumber={page}&pageSize={}&sortType=Views&sortDirection=Descending&q={}&fmt=commander&commander={}",
+            limit.max(5),
+            encoded,
+            encoded,
+        ),
+    };
 
     let Some(value) = fetch_json_with_search_cache(
         &client,
@@ -968,6 +979,32 @@ fn fetch_moxfield_references(
     );
 
     out
+}
+
+/// Moxfield's own ID for a card (its deck search filters commanders by it),
+/// from its card search: the result whose name matches exactly (front face
+/// of a double-faced card counts).
+fn moxfield_card_id(client: &Client, name: &str) -> Option<String> {
+    let front = name.split(" // ").next().unwrap_or(name).trim();
+    let url = format!(
+        "https://api2.moxfield.com/v2/cards/search?q={}",
+        urlencoding::encode(&format!("!\"{front}\""))
+    );
+    let value = fetch_json_with_search_cache(client, &url, true)?;
+    let cards = value
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| value.get("cards").and_then(Value::as_array))
+        .or_else(|| value.as_array())?;
+    let found = cards.iter().find(|c| {
+        c.get("name")
+            .and_then(Value::as_str)
+            .map(|n| n.eq_ignore_ascii_case(name) || n.split(" // ").next().is_some_and(|f| f.trim().eq_ignore_ascii_case(front)))
+            .unwrap_or(false)
+    })?;
+    let id = found.get("id").and_then(Value::as_str).map(str::to_string);
+    logging::record("REF", format!("MOXFIELD CARD ID • {name} → {}", id.as_deref().unwrap_or("none")));
+    id
 }
 
 /// A competitive list: from the cEDH Decklist Database, a competitive

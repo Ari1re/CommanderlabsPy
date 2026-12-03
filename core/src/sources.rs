@@ -400,18 +400,5 @@ pub fn merge_user_sources(
 
 /// URL slug for EDHREC/PDHREC links (same accent caveat as edhrec.rs).
 fn slugify(value: &str) -> String {
-    let mut slug = String::new();
-    let mut dash = false;
-
-    for c in value.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !slug.is_empty() {
-            slug.push('-');
-            dash = true;
-        }
-    }
-
-    slug.trim_matches('-').to_string()
+    crate::edhrec::slugify(value)
 }

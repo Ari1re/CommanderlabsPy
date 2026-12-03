@@ -4258,7 +4258,10 @@ notes.insert(
                 // Pauper Commander's card data comes from PDHREC.
                 name: if format == Format::Pdh { "PDHREC".into() } else { "EDHREC".into() },
                 status: status(edhrec_build_cards.len()),
-                detail: format!("{} cards with inclusion and synergy", edhrec_build_cards.len()),
+                detail: match (edhrec_build_cards.is_empty(), crate::edhrec::last_build_error()) {
+                    (true, Some(err)) => format!("couldn't read EDHREC: {err}"),
+                    _ => format!("{} cards with inclusion and synergy", edhrec_build_cards.len()),
+                },
             },
         ];
         let sites: &[&str] = if format == Format::Pdh {

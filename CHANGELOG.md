@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48.4
+
+- **Fixed: EDHREC was empty for many commanders.** The app built EDHREC's address by turning every non-letter into a dash, so "Sythis, Harvest's Hand" became `sythis-harvest-s-hand` instead of `sythis-harvests-hand`; any commander with an apostrophe or an accented letter (Lim-Dûl, Séance…) got no EDHREC data. Apostrophes are now dropped, accents removed, and only the front face of a double-faced commander is used. EDHREC requests also try once more after a network or server error, since research isn't saved between builds any more.
+- **Fixed: Moxfield decklists were empty.** Moxfield's search ignores a commander given by name, so it returned unrelated decks that the app then threw away. The app now looks up Moxfield's own ID for the commander and searches by that (every deck is still checked to have the right commander).
+- When EDHREC can't be read, the Sources tab says why instead of just "empty".
+
 ## 0.48.3
 
 - **Fixed: builds with a play style (Yawgmoth Prison, for one) could run for many minutes and never finish.** While picking cards, the app rebuilt the play style's whole ruleset (dozens of rules-text patterns) for every candidate card; with AI help on there are more candidates, so it effectively hung, worst on phones. Rulesets are now built once and reused, and the checks for cards that work against the deck compile their patterns once. A Yawgmoth Prison build with AI help went from 10+ minutes (unfinished) to about 20 seconds.
