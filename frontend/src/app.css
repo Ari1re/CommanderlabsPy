@@ -782,3 +782,37 @@ img.card-img {
 :focus-visible {
   outline-color: var(--accent-2, var(--brass));
 }
+
+/* ---------------------------------------------------------------------
+   Play mode (life counter) table colours, from the theme. The table stays
+   dark so life totals read well on a phone lying on the table; it takes
+   the theme's hue (--table-tint) and its bright accent (--table-accent).
+   Light themes give a deep version of their colours.
+   --------------------------------------------------------------------- */
+html {
+  --table-tint: var(--ink);
+  --table-accent: var(--brass-strong);
+  --table: color-mix(in srgb, var(--table-tint) 72%, #000);
+  --table-2: color-mix(in srgb, var(--table-tint) 94%, #fff);
+  --table-3: color-mix(in srgb, var(--table-tint) 84%, #fff);
+  --table-on-accent: color-mix(in srgb, var(--table-tint) 60%, #000);
+  --table-danger: color-mix(in srgb, var(--danger) 70%, #5a1a10);
+}
+[data-theme='dark'] {
+  --table-accent: #f2d58a;
+}
+[data-theme='light'] {
+  --table-tint: #1a1622;
+  --table-accent: #f2d58a;
+}
+[data-theme='azorius'] {
+  --table-tint: #101c33;
+  --table-accent: #e6cf86;
+}
+[data-theme='selesnya'] {
+  --table-tint: #132312;
+  --table-accent: #e8dc8c;
+}
+[data-theme='vaporwave'] {
+  --table-accent: #ff9be6;
+}

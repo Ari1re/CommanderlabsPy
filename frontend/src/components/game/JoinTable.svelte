@@ -3,10 +3,11 @@ Join a game running on another phone: scan its QR code (or paste the
 code), then pick your seat, your name and one of your decks.
 -->
 <script lang="ts">
+  import { app } from '../../lib/store.svelte';
   import { onMount } from 'svelte';
   import { api } from '../../lib/api';
   import { link, isJoinLink } from '../../lib/lan.svelte';
-  import { gameMode, MAX_PLAYERS } from '../../lib/game.svelte';
+  import { gameMode, MAX_PLAYERS, themedColor } from '../../lib/game.svelte';
   import type { DeckSummary } from '../../lib/types';
   import QrScanner from '../QrScanner.svelte';
   import Icon from '../Icon.svelte';
@@ -103,7 +104,7 @@ code), then pick your seat, your name and one of your decks.
     <div class="seats" role="radiogroup" aria-label="Your seat">
       {#each s.players as p (p.id)}
         {@const taken = !!p.device && p.device !== link.me}
-        <button role="radio" aria-checked={seat === p.id} class="seat" style:--pc={p.color} onclick={() => (seat = p.id)}>
+        <button role="radio" aria-checked={seat === p.id} class="seat" style:--pc={themedColor(p.color, app.theme)} onclick={() => (seat = p.id)}>
           <span class="dot"></span>
           <span class="seat-name">{p.name}</span>
           <span class="small muted">{taken ? 'on another phone' : p.device === link.me ? 'your seat' : `${p.life} life`}</span>

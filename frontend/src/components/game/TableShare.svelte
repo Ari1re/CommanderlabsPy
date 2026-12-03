@@ -6,7 +6,7 @@ Lab to join this table and pick their deck, and who has joined.
   import { onMount } from 'svelte';
   import { app } from '../../lib/store.svelte';
   import { copyText } from '../../lib/api';
-  import { game } from '../../lib/game.svelte';
+  import { game, themedColor } from '../../lib/game.svelte';
   import { link } from '../../lib/lan.svelte';
 
   let error = $state<string | null>(null);
@@ -60,7 +60,7 @@ Lab to join this table and pick their deck, and who has joined.
         <ul>
           {#each seats as p (p.id)}
             {@const live = link.guests.some((g) => g.id === p.device)}
-            <li><span class="dot" style:background={p.color}></span>{p.name}{p.deck ? ` · ${p.deck}` : ''}<span class="small" class:off={!live}>{live ? 'connected' : 'not seen lately'}</span></li>
+            <li><span class="dot" style:background={themedColor(p.color, app.theme)}></span>{p.name}{p.deck ? ` · ${p.deck}` : ''}<span class="small" class:off={!live}>{live ? 'connected' : 'not seen lately'}</span></li>
           {/each}
         </ul>
       {:else}

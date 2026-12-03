@@ -29,6 +29,51 @@ export const COUNTERS: CounterDef[] = [
 ];
 
 export const PLAYER_COLORS = ['#c9a45c', '#4f93d6', '#d0605a', '#4fa36a', '#9a76c9', '#d48a3c', '#4fb3b0', '#c96b9e'];
+
+/** Each theme's version of the 8 player colour slots (same order: gold,
+ *  blue, red, green, purple, orange, teal, pink), so a player's colour
+ *  fits the theme while staying easy to tell apart. Players keep the
+ *  default colour of their slot (that's what syncs between devices); each
+ *  device shows its own theme's version. */
+const PLAYER_PALETTES: Record<string, string[]> = {
+  vaporwave: ['#ffd166', '#2ec8ff', '#ff3f6e', '#3fffa8', '#b967ff', '#ff9e4a', '#01e5d8', '#ff71ce'],
+  azorius: ['#d6b45c', '#2a5fb0', '#b84a5a', '#3f8f86', '#6f6cc4', '#c8874a', '#4f9fd0', '#a466a8'],
+  dimir: ['#b9a86a', '#4f86c6', '#a6474f', '#3f8a72', '#7a5fb0', '#b0723e', '#3fa0a8', '#9a5a8a'],
+  rakdos: ['#e0a83a', '#5a7fc0', '#d6402b', '#5a9a4a', '#8e3fa8', '#e2702c', '#3f9c96', '#c8386e'],
+  gruul: ['#d8b04a', '#4f86b0', '#d8402c', '#5fa83c', '#8a5fa0', '#e07a2c', '#4a9a8a', '#b85a6a'],
+  selesnya: ['#d4b24a', '#4f88c0', '#c0584a', '#3f8a4a', '#8a6ab8', '#d08a3a', '#3fa89a', '#c06a90'],
+  orzhov: ['#d9c27a', '#6a86b8', '#b04a4a', '#5a9070', '#8a72b0', '#c09050', '#5a9a9a', '#b07090'],
+  izzet: ['#e8b84a', '#3f7fe0', '#e2603a', '#4aa060', '#9a5fd0', '#f08a2a', '#2ab0c8', '#d85a9a'],
+  golgari: ['#c4a64a', '#4a7a9a', '#a84a3a', '#8fae4a', '#7a5a9a', '#b8783a', '#4a9a7a', '#9a5a7a'],
+  boros: ['#e8b84a', '#4f7fc0', '#d0442c', '#5a9a4a', '#9a5fb0', '#e8782c', '#3fa0a0', '#c8506a'],
+  simic: ['#c9b04a', '#3f86c8', '#c8584a', '#3fb59a', '#7a6ac8', '#d08a3a', '#2ac0c0', '#b86aa0'],
+};
+
+/** Which slot a stored colour is (the nearest default colour, so colours
+ *  from older versions or other devices still map). */
+function colorSlot(hex: string) {
+  const exact = PLAYER_COLORS.indexOf(hex);
+  if (exact >= 0) return exact;
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return -1;
+  const [r, g, b] = rgb(hex);
+  let best = -1;
+  let dist = Infinity;
+  PLAYER_COLORS.forEach((c, i) => {
+    const [r2, g2, b2] = rgb(c);
+    const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < dist) [best, dist] = [i, d];
+  });
+  return best;
+}
+
+/** A player's colour as shown in the current theme. */
+export function themedColor(hex: string | undefined | null, theme: string): string {
+  if (!hex) return 'var(--brass)';
+  const palette = PLAYER_PALETTES[theme];
+  const slot = palette ? colorSlot(hex) : -1;
+  return slot >= 0 ? palette![slot] : hex;
+}
 export const MAX_PLAYERS = 8;
 export const MANA_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'] as const;
 export const CMD_LETHAL = 21;

@@ -17,11 +17,13 @@ Things to work on:
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { cmdLethalOf, game, screen, GAME_MODES, gameMode, LAYOUTS, layoutOf, MANA_COLORS, MAX_PLAYERS, newPlayer, outReason, panelRotation, PLAYER_COLORS, shuffled, variantDecks, type GameRecord, type Layout, type Player, type VariantCard } from '../lib/game.svelte';
+  import { cmdLethalOf, game, screen, GAME_MODES, gameMode, LAYOUTS, layoutOf, MANA_COLORS, MAX_PLAYERS, newPlayer, outReason, panelRotation, PLAYER_COLORS, shuffled, variantDecks, type GameRecord, type Layout, type Player, type VariantCard, themedColor } from '../lib/game.svelte';
   import { link } from '../lib/lan.svelte';
   import type { CardView, DeckSummary } from '../lib/types';
   import { symbolUrl } from '../lib/util';
   import Icon from '../components/Icon.svelte';
+  import ThemeEmblem from '../components/ThemeEmblem.svelte';
+  import { THEMES } from '../lib/themes';
   import PlayerPanel from '../components/game/PlayerPanel.svelte';
   import CountersSheet from '../components/game/CountersSheet.svelte';
   import DiceTray from '../components/game/DiceTray.svelte';
@@ -354,7 +356,11 @@ Things to work on:
     </button>
 
     <button class="hub" class:linked={!!link.role} onclick={() => { game.cmdFrom = null; panel = 'main'; menu = true; }} aria-label="Game menu">
-      <img src="/icon.svg" alt="" width="30" height="30" />
+      {#if app.theme === 'vaporwave' || THEMES.find((t) => t.id === app.theme)?.group === 'Guilds'}
+        <span class="hub-emblem"><ThemeEmblem theme={app.theme} size={28} /></span>
+      {:else}
+        <img src="/icon.svg" alt="" width="30" height="30" />
+      {/if}
       {#if link.role === 'host' && s.players.some((p) => p.device)}<span class="hub-badge" title="Phones joined">{s.players.filter((p) => p.device).length}</span>{/if}
     </button>
 
@@ -527,7 +533,7 @@ Things to work on:
           {#each s.log as e, i (i)}
             {@const p = s.players.find((x) => x.id === e.player)}
             <li>
-              <span class="dot" style:background={p?.color}></span>
+              <span class="dot" style:background={themedColor(p?.color, app.theme)}></span>
               <span class="who">{p?.name}</span>
               <span class="what">{e.text}</span>
               <span class="num muted small">{e.life}</span>
@@ -577,7 +583,7 @@ Things to work on:
       <div class="menu-body">
         <div class="winners">
           {#each s.players as p (p.id)}
-            <button class="winner" class:on={winner === p.id} style:--pc={p.color} onclick={() => (winner = p.id)}>
+            <button class="winner" class:on={winner === p.id} style:--pc={themedColor(p.color, app.theme)} onclick={() => (winner = p.id)}>
               <span class="dot"></span>{p.name}<span class="num small muted">{p.life}</span>
             </button>
           {/each}
@@ -703,7 +709,7 @@ Things to work on:
 
     <ol class="players">
       {#each players.slice(0, teams ? 4 : count) as p, i (i)}
-        <li class="player panel" style:--pc={p.color}>
+        <li class="player panel" style:--pc={themedColor(p.color, app.theme)}>
           {#if teams}<span class="small muted team-tag">Team {i < 2 ? 1 : 2}</span>{/if}
           <div class="p-top">
             <span class="swatch" aria-hidden="true"></span>
@@ -711,7 +717,7 @@ Things to work on:
           </div>
           <div class="colors" role="radiogroup" aria-label="Player {i + 1} color">
             {#each PLAYER_COLORS as c (c)}
-              <button role="radio" aria-checked={p.color === c} aria-label="Color" class="color" style:background={c} onclick={() => (p.color = c)}></button>
+              <button role="radio" aria-checked={p.color === c} aria-label="Color" class="color" style:background={themedColor(c, app.theme)} onclick={() => (p.color = c)}></button>
             {/each}
           </div>
           <div class="p-bottom">
@@ -765,6 +771,11 @@ Things to work on:
 {/if}
 
 <style>
+  .hub-emblem {
+    display: grid;
+    place-items: center;
+    color: var(--table-accent);
+  }
   .head {
     display: grid;
     gap: 0.4rem;
@@ -930,7 +941,7 @@ Things to work on:
     grid-auto-rows: 1fr;
     gap: 6px;
     padding: max(6px, var(--safe-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
-    background: #0d0a12;
+    background: var(--table);
     height: 100vh;
     height: 100dvh;
     overscroll-behavior: none;
@@ -967,8 +978,8 @@ Things to work on:
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    border: 3px solid #0d0a12;
-    background: #1a1622;
+    border: 3px solid var(--table);
+    background: var(--table-2);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
     cursor: pointer;
   }
@@ -986,14 +997,14 @@ Things to work on:
     padding: 0 0.9rem;
     border-radius: 99px;
     border: 1px solid rgba(255, 255, 255, 0.25);
-    background: rgba(13, 10, 18, 0.85);
+    background: color-mix(in srgb, var(--table) 85%, transparent);
     color: #fff;
     font-weight: 700;
     font-size: 0.85rem;
     cursor: pointer;
   }
   .leave:hover {
-    background: #2a2236;
+    background: var(--table-3);
   }
   @media (hover: hover) and (pointer: fine), (min-width: 1000px) {
     .leave {
@@ -1010,8 +1021,8 @@ Things to work on:
     transform: translateX(-50%);
     padding: 0.2rem 0.3rem 0.2rem 0.75rem;
     border-radius: 99px;
-    background: #1a1622;
-    border: 2px solid #0d0a12;
+    background: var(--table-2);
+    border: 2px solid var(--table);
     color: #fff;
     white-space: nowrap;
     font-weight: 700;
@@ -1022,14 +1033,14 @@ Things to work on:
   .pill.over {
     top: calc(50% - 64px);
     padding: 0.1rem 0.7rem;
-    color: #f2d58a;
+    color: var(--table-accent);
     font-size: 0.8rem;
   }
   button.pill {
     min-height: 40px;
     padding: 0 1rem;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
     cursor: pointer;
   }
   .next,
@@ -1038,8 +1049,8 @@ Things to work on:
     padding: 0 0.85rem;
     border: 0;
     border-radius: 99px;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
     font-weight: 700;
     cursor: pointer;
   }
@@ -1058,8 +1069,8 @@ Things to work on:
     gap: 4px;
     padding: 5px;
     border-radius: 99px;
-    background: #1a1622;
-    border: 2px solid #0d0a12;
+    background: var(--table-2);
+    border: 2px solid var(--table);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
     max-width: calc(100vw - 16px);
   }
@@ -1089,9 +1100,9 @@ Things to work on:
     width: 50px;
     height: 50px;
     border-radius: 50%;
-    border: 2px solid #f2d58a;
-    background: rgba(20, 14, 6, 0.9);
-    color: #f2d58a;
+    border: 2px solid var(--table-accent);
+    background: color-mix(in srgb, var(--table) 90%, transparent);
+    color: var(--table-accent);
     font-size: 1.5rem;
     pointer-events: none;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
@@ -1321,7 +1332,7 @@ Things to work on:
     overflow: visible;
   }
   .hub.linked {
-    border-color: #f2d58a;
+    border-color: var(--table-accent);
   }
   .hub-badge {
     position: absolute;
@@ -1333,8 +1344,8 @@ Things to work on:
     height: 20px;
     padding: 0 4px;
     border-radius: 99px;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
     font-size: 0.72rem;
     font-weight: 700;
   }
@@ -1360,9 +1371,9 @@ Things to work on:
     min-height: 32px;
     padding: 0 0.75rem;
     border-radius: 99px;
-    border: 2px solid #0d0a12;
-    background: #1a1622;
-    color: #f2d58a;
+    border: 2px solid var(--table);
+    background: var(--table-2);
+    color: var(--table-accent);
     font-weight: 700;
     font-size: 0.8rem;
     white-space: nowrap;
@@ -1380,8 +1391,8 @@ Things to work on:
     min-height: 26px;
   }
   .spill.warn {
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
   }
   .joined-note {
     margin: 0;

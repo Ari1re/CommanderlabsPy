@@ -3,8 +3,9 @@ One player's area in the Game tracker: life total and the taps that
 change it, with quick access to their counters menu.
 -->
 <script lang="ts">
+  import { app } from '../../lib/store.svelte';
   import { onDestroy } from 'svelte';
-  import { COUNTERS, LOW_LIFE, cmdLethalOf, fmtClock, game, outReason, poisonLethalOf, teamOf, type Player, type Rotation } from '../../lib/game.svelte';
+  import { COUNTERS, LOW_LIFE, cmdLethalOf, fmtClock, game, outReason, poisonLethalOf, teamOf, type Player, type Rotation, themedColor } from '../../lib/game.svelte';
   import { link } from '../../lib/lan.svelte';
   import { artCrop } from '../../lib/util';
   import Icon from '../Icon.svelte';
@@ -217,7 +218,7 @@ change it, with quick access to their counters menu.
   class:attacker={isAttacker}
   class:mine
   data-player={player.id}
-  style:--pc={player.color}
+  style:--pc={themedColor(player.color, app.theme)}
   style:--art={player.image ? `url("${artCrop(player.image)}")` : 'none'}
   aria-label="{player.name}, {player.life} life"
 >
@@ -288,7 +289,7 @@ change it, with quick access to their counters menu.
         <p class="ov-title">{picking === 'monarch' ? '♛ Who becomes the Monarch?' : '⚔ Who has the Initiative?'}</p>
         <div class="ov-list picks">
           {#each s.players as p (p.id)}
-            <button class="pick" class:on={s[picking] === p.id} style:--dc={p.color} onclick={() => give(p.id)}>
+            <button class="pick" class:on={s[picking] === p.id} style:--dc={themedColor(p.color, app.theme)} onclick={() => give(p.id)}>
               <span class="dot"></span><span class="pick-name">{p.name}</span>{#if s[picking] === p.id}<span class="small">has it</span>{/if}
             </button>
           {/each}
@@ -302,7 +303,7 @@ change it, with quick access to their counters menu.
             {#each o.partner ? [0, 1] : [0] as k (k)}
               {@const v = player.cmd[`${o.id}:${k}`] ?? 0}
               <div class="ov-row" class:danger={v >= CMD_LETHAL - 5}>
-                <span class="dot" style:--dc={o.color}></span>
+                <span class="dot" style:--dc={themedColor(o.color, app.theme)}></span>
                 <span class="pick-name">{o.name}{o.partner ? (k ? ' · partner' : ' · cmdr') : ''}</span>
                 <button class="step" aria-label="Less damage from {o.name}" onclick={() => game.changeCmd(player.id, o.id, k as 0 | 1, -1)}>−</button>
                 <span class="val num">{v}</span>
@@ -376,7 +377,7 @@ change it, with quick access to their counters menu.
     background:
       linear-gradient(180deg, rgba(10, 6, 16, 0.2), rgba(10, 6, 16, 0.72)),
       var(--art) center 28% / cover no-repeat,
-      linear-gradient(160deg, color-mix(in srgb, var(--pc) 70%, #1a1622), color-mix(in srgb, var(--pc) 25%, #120e18));
+      linear-gradient(160deg, color-mix(in srgb, var(--pc) 70%, var(--table-2)), color-mix(in srgb, var(--pc) 25%, var(--table)));
   }
   .panel.active {
     box-shadow: inset 0 0 0 3px var(--pc), 0 0 22px color-mix(in srgb, var(--pc) 55%, transparent);
@@ -403,7 +404,7 @@ change it, with quick access to their counters menu.
     filter: saturate(0.6) brightness(0.8);
   }
   .panel.attacker {
-    box-shadow: inset 0 0 0 4px #f2d58a;
+    box-shadow: inset 0 0 0 4px var(--table-accent);
   }
 
   header,
@@ -435,9 +436,9 @@ change it, with quick access to their counters menu.
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    border: 2px solid #f2d58a;
+    border: 2px solid var(--table-accent);
     background: rgba(20, 14, 6, 0.75);
-    color: #f2d58a;
+    color: var(--table-accent);
     font-size: 1.05rem;
     cursor: grab;
     touch-action: none;
@@ -455,13 +456,15 @@ change it, with quick access to their counters menu.
     font-size: 0.9rem;
   }
   .clock.low {
-    background: #b8432e;
+    background: var(--table-danger);
   }
   footer {
     flex-wrap: wrap;
     justify-content: center;
   }
   .name {
+    font-family: var(--display, inherit);
+    letter-spacing: var(--title-spacing, normal);
     flex-basis: 100%;
     min-width: 0;
     text-align: center;
@@ -489,7 +492,7 @@ change it, with quick access to their counters menu.
     background: rgba(255, 255, 255, 0.2);
   }
   .chip.danger {
-    background: #b8432e;
+    background: var(--table-danger);
   }
   .menu-btn {
     display: grid;
@@ -578,8 +581,8 @@ change it, with quick access to their counters menu.
     padding: 0 1rem;
     border: 0;
     border-radius: 99px;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
     font-weight: 700;
     pointer-events: auto;
     cursor: pointer;
@@ -599,7 +602,7 @@ change it, with quick access to their counters menu.
     margin-top: 0.2rem;
     padding: 0.1rem 0.6rem;
     border-radius: 99px;
-    background: #b8432e;
+    background: var(--table-danger);
     font-size: 0.8rem;
     font-weight: 700;
   }
@@ -705,7 +708,7 @@ change it, with quick access to their counters menu.
     cursor: pointer;
   }
   .pick.on {
-    border-color: #f2d58a;
+    border-color: var(--table-accent);
     background: rgba(242, 213, 138, 0.18);
   }
   .pick.none {
@@ -714,8 +717,8 @@ change it, with quick access to their counters menu.
   }
   .pick.cancel {
     border-color: transparent;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
   }
   .ov-row {
     padding: 0 0.3rem 0 0.6rem;
@@ -799,8 +802,8 @@ change it, with quick access to their counters menu.
   }
   .ov-done {
     border: 0;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
   }
   .ov-clear {
     border: 1px solid rgba(255, 255, 255, 0.3);
@@ -868,17 +871,17 @@ change it, with quick access to their counters menu.
     visibility: hidden;
   }
   .panel.mine {
-    box-shadow: inset 0 0 0 3px #f2d58a;
+    box-shadow: inset 0 0 0 3px var(--table-accent);
   }
   .panel.mine.active {
-    box-shadow: inset 0 0 0 3px #f2d58a, 0 0 22px color-mix(in srgb, var(--pc) 55%, transparent);
+    box-shadow: inset 0 0 0 3px var(--table-accent), 0 0 22px color-mix(in srgb, var(--pc) 55%, transparent);
   }
   .you {
     margin-left: 0.4rem;
     padding: 0.05rem 0.45rem;
     border-radius: 99px;
-    background: #f2d58a;
-    color: #14101b;
+    background: var(--table-accent);
+    color: var(--table-on-accent);
     font-size: 0.7rem;
     vertical-align: middle;
   }

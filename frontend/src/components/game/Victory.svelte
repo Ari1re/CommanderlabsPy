@@ -3,7 +3,8 @@ Victory screen: shown when one player (or Two-Headed Giant team) is left.
 Save the game, keep playing (a mistake?) or undo the last change.
 -->
 <script lang="ts">
-  import { game, teamOf } from '../../lib/game.svelte';
+  import { app } from '../../lib/store.svelte';
+  import { game, teamOf, themedColor } from '../../lib/game.svelte';
   import { artCrop } from '../../lib/util';
 
   let {
@@ -27,7 +28,7 @@ Save the game, keep playing (a mistake?) or undo the last change.
   }));
 </script>
 
-<div class="victory" role="dialog" aria-modal="true" aria-label="Game over" style:--pc={p?.color ?? '#c9a45c'} style:--art={p?.image ? `url("${artCrop(p.image)}")` : 'none'}>
+<div class="victory" role="dialog" aria-modal="true" aria-label="Game over" style:--pc={themedColor(p?.color, app.theme)} style:--art={p?.image ? `url("${artCrop(p.image)}")` : 'none'}>
   <div class="bg" aria-hidden="true"></div>
   <div class="confetti" aria-hidden="true">
     {#each PIECES as c, i (i)}
@@ -76,9 +77,9 @@ Save the game, keep playing (a mistake?) or undo the last change.
     position: absolute;
     inset: 0;
     background:
-      radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--pc) 45%, transparent), rgba(8, 5, 12, 0.92) 70%),
+      radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--pc) 45%, transparent), color-mix(in srgb, var(--table) 92%, transparent) 70%),
       var(--art) center / cover no-repeat,
-      #0d0a12;
+      var(--table);
     filter: saturate(1.1);
   }
   .body {
@@ -92,7 +93,7 @@ Save the game, keep playing (a mistake?) or undo the last change.
   }
   .crown {
     font-size: 3.2rem;
-    color: #f2d58a;
+    color: var(--table-accent);
     text-shadow: 0 0 24px rgba(242, 213, 138, 0.8);
     animation: pop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both;
   }

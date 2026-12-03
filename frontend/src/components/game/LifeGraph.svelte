@@ -2,7 +2,8 @@
 Life over the game, one line per player, drawn from the life log.
 -->
 <script lang="ts">
-  import type { GameState } from '../../lib/game.svelte';
+  import { app } from '../../lib/store.svelte';
+  import { themedColor, type GameState } from '../../lib/game.svelte';
 
   let { s }: { s: GameState } = $props();
 
@@ -45,12 +46,12 @@ Life over the game, one line per player, drawn from the life log.
   <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="Life totals over the game">
     <line x1="0" x2={W} y1={series.zero} y2={series.zero} class="zero" />
     {#each series.lines as l (l.p.id)}
-      <path d={l.d} stroke={l.p.color} />
+      <path d={l.d} stroke={themedColor(l.p.color, app.theme)} />
     {/each}
   </svg>
   <figcaption class="small">
     {#each series.lines as l (l.p.id)}
-      <span><i style:background={l.p.color}></i>{l.p.name} <span class="num muted">{l.p.life}</span></span>
+      <span><i style:background={themedColor(l.p.color, app.theme)}></i>{l.p.name} <span class="num muted">{l.p.life}</span></span>
     {/each}
   </figcaption>
 </figure>

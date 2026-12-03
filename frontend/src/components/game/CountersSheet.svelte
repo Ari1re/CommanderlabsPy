@@ -4,8 +4,9 @@ counters (poison, commander tax, custom), commander damage from each
 opponent, their name and the card art behind their panel.
 -->
 <script lang="ts">
+  import { app } from '../../lib/store.svelte';
   import { api } from '../../lib/api';
-  import { COUNTERS, cmdLethalOf, game, poisonLethalOf, type Player, type Rotation } from '../../lib/game.svelte';
+  import { COUNTERS, cmdLethalOf, game, poisonLethalOf, type Player, type Rotation, themedColor } from '../../lib/game.svelte';
   import type { CardView } from '../../lib/types';
   import { artCrop } from '../../lib/util';
   import Icon from '../Icon.svelte';
@@ -56,7 +57,7 @@ opponent, their name and the card art behind their panel.
   }
 </script>
 
-<div class="sheet rot{rotation}" class:sideways={rotation === 90 || rotation === 270} role="dialog" aria-modal="true" aria-label="Menu for {player.name}" style:--pc={player.color}>
+<div class="sheet rot{rotation}" class:sideways={rotation === 90 || rotation === 270} role="dialog" aria-modal="true" aria-label="Menu for {player.name}" style:--pc={themedColor(player.color, app.theme)}>
   <div class="sheet-head">
     <b>{player.name}</b>
     <span class="num life-mini">{player.life} life</span>
@@ -84,7 +85,7 @@ opponent, their name and the card art behind their panel.
       {#each o.partner ? [0, 1] : [0] as k (k)}
         {@const v = player.cmd[`${o.id}:${k}`] ?? 0}
         <div class="row" class:danger={v >= CMD_LETHAL - 5}>
-          <span class="dot" style:background={o.color}></span>
+          <span class="dot" style:background={themedColor(o.color, app.theme)}></span>
           <span class="lbl">{o.name}{o.partner ? (k ? ' · partner' : ' · commander') : ''}</span>
           <button class="step" aria-label="Less damage from {o.name}" onclick={() => game.changeCmd(player.id, o.id, k as 0 | 1, -1)}>−</button>
           <span class="val num">{v}</span>
@@ -169,7 +170,7 @@ opponent, their name and the card art behind their panel.
     z-index: 74;
     display: grid;
     grid-template-rows: auto 1fr;
-    background: #120d1a;
+    background: var(--table-2);
     color: #fff;
     padding: var(--safe-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-top: 4px solid var(--pc);
@@ -220,7 +221,7 @@ opponent, their name and the card art behind their panel.
     border: 0;
     border-radius: 99px;
     background: var(--pc);
-    color: #14101b;
+    color: var(--table-on-accent);
     font-weight: 700;
     cursor: pointer;
   }
@@ -252,7 +253,7 @@ opponent, their name and the card art behind their panel.
   .action.primary {
     background: var(--pc);
     border-color: var(--pc);
-    color: #14101b;
+    color: var(--table-on-accent);
   }
   .group {
     margin: 1rem 0 0.25rem;
@@ -348,7 +349,7 @@ opponent, their name and the card art behind their panel.
   .toggles button[aria-pressed='true'] {
     background: var(--pc);
     border-color: var(--pc);
-    color: #14101b;
+    color: var(--table-on-accent);
   }
   .art {
     display: grid;
@@ -361,7 +362,7 @@ opponent, their name and the card art behind their panel.
     aspect-ratio: 4 / 3;
     border-radius: 10px;
     border: 2px solid transparent;
-    background: #2a2236 center / cover;
+    background: var(--table-3) center / cover;
     cursor: pointer;
     overflow: hidden;
   }
