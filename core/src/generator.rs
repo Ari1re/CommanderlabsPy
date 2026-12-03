@@ -3070,6 +3070,7 @@ for template in relevant_templates
                 + need_bonus(*roles, &role_counts, target_bracket, &intelligence.role_targets)
                 + plan_bonus(card, &primary_tags)
                 + style_needs.bonus(card)
+                - style_needs.curve_penalty(card)
                 - if nonbos.contains_key(&card.name.to_ascii_lowercase()) { 1_000 } else { 0 };
 
             if score > best_score {

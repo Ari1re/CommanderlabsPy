@@ -1,0 +1,6593 @@
+{
+ "version": 1,
+ "styles": [
+  {
+   "name": "Aggro",
+   "aliases": [],
+   "plan": "pressure the table early with cheap creatures and finish with pump or haste",
+   "notes": "Low curve (most spells 1-3 mana), 25+ creatures, haste and anthems; keep removal cheap. Avoid slow card-advantage engines and expensive bombs.",
+   "parts": [
+    {
+     "key": "creatures",
+     "label": "cheap creatures (mana value 3 or less)",
+     "min": 22,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "max_mv": 3
+      }
+     ]
+    },
+    {
+     "key": "push",
+     "label": "haste and pump",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bhaste\\b",
+        "creatures you control get \\+",
+        "double strike"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "reach",
+     "label": "ways to push through",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bflying\\b",
+        "\\btrample\\b",
+        "can't be blocked",
+        "\\bmenace\\b",
+        "\\bshadow\\b|\\bhorsemanship\\b|walk\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 3.0
+  },
+  {
+   "name": "Midrange",
+   "aliases": [],
+   "plan": "trade efficiently, then win with stronger threats and card advantage",
+   "notes": "Balanced curve, efficient creatures with value, 10+ removal, 8+ card draw. Every threat should replace itself or dominate the board.",
+   "parts": [
+    {
+     "key": "threats",
+     "label": "creatures and threats",
+     "min": 22,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "planeswalker"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "removal",
+     "label": "removal",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy target",
+        "exile target (creature|artifact|enchantment|permanent|nonland)",
+        "deals? \\d+ damage to target creature",
+        "target creature gets -\\d"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card advantage",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 3.6
+  },
+  {
+   "name": "Control",
+   "aliases": [],
+   "plan": "answer everything, then win late with a few big threats",
+   "notes": "15+ answers (counterspells and removal), 4+ board wipes, 10+ card draw and only a handful of resilient win conditions.",
+   "parts": [
+    {
+     "key": "answers",
+     "label": "counters and removal",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "counter target"
+       ]
+      },
+      {
+       "text": [
+        "destroy target",
+        "exile target (creature|artifact|enchantment|permanent|nonland)",
+        "deals? \\d+ damage to target creature",
+        "target creature gets -\\d"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wipes",
+     "label": "board wipes",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy all (creatures|nonland|permanents)",
+        "exile all (creatures|nonland)",
+        "all creatures get -\\d",
+        "each creature gets -\\d"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card advantage",
+     "min": 10,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Combo",
+   "aliases": [],
+   "plan": "assemble a compact game-winning combo and protect it",
+   "notes": "Run two or more compact combos with overlapping pieces, 6+ tutors, card draw to dig and protection (counters, hexproof) for the turn you go off. Everything else should buy time.",
+   "parts": [
+    {
+     "key": "tutors",
+     "label": "tutors",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "search your library for (a|an|up to one) (card|creature|artifact|enchantment|instant|sorcery)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw and digging",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      },
+      {
+       "text": [
+        "look at the top"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "protection for the combo",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "counter target"
+       ]
+      },
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Tempo",
+   "aliases": [],
+   "plan": "cheap threats plus cheap interaction keep opponents a step behind",
+   "notes": "Evasive 1-3 mana threats, 12+ cheap counters or bounce, flash where possible; keep the curve low.",
+   "parts": [
+    {
+     "key": "interaction",
+     "label": "cheap counters and bounce",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "counter target",
+        "return target [^.]{0,40}to (its|their) owner's hand"
+       ],
+       "max_mv": 3
+      }
+     ]
+    },
+    {
+     "key": "threats",
+     "label": "cheap evasive threats",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "text": [
+        "\\bflying\\b|can't be blocked|\\bflash\\b"
+       ],
+       "max_mv": 3
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 2.9
+  },
+  {
+   "name": "Ramp",
+   "aliases": [],
+   "plan": "accelerate mana early and land big threats ahead of the table",
+   "notes": "14+ ramp pieces (land ramp in green), card draw to refuel, and 8+ big payoffs (6+ mana) that win when they land.",
+   "parts": [
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "big payoffs (6+ mana)",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "min_mv": 6
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Big Mana",
+   "aliases": [],
+   "plan": "make far more mana than anyone and spend it on X spells and huge threats",
+   "notes": "15+ ramp, mana doublers or untappers, and mana sinks (X spells, activated abilities, 7+ drops).",
+   "parts": [
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "doublers",
+     "label": "mana doublers and untappers",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "add (twice|an additional|that much)",
+        "untap all lands",
+        "tap a land for mana, (add|it produces)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "sinks",
+     "label": "mana sinks",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "cost": [
+        "\\{X\\}"
+       ]
+      },
+      {
+       "min_mv": 7
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Good Stuff",
+   "aliases": [],
+   "plan": "play the strongest cards in the colours and out-value the table",
+   "notes": "No narrow engine: efficient ramp, draw, removal and powerful threats. Judge every card on raw power at the bracket.",
+   "parts": [
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 10,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "removal",
+     "label": "removal",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "destroy target",
+        "exile target (creature|artifact|enchantment|permanent|nonland)",
+        "deals? \\d+ damage to target creature",
+        "target creature gets -\\d"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Toolbox",
+   "aliases": [],
+   "plan": "tutor up the right answer or threat for each situation",
+   "notes": "8+ tutors (creature tutors for a creature toolbox) and a spread of narrow silver bullets they can find.",
+   "parts": [
+    {
+     "key": "tutors",
+     "label": "tutors",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "search your library for (a|an|up to one) [^.]{0,30}card",
+        "put [^.]{0,40}creature card[^.]{0,40}onto the battlefield"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "bullets",
+     "label": "utility answers",
+     "min": 10,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "destroy target",
+        "exile target (creature|artifact|enchantment|permanent|nonland)",
+        "deals? \\d+ damage to target creature",
+        "target creature gets -\\d"
+       ]
+      },
+      {
+       "text": [
+        "counter target"
+       ]
+      },
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Stompy",
+   "aliases": [],
+   "plan": "drop big creatures fast and trample over blockers",
+   "notes": "12+ ramp, 18+ big creatures (5+ mana or trample) and ways to give trample or haste.",
+   "parts": [
+    {
+     "key": "fatties",
+     "label": "big creatures",
+     "min": 18,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 5
+      },
+      {
+       "types": [
+        "creature"
+       ],
+       "keywords": [
+        "Trample"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Zoo",
+   "aliases": [],
+   "plan": "flood the board with efficient creatures and overwhelm",
+   "notes": "25+ efficient creatures at 1-3 mana with good stats, a few pump effects and cheap removal.",
+   "parts": [
+    {
+     "key": "creatures",
+     "label": "efficient creatures (mana value 3 or less)",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "max_mv": 3
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 2.9
+  },
+  {
+   "name": "Weenies",
+   "aliases": [],
+   "plan": "go wide with small creatures and pump them",
+   "notes": "25+ creatures at 1-2 mana, anthems and ways to refill; keep the curve very low.",
+   "parts": [
+    {
+     "key": "creatures",
+     "label": "small creatures (mana value 2 or less)",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "max_mv": 2
+      }
+     ]
+    },
+    {
+     "key": "anthems",
+     "label": "anthems",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "creatures you control get \\+",
+        "other creatures you control get \\+"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 2.5
+  },
+  {
+   "name": "Rock",
+   "aliases": [],
+   "plan": "durable green-black midrange: ramp, removal and value creatures",
+   "notes": "Ramp, recursion and removal in roughly equal measure; resilient value creatures.",
+   "parts": [
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "removal",
+     "label": "removal",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy target",
+        "exile target (creature|artifact|enchantment|permanent|nonland)",
+        "deals? \\d+ damage to target creature",
+        "target creature gets -\\d"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "value",
+     "label": "recursion and value",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "from your graveyard",
+        "cards? in your graveyard",
+        "\\bdelirium\\b|\\bthreshold\\b|\\bescape\\b|\\bflashback\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Creatureless",
+   "aliases": [],
+   "plan": "win without creatures: planeswalkers, enchantments, spells and artifacts",
+   "notes": "No (or almost no) creatures: protect with wipes, win with walkers, enchantments or combos.",
+   "parts": [
+    {
+     "key": "creatures",
+     "label": "creatures (keep to almost none)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      }
+     ],
+     "max": 3
+    },
+    {
+     "key": "engines",
+     "label": "noncreature threats and engines",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "planeswalker",
+        "enchantment",
+        "artifact"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wipes",
+     "label": "board wipes",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy all (creatures|nonland|permanents)",
+        "exile all (creatures|nonland)",
+        "all creatures get -\\d",
+        "each creature gets -\\d"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Tokens",
+   "aliases": [
+    "Go Wide Tokens"
+   ],
+   "plan": "flood the board with tokens, then pump or drain with them",
+   "notes": "15+ token makers (repeatable ones first), 6+ payoffs or anthems, token doublers, and a mass pump or drain to finish.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "token makers",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}tokens?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "token payoffs and anthems",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "creatures you control get \\+",
+        "whenever (a|one or more) (creature )?tokens? (you control )?enters?",
+        "for each creature you control",
+        "tokens you control"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "doublers",
+     "label": "token doublers",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "twice that many|that many plus one|double the number of tokens"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Go Wide",
+   "aliases": [],
+   "plan": "many creatures at once, then one big anthem turn",
+   "notes": "30+ creatures or token makers, 6+ anthems or mass pump, and protection from board wipes.",
+   "parts": [
+    {
+     "key": "bodies",
+     "label": "creatures and token makers",
+     "min": 30,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      },
+      {
+       "text": [
+        "create [^.]{0,50}tokens?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "anthems",
+     "label": "anthems and mass pump",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "creatures you control get \\+",
+        "other creatures you control get \\+"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Aristocrats",
+   "aliases": [],
+   "plan": "sacrifice creatures for value and drain the table",
+   "notes": "4+ free sacrifice outlets, 10+ fodder (tokens, recursive creatures), 6+ death payoffs (drain on death), recursion to loop it.",
+   "parts": [
+    {
+     "key": "outlets",
+     "label": "sacrifice outlets",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice (a|another|an?) (creature|artifact|permanent)[^.]{0,20}:",
+        "sacrifice (any number of|x) creatures"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "fodder",
+     "label": "fodder (tokens and recursive creatures)",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}creature tokens?",
+        "return [^.]{0,30}from your graveyard to the battlefield",
+        "\\bembalm\\b|\\beternalize\\b|\\bpersist\\b|\\bundying\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "death payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever (a|another|one or more) (nontoken )?creatures? (you control )?dies",
+        "whenever you sacrifice",
+        "whenever a creature (an opponent controls|you control) dies"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "if a (creature|card or token|nontoken creature) would (die|be put into a graveyard)[^.]{0,40}exile"
+     ],
+     "why": "exiles creatures instead of letting them die"
+    }
+   ]
+  },
+  {
+   "name": "Sacrifice",
+   "aliases": [],
+   "plan": "sacrifice permanents for value",
+   "notes": "Sacrifice outlets, fodder and payoffs for sacrificing, as in Aristocrats but also artifacts and lands.",
+   "parts": [
+    {
+     "key": "outlets",
+     "label": "sacrifice outlets",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice (a|another|an?) (creature|artifact|permanent|land)[^.]{0,20}:"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "fodder",
+     "label": "fodder",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}creature tokens?",
+        "return [^.]{0,30}from your graveyard to the battlefield",
+        "\\bembalm\\b|\\beternalize\\b|\\bpersist\\b|\\bundying\\b"
+       ]
+      },
+      {
+       "text": [
+        "create [^.]{0,30}(treasure|food|clue)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "sacrifice payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you sacrifice",
+        "whenever [^.]{0,40}dies"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "+1/+1 Counters",
+   "aliases": [
+    "Counters"
+   ],
+   "plan": "grow the board with +1/+1 counters, then swing",
+   "notes": "12+ cards that put counters, 5+ payoffs and doublers (Hardened Scales effects, proliferate), and evasion or trample to finish.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "+1/+1 counter makers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\+1/\\+1 counters?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "counter payoffs and doublers",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b",
+        "with (a|one or more) \\+1/\\+1 counters? on",
+        "for each \\+1/\\+1 counter",
+        "(twice that many|additional|one more) \\+1/\\+1"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Counters Matter",
+   "aliases": [],
+   "plan": "any kind of counters, multiplied",
+   "notes": "Counter makers of every kind, proliferate and doublers.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "counter makers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "put (a|an|two|three|x|\\w+) [^.]{0,20}counters? on",
+        "enters with [^.]{0,20}counters?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "proliferate and doublers",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b",
+        "twice that many [^.]{0,20}counters|additional [^.]{0,20}counter"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "-1/-1 Counters",
+   "aliases": [],
+   "plan": "shrink and kill opposing creatures with -1/-1 counters",
+   "notes": "12+ sources of -1/-1 counters (wither, infect), proliferate, and payoffs for creatures dying.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "-1/-1 counter sources",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "-1/-1 counters?",
+        "\\bwither\\b",
+        "\\binfect\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "proliferate and payoffs",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b",
+        "whenever [^.]{0,40}-1/-1 counter"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Proliferate",
+   "aliases": [],
+   "plan": "multiply every counter on the board",
+   "notes": "8+ proliferate effects and 10+ cards that use counters (+1/+1, loyalty, poison, charge).",
+   "parts": [
+    {
+     "key": "proliferate",
+     "label": "proliferate",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "counters",
+     "label": "counter users",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "counters? on",
+        "\\bloyalty\\b",
+        "\\btoxic\\b|\\binfect\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Reanimator",
+   "aliases": [],
+   "plan": "fill the graveyard, then bring back huge threats early",
+   "notes": "6+ enablers (entomb, discard, self-mill), 6+ reanimation spells, 5+ big targets worth cheating in; graveyard protection is a plus.",
+   "parts": [
+    {
+     "key": "enablers",
+     "label": "ways to fill the graveyard",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      },
+      {
+       "text": [
+        "discard (a|two|that) cards?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "reanimate",
+     "label": "reanimation",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "(return|put) [^.]{0,40}creature cards? from (a|your|an opponent's) graveyard (on)?to the battlefield",
+        "\\bunearth\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "targets",
+     "label": "big reanimation targets",
+     "min": 5,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 6
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "if a card (or token )?would be put into a graveyard from anywhere",
+      "exile all (cards from all )?graveyards"
+     ],
+     "why": "exiles graveyards, including yours"
+    }
+   ]
+  },
+  {
+   "name": "Graveyard",
+   "aliases": [],
+   "plan": "use the graveyard as a second hand",
+   "notes": "Self-mill, recursion and payoffs for cards in the graveyard.",
+   "parts": [
+    {
+     "key": "enablers",
+     "label": "self-mill and discard",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "graveyard payoffs and recursion",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "from your graveyard",
+        "cards? in your graveyard",
+        "\\bdelirium\\b|\\bthreshold\\b|\\bescape\\b|\\bflashback\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "if a card (or token )?would be put into a graveyard from anywhere"
+     ],
+     "why": "exiles graveyards, including yours"
+    }
+   ]
+  },
+  {
+   "name": "Self-Mill",
+   "aliases": [],
+   "plan": "mill yourself and profit from the graveyard",
+   "notes": "10+ self-mill effects and 8+ payoffs that use cards in the graveyard.",
+   "parts": [
+    {
+     "key": "mill",
+     "label": "self-mill",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "graveyard payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "from your graveyard",
+        "cards? in your graveyard",
+        "\\bdelirium\\b|\\bthreshold\\b|\\bescape\\b|\\bflashback\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "if a card (or token )?would be put into a graveyard from anywhere"
+     ],
+     "why": "exiles graveyards, including yours"
+    }
+   ]
+  },
+  {
+   "name": "Dredge",
+   "aliases": [],
+   "plan": "replace draws with dredge and loop the graveyard",
+   "notes": "Dredge cards, discard outlets and graveyard payoffs.",
+   "parts": [
+    {
+     "key": "dredge",
+     "label": "dredge and self-mill",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Dredge"
+       ]
+      },
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "graveyard payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "from your graveyard",
+        "cards? in your graveyard",
+        "\\bdelirium\\b|\\bthreshold\\b|\\bescape\\b|\\bflashback\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Spellslinger",
+   "aliases": [
+    "Spells"
+   ],
+   "plan": "chain instants and sorceries into payoff triggers",
+   "notes": "25+ instants and sorceries (many cheap, many cantrips), 6+ payoffs for casting them, cost reducers and copy effects.",
+   "parts": [
+    {
+     "key": "spells",
+     "label": "instants and sorceries",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "spell payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cast (an instant|a sorcery|an instant or sorcery|a noncreature)",
+        "\\bmagecraft\\b",
+        "\\bprowess\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "engines",
+     "label": "cost reducers and copiers",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "instant and sorcery spells you cast cost",
+        "copy (target|that) (instant|sorcery|spell)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "can't cast more than one spell"
+     ],
+     "why": "limits everyone to one spell a turn"
+    }
+   ]
+  },
+  {
+   "name": "Storm",
+   "aliases": [],
+   "plan": "cast many cheap spells in one turn and finish with a storm payoff",
+   "notes": "Rituals, cost reducers and 20+ cheap spells, card draw to chain, and a storm or cast-count finisher.",
+   "parts": [
+    {
+     "key": "cheap",
+     "label": "cheap spells (2 mana or less)",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ],
+       "max_mv": 2
+      },
+      {
+       "types": [
+        "artifact"
+       ],
+       "max_mv": 1
+      }
+     ]
+    },
+    {
+     "key": "rituals",
+     "label": "rituals and cost reducers",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ],
+       "text": [
+        "add \\{"
+       ]
+      },
+      {
+       "text": [
+        "spells you cast cost \\{\\d\\} less"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "storm payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Storm"
+       ]
+      },
+      {
+       "text": [
+        "for each (other )?spell (you've )?cast",
+        "whenever you cast [^.]{0,40}(second|third)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "can't cast more than one spell"
+     ],
+     "why": "limits everyone to one spell a turn"
+    }
+   ]
+  },
+  {
+   "name": "Spell Copy",
+   "aliases": [],
+   "plan": "copy your best spells",
+   "notes": "10+ copy effects and 20+ instants and sorceries worth copying.",
+   "parts": [
+    {
+     "key": "copy",
+     "label": "copy effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "copy (target|that|it|those)",
+        "\\bcasualty\\b|\\breplicate\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "spells",
+     "label": "instants and sorceries",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Prowess",
+   "aliases": [],
+   "plan": "noncreature spells pump your creatures",
+   "notes": "8+ prowess or cast triggers and 22+ cheap instants and sorceries.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "prowess and cast triggers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Prowess"
+       ]
+      },
+      {
+       "text": [
+        "whenever you cast a noncreature spell",
+        "\\bmagecraft\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "spells",
+     "label": "instants and sorceries",
+     "min": 22,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 2.9
+  },
+  {
+   "name": "Cantrips",
+   "aliases": [],
+   "plan": "cheap spells that replace themselves",
+   "notes": "15+ cantrips at 1-2 mana and payoffs for casting spells or drawing.",
+   "parts": [
+    {
+     "key": "cantrips",
+     "label": "cheap cantrips",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "sorcery"
+       ],
+       "text": [
+        "draw a card"
+       ],
+       "max_mv": 2
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "spell or draw payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cast (an instant|a noncreature)",
+        "whenever you draw"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Counterspells",
+   "aliases": [],
+   "plan": "hold up counters and control the stack",
+   "notes": "14+ counterspells, card draw, flash threats.",
+   "parts": [
+    {
+     "key": "counters",
+     "label": "counterspells",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "counter target"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Voltron",
+   "aliases": [],
+   "plan": "suit up one creature and win with commander damage",
+   "notes": "10+ equipment or auras that grow a creature, 6+ protection (hexproof, indestructible), evasion, and ways to cheat out equip costs.",
+   "parts": [
+    {
+     "key": "gear",
+     "label": "equipment and auras that grow a creature",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "equipped creature gets",
+        "enchanted creature gets",
+        "\\bequip\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "protection",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "evasion",
+     "label": "evasion",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bflying\\b",
+        "\\btrample\\b",
+        "can't be blocked",
+        "\\bmenace\\b",
+        "\\bshadow\\b|\\bhorsemanship\\b|walk\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Equipment",
+   "aliases": [],
+   "plan": "equip your creatures for value and damage",
+   "notes": "14+ equipment, payoffs for equipping (cheap equip, equip triggers), creatures to carry them.",
+   "parts": [
+    {
+     "key": "equipment",
+     "label": "equipment",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "equipment"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "equip payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever [^.]{0,40}becomes equipped",
+        "equip abilities you activate cost",
+        "attach (target|an?) equipment",
+        "for each equipment"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Cheerios",
+   "aliases": [],
+   "plan": "cheap equipment and cast triggers",
+   "notes": "12+ equipment that cost 0-1 and payoffs for casting them.",
+   "parts": [
+    {
+     "key": "equipment",
+     "label": "0-1 mana equipment",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "equipment"
+       ],
+       "max_mv": 1
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "equipment-cast payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cast an (artifact|equipment)",
+        "equipment spells"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Auras",
+   "aliases": [],
+   "plan": "enchant your creatures and grow them",
+   "notes": "14+ auras, payoffs for auras (Sram, Light-Paws effects) and protection.",
+   "parts": [
+    {
+     "key": "auras",
+     "label": "auras",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "aura"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "aura payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cast an aura",
+        "aura spells",
+        "enchanted (creature|permanent)s? you control",
+        "for each aura"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "protection",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Enchantress",
+   "aliases": [
+    "Enchantments"
+   ],
+   "plan": "draw off every enchantment and lock or overrun the table",
+   "notes": "22+ enchantments, 4+ enchantress draw engines, enchantment-based removal and protection.",
+   "parts": [
+    {
+     "key": "enchantments",
+     "label": "enchantments",
+     "min": 22,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "enchantment"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "enchantress payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cast an enchantment",
+        "\\bconstellation\\b",
+        "enchantment spells? you cast"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Artifacts",
+   "aliases": [],
+   "plan": "build an artifact board that feeds its payoffs",
+   "notes": "25+ artifacts, 6+ payoffs (cost reducers, artifact triggers), recursion for artifacts.",
+   "parts": [
+    {
+     "key": "artifacts",
+     "label": "artifacts",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "artifact"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "artifact payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever (an|another|one or more) artifacts?",
+        "for each artifact you control",
+        "artifacts you control"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "activated abilities of artifacts[^.]{0,30}can't be activated"
+     ],
+     "why": "shuts off your own artifacts"
+    }
+   ]
+  },
+  {
+   "name": "Affinity",
+   "aliases": [],
+   "plan": "artifacts that make your spells cheaper",
+   "notes": "25+ artifacts and cards with affinity, improvise or artifact cost reduction.",
+   "parts": [
+    {
+     "key": "artifacts",
+     "label": "artifacts",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "artifact"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "reducers",
+     "label": "affinity and improvise",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Affinity",
+        "Improvise"
+       ]
+      },
+      {
+       "text": [
+        "costs \\{1\\} less[^.]{0,40}for each artifact"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Mana Rocks",
+   "aliases": [],
+   "plan": "accelerate with artifacts that make mana",
+   "notes": "14+ mana rocks and payoffs for artifacts.",
+   "parts": [
+    {
+     "key": "rocks",
+     "label": "mana rocks",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "artifact"
+       ],
+       "text": [
+        "\\{t\\}: add"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Vehicles",
+   "aliases": [],
+   "plan": "crew powerful vehicles",
+   "notes": "10+ vehicles, creatures with good power to crew, and crew payoffs.",
+   "parts": [
+    {
+     "key": "vehicles",
+     "label": "vehicles",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "vehicle"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "crew",
+     "label": "crew enablers and payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bcrew\\b",
+        "becomes crewed|crews? a vehicle|vehicles you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Treasure",
+   "aliases": [],
+   "plan": "make Treasure and spend or sacrifice it",
+   "notes": "12+ Treasure makers, 4+ payoffs for sacrificing artifacts or Treasure.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "Treasure makers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "Treasure payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever (you sacrifice|[^.]{0,30}treasure)",
+        "sacrifice an artifact",
+        "artifacts? you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Food",
+   "aliases": [],
+   "plan": "make Food and profit from it",
+   "notes": "10+ Food makers and payoffs for Food or gaining life.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "Food makers",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bfood\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "Food payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice a food",
+        "whenever [^.]{0,30}food",
+        "whenever you gain life"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Clues",
+   "aliases": [],
+   "plan": "investigate and draw from Clues",
+   "notes": "10+ Clue makers and payoffs for sacrificing artifacts or drawing.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "Clue makers",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\binvestigate\\b",
+        "\\bclue\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "Clue payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice an artifact|whenever you sacrifice a clue|whenever you draw"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Blood",
+   "aliases": [],
+   "plan": "make Blood tokens and loot",
+   "notes": "8+ Blood makers and discard payoffs.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "Blood makers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bblood token"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "discard payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever you discard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Eggs",
+   "aliases": [],
+   "plan": "cheap artifacts that sacrifice themselves, looped with recursion",
+   "notes": "10+ cheap self-sacrificing artifacts and 4+ ways to recur them.",
+   "parts": [
+    {
+     "key": "eggs",
+     "label": "self-sacrificing artifacts",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "artifact"
+       ],
+       "text": [
+        "sacrifice (~|this artifact|it)[^.]{0,30}: ",
+        "\\{\\d*\\}?,? ?\\{t\\}, sacrifice"
+       ],
+       "max_mv": 3
+      }
+     ]
+    },
+    {
+     "key": "recursion",
+     "label": "artifact recursion",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "return [^.]{0,30}artifact cards? from your graveyard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Landfall",
+   "aliases": [],
+   "plan": "make extra land drops to trigger landfall every turn",
+   "notes": "8+ landfall payoffs, 8+ extra land drops or land ramp, fetch lands and land recursion.",
+   "parts": [
+    {
+     "key": "triggers",
+     "label": "landfall payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\blandfall\\b",
+        "whenever a land (you control )?enters"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "ramp",
+     "label": "extra land drops and land ramp",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "put [^.]{0,30}land cards? [^.]{0,30}onto the battlefield",
+        "play an additional land|play two additional lands",
+        "you may play lands from"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Lands Matter",
+   "aliases": [
+    "Lands"
+   ],
+   "plan": "lands as a resource: extra drops, recursion and land payoffs",
+   "notes": "10+ land payoffs (landfall, lands in graveyard), extra land drops, utility lands and land recursion.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "land payoffs",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\blandfall\\b",
+        "whenever a land",
+        "lands? you control",
+        "for each land you control",
+        "land cards? (in|from) your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "drops",
+     "label": "extra land drops and land ramp",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "play an additional land",
+        "you may play lands from",
+        "put [^.]{0,30}land cards? [^.]{0,30}onto the battlefield"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Land Destruction",
+   "aliases": [],
+   "plan": "destroy lands and win from a better position",
+   "notes": "8+ land destruction, 12+ ramp so you recover first, and threats to close.",
+   "parts": [
+    {
+     "key": "ld",
+     "label": "land destruction",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy (target|all|each) [^.]{0,20}lands?",
+        "sacrifices? (a|two|all) lands?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "ramp",
+     "label": "ramp to recover first",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Land Animation",
+   "aliases": [],
+   "plan": "turn lands into creatures",
+   "notes": "6+ land animators and land-count payoffs.",
+   "parts": [
+    {
+     "key": "animate",
+     "label": "land animators",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "lands? (you control )?(becomes?|are) [^.]{0,30}creatures?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "lands",
+     "label": "land payoffs",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\blandfall\\b",
+        "lands you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Lifegain",
+   "aliases": [],
+   "plan": "gain life repeatedly and turn each gain into a threat",
+   "notes": "12+ repeatable life gain sources, 6+ payoffs (whenever you gain life), and a way to close.",
+   "parts": [
+    {
+     "key": "gain",
+     "label": "life gain",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "gain (\\d+|x|that much) life",
+        "\\blifelink\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "life gain payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you gain life"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "players can't gain life"
+     ],
+     "why": "stops your own life gain"
+    }
+   ]
+  },
+  {
+   "name": "Lifedrain",
+   "aliases": [],
+   "plan": "drain each opponent a little at a time",
+   "notes": "12+ drain effects and payoffs for opponents losing life.",
+   "parts": [
+    {
+     "key": "drain",
+     "label": "drain effects",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "each opponent loses \\d+ life",
+        "loses? \\d+ life and you gain"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "life loss and gain payoffs",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever (an opponent loses life|you gain life)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Group Slug",
+   "aliases": [],
+   "plan": "damage every opponent at once until they're all dead",
+   "notes": "15+ effects that hurt every opponent (or every player while you stay ahead), and life gain or protection to survive.",
+   "parts": [
+    {
+     "key": "slug",
+     "label": "symmetric or each-opponent damage",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "each opponent loses",
+        "damage to each (opponent|player)",
+        "each player loses",
+        "whenever an opponent (draws|casts|gains)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Burn",
+   "aliases": [],
+   "plan": "burn the table out",
+   "notes": "15+ direct damage effects, damage doublers, and repeatable damage engines.",
+   "parts": [
+    {
+     "key": "burn",
+     "label": "direct damage",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "deals? (\\d+|x) damage to (any target|each opponent|target player|target opponent|each player)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "doublers",
+     "label": "damage boosters",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "would deal damage[^.]{0,40}(double|plus|instead)",
+        "deals double"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Pingers",
+   "aliases": [],
+   "plan": "repeatable small damage",
+   "notes": "8+ repeatable damage sources and damage payoffs.",
+   "parts": [
+    {
+     "key": "pingers",
+     "label": "repeatable damage",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\{t\\}: [^.]{0,30}deals \\d+ damage",
+        "deals 1 damage to (any target|each opponent)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Self-Damage",
+   "aliases": [],
+   "plan": "hurt yourself for power",
+   "notes": "10+ cards that cost life or damage you, and payoffs for losing life.",
+   "parts": [
+    {
+     "key": "costs",
+     "label": "life payments and self-damage",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "deals \\d+ damage to you",
+        "you lose \\d+ life",
+        "pay \\d+ life"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "life-loss payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever you lose life",
+        "deals damage to you"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Mill",
+   "aliases": [],
+   "plan": "empty every library",
+   "notes": "12+ mill effects aimed at opponents and mill payoffs.",
+   "parts": [
+    {
+     "key": "mill",
+     "label": "mill effects",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "(target|each) (player|opponent) mills",
+        "put the top [^.]{0,30}into (their|his or her) graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "mill payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever (an opponent|a player) mills",
+        "cards? (are )?put into an opponent's graveyard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Wheels",
+   "aliases": [],
+   "plan": "make everyone draw and punish every card",
+   "notes": "6+ wheels, 4+ draw punishers (whenever an opponent draws), and no-maximum-hand-size effects.",
+   "parts": [
+    {
+     "key": "wheels",
+     "label": "wheels",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "each player (discards|shuffles) (their|his or her) hand",
+        "draws? seven cards"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "draw punishers",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever an opponent draws",
+        "whenever a player draws"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "can't draw more than one card"
+     ],
+     "why": "limits draws, including yours"
+    }
+   ]
+  },
+  {
+   "name": "Card Draw",
+   "aliases": [],
+   "plan": "out-draw the table",
+   "notes": "15+ card draw effects and payoffs for drawing.",
+   "parts": [
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "draw payoffs",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever you draw"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "hand",
+     "label": "hand size support",
+     "min": 1,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "no maximum hand size"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Discard",
+   "aliases": [],
+   "plan": "strip opponents' hands",
+   "notes": "10+ effects that make opponents discard and payoffs for it.",
+   "parts": [
+    {
+     "key": "discard",
+     "label": "discard effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "(each opponent|target opponent|target player|each player) discards"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "discard payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever an opponent discards",
+        "for each card (in|missing from) [^.]{0,30}hand"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Self-Discard",
+   "aliases": [],
+   "plan": "discard on purpose for value",
+   "notes": "10+ discard outlets and 6+ payoffs (madness, graveyard value).",
+   "parts": [
+    {
+     "key": "outlets",
+     "label": "discard outlets",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "discard (a|two) cards?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "discard payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Madness"
+       ]
+      },
+      {
+       "text": [
+        "whenever you discard",
+        "from your graveyard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Madness",
+   "aliases": [],
+   "plan": "discard madness cards to cast them cheap",
+   "notes": "10+ madness cards and 8+ discard outlets.",
+   "parts": [
+    {
+     "key": "madness",
+     "label": "madness cards",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Madness"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "outlets",
+     "label": "discard outlets",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "discard (a|two) cards?"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Looting",
+   "aliases": [],
+   "plan": "draw then discard every turn",
+   "notes": "12+ looting and rummaging effects and discard payoffs.",
+   "parts": [
+    {
+     "key": "loot",
+     "label": "looting",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "draw (a|two) cards?, then discard",
+        "discard (a|two) cards?, then draw"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Blink",
+   "aliases": [
+    "Flicker"
+   ],
+   "plan": "reuse enter-the-battlefield effects over and over",
+   "notes": "8+ blink effects, 15+ creatures with strong enter effects, and enter-trigger doublers.",
+   "parts": [
+    {
+     "key": "blink",
+     "label": "blink effects",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "exile [^.]{0,60}(then )?return (it|them|that card|those cards) to the battlefield"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "etb",
+     "label": "creatures with enter effects",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "when(ever)? [^.]{0,40} enters"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "doublers",
+     "label": "enter-trigger doublers",
+     "min": 1,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "triggers an additional time"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "(don't|doesn't) cause abilities to trigger"
+     ],
+     "why": "stops enter triggers, including yours"
+    }
+   ]
+  },
+  {
+   "name": "ETB",
+   "aliases": [],
+   "plan": "creatures whose enter effects carry the game",
+   "notes": "20+ creatures with enter effects, ways to re-trigger them (blink, bounce), and doublers.",
+   "parts": [
+    {
+     "key": "etb",
+     "label": "creatures with enter effects",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "when(ever)? [^.]{0,40} enters"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "reuse",
+     "label": "blink, bounce and doublers",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "exile [^.]{0,60}return (it|them)",
+        "triggers an additional time",
+        "return target [^.]{0,30}you control to its owner's hand"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": [
+    {
+     "text": [
+      "(don't|doesn't) cause abilities to trigger"
+     ],
+     "why": "stops enter triggers, including yours"
+    }
+   ]
+  },
+  {
+   "name": "LTB Effects",
+   "aliases": [],
+   "plan": "value when permanents leave",
+   "notes": "10+ leaves-the-battlefield effects and ways to make things leave.",
+   "parts": [
+    {
+     "key": "ltb",
+     "label": "leave-the-battlefield effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "leaves the battlefield"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Clones",
+   "aliases": [],
+   "plan": "copy the best creatures on the table",
+   "notes": "10+ clone effects and strong enter effects to copy.",
+   "parts": [
+    {
+     "key": "clones",
+     "label": "clones",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "copy of",
+        "becomes? a copy"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Theft",
+   "aliases": [],
+   "plan": "steal and cast your opponents' cards",
+   "notes": "12+ steal effects (gain control, cast from their library or exile) and sacrifice outlets for borrowed creatures.",
+   "parts": [
+    {
+     "key": "steal",
+     "label": "steal effects",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "gain control of",
+        "you may cast (spells|cards|it) [^.]{0,40}(opponent|exiled)",
+        "cast [^.]{0,30}spells? your opponents own",
+        "from among cards exiled with"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "outlets",
+     "label": "ways to use stolen cards",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "sacrifice (a|another) (creature|permanent)[^.]{0,20}:"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Donate",
+   "aliases": [],
+   "plan": "give opponents your worst permanents",
+   "notes": "5+ donate or exchange effects and 5+ permanents that hurt their controller.",
+   "parts": [
+    {
+     "key": "donate",
+     "label": "donate effects",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "target (opponent|player) gains control",
+        "exchange control"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "gifts",
+     "label": "permanents that hurt their controller",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "at the beginning of your upkeep, (you lose|sacrifice)",
+        "you can't win the game|you lose the game"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Group Hug",
+   "aliases": [],
+   "plan": "give everyone resources and win with the advantage",
+   "notes": "8+ symmetric gifts (each player draws or ramps), ways to profit more than anyone, and a finisher.",
+   "parts": [
+    {
+     "key": "hugs",
+     "label": "symmetric gifts",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "each player (draws|may draw|may put|gains|adds|creates)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "ways to profit more",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever (a|an) (player|opponent) (draws|casts)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Politics",
+   "aliases": [],
+   "plan": "make deals and steer the table",
+   "notes": "8+ voting, monarch, goad and choice effects; protection so you're never the target.",
+   "parts": [
+    {
+     "key": "politics",
+     "label": "political effects",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bvote\\b|council's dilemma|will of the council",
+        "\\bmonarch\\b|\\bgoad\\b",
+        "each opponent may",
+        "tempting offer"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Voting",
+   "aliases": [],
+   "plan": "council votes",
+   "notes": "6+ vote cards and vote payoffs.",
+   "parts": [
+    {
+     "key": "vote",
+     "label": "vote cards",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bvote"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Monarch",
+   "aliases": [],
+   "plan": "become and stay the monarch",
+   "notes": "4+ monarch or initiative cards and defences to keep it (pillow fort, blockers).",
+   "parts": [
+    {
+     "key": "monarch",
+     "label": "monarch and initiative",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmonarch\\b",
+        "\\binitiative\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "defence",
+     "label": "defences",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "can't attack you",
+        "\\bdefender\\b",
+        "prevent all combat damage",
+        "\\bvigilance\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Forced Combat",
+   "aliases": [
+    "Goad"
+   ],
+   "plan": "make opponents attack each other",
+   "notes": "10+ goad and must-attack effects, and protection so attacks go elsewhere.",
+   "parts": [
+    {
+     "key": "goad",
+     "label": "goad and forced attacks",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bgoad",
+        "attacks? each combat if able",
+        "must attack"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "fort",
+     "label": "deterrents",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "can't attack you"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Pillow Fort",
+   "aliases": [],
+   "plan": "make attacking you a bad idea, then win slowly",
+   "notes": "8+ attack deterrents (taxes, fogs, blockers) and a slow inevitable win.",
+   "parts": [
+    {
+     "key": "fort",
+     "label": "attack deterrents",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "can't attack you",
+        "pays? \\{\\d\\} for each creature[^.]{0,30}attacking you",
+        "prevent all combat damage",
+        "attacks you"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Turbo Fog",
+   "aliases": [],
+   "plan": "fog every combat and win another way",
+   "notes": "10+ fogs and attack deterrents, card draw, and an alternate win.",
+   "parts": [
+    {
+     "key": "fogs",
+     "label": "fogs",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "prevent all combat damage",
+        "can't attack (you|this turn)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 10,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Prison",
+   "aliases": [
+    "Stax"
+   ],
+   "plan": "lock the table down, then win while they can't answer",
+   "notes": "10+ lock pieces (taxes, untap limits, land hate, 'opponents can't'), one-sided locks or ways to break symmetry (recursive fodder for sacrifice locks), protection for the lock, and 3+ ways to win once it's in place. Prefer asymmetric locks; avoid locks that shut off your own commander.",
+   "parts": [
+    {
+     "key": "locks",
+     "label": "lock pieces",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "theme": "Prison"
+      }
+     ]
+    },
+    {
+     "key": "breakers",
+     "label": "symmetry breakers and one-sided locks",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "(your )?opponents (can't|control)|each opponent (can't|sacrifices)",
+        "return [^.]{0,30}from your graveyard to the battlefield",
+        "you may cast [^.]{0,40}from your graveyard",
+        "create [^.]{0,30}tokens?",
+        "untap (all|target|each|up to)",
+        "spells you cast cost|abilities you activate cost"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "protection for the lock",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      },
+      {
+       "text": [
+        "counter target"
+       ]
+      },
+      {
+       "text": [
+        "can't be countered"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Hatebears",
+   "aliases": [],
+   "plan": "cheap creatures that tax and lock opponents",
+   "notes": "12+ 1-3 mana creatures with stax effects, plus anthems or equipment to attack with them.",
+   "parts": [
+    {
+     "key": "bears",
+     "label": "stax creatures (mana value 3 or less)",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "max_mv": 3,
+       "theme": "Prison"
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": [],
+   "curve_max": 3.0
+  },
+  {
+   "name": "Extra Combats",
+   "aliases": [],
+   "plan": "take extra combat phases",
+   "notes": "5+ extra combat effects, 6+ attack triggers, and haste.",
+   "parts": [
+    {
+     "key": "combats",
+     "label": "extra combats",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "additional combat",
+        "extra combat"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "triggers",
+     "label": "attack triggers",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever [^.]{0,40}attacks"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "haste",
+     "label": "haste",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "keywords": [
+        "Haste"
+       ]
+      },
+      {
+       "text": [
+        "\\bhaste\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Attack Triggers",
+   "aliases": [],
+   "plan": "value every time you attack",
+   "notes": "14+ attack triggers and haste or extra combats.",
+   "parts": [
+    {
+     "key": "triggers",
+     "label": "attack triggers",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever [^.]{0,40}attacks"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "haste",
+     "label": "haste and extra combats",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bhaste\\b",
+        "additional combat"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Extra Turns",
+   "aliases": [],
+   "plan": "take extra turns until you win",
+   "notes": "6+ extra turn spells, ways to recur or copy them, and a finisher.",
+   "parts": [
+    {
+     "key": "turns",
+     "label": "extra turns",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "extra turn"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "recur",
+     "label": "recursion and copies",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "return [^.]{0,30}(instant|sorcery) cards? from your graveyard",
+        "copy target (instant|sorcery)"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wincons",
+     "label": "ways to win",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "finisher": true
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Infect",
+   "aliases": [],
+   "plan": "win with poison counters",
+   "notes": "15+ infect or toxic creatures and spells, proliferate, evasion and pump.",
+   "parts": [
+    {
+     "key": "infect",
+     "label": "infect and toxic",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Infect",
+        "Toxic"
+       ]
+      },
+      {
+       "text": [
+        "\\binfect\\b|\\btoxic\\b|poison counters?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "proliferate",
+     "label": "proliferate",
+     "min": 5,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "pump",
+     "label": "pump and evasion",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bflying\\b",
+        "\\btrample\\b",
+        "can't be blocked",
+        "\\bmenace\\b",
+        "\\bshadow\\b|\\bhorsemanship\\b|walk\\b"
+       ]
+      },
+      {
+       "text": [
+        "target creature gets \\+"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Commander Matters",
+   "aliases": [],
+   "plan": "the commander is the engine",
+   "notes": "8+ cards that care about or protect your commander.",
+   "parts": [
+    {
+     "key": "commander",
+     "label": "commander payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "your commander",
+        "commanders? you control",
+        "command zone"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "protection",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bhexproof\\b",
+        "\\bshroud\\b",
+        "\\bindestructible\\b",
+        "protection from"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Legends",
+   "aliases": [],
+   "plan": "legendary permanents matter",
+   "notes": "25+ legendary cards and payoffs for legends or historic spells.",
+   "parts": [
+    {
+     "key": "legends",
+     "label": "legendary cards",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "legendary"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "legendary payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "legendary (creature |permanent |)spells?",
+        "\\bhistoric\\b",
+        "legendary creatures? you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Historic",
+   "aliases": [],
+   "plan": "artifacts, legends and sagas trigger historic payoffs",
+   "notes": "Historic cards (artifacts, legendaries, sagas) and historic payoffs.",
+   "parts": [
+    {
+     "key": "historic",
+     "label": "historic cards",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "artifact",
+        "legendary",
+        "saga"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "historic payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bhistoric\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Chaos",
+   "aliases": [],
+   "plan": "random effects that make every game different",
+   "notes": "10+ random or chaotic effects and ways to benefit more than anyone.",
+   "parts": [
+    {
+     "key": "chaos",
+     "label": "chaos effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\brandom",
+        "flip a coin",
+        "exchange control",
+        "shuffles? [^.]{0,30}into [^.]{0,20}library",
+        "roll a d"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Coin Flip",
+   "aliases": [],
+   "plan": "flip coins and win them",
+   "notes": "10+ coin flip cards and flip payoffs.",
+   "parts": [
+    {
+     "key": "flips",
+     "label": "coin flips",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "flip a coin"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "flip payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "win (a|the) (coin )?flip"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Die Roll",
+   "aliases": [],
+   "plan": "roll dice for effects",
+   "notes": "10+ die roll cards and roll payoffs.",
+   "parts": [
+    {
+     "key": "dice",
+     "label": "die rolls",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "roll a d|roll (one|two|a) (d\\d+|di(c)?e)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "X Spells",
+   "aliases": [],
+   "plan": "big X spells fuelled by lots of mana",
+   "notes": "12+ X spells, ramp, and X payoffs.",
+   "parts": [
+    {
+     "key": "x",
+     "label": "X spells",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "cost": [
+        "\\{X\\}"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "ramp",
+     "label": "ramp",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "add \\{",
+        "add (one|two|three) mana",
+        "search your library for [^.]{0,40}lands? cards?[^.]{0,40}(onto the battlefield|put (it|them) onto)",
+        "create (a|two) treasure"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Planeswalkers",
+   "aliases": [
+    "Superfriends"
+   ],
+   "plan": "protect the walkers and ride their ultimates",
+   "notes": "12+ planeswalkers, proliferate and loyalty support, board protection.",
+   "parts": [
+    {
+     "key": "walkers",
+     "label": "planeswalkers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "planeswalker"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "support",
+     "label": "proliferate and loyalty support",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bproliferate\\b",
+        "loyalty"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "protect",
+     "label": "board protection",
+     "min": 4,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "can't attack you",
+        "prevent all combat damage",
+        "destroy all creatures"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Cascade",
+   "aliases": [
+    "Discover"
+   ],
+   "plan": "cast spells for free off cascade and discover",
+   "notes": "10+ cascade or discover cards and a curve full of good things to hit.",
+   "parts": [
+    {
+     "key": "cascade",
+     "label": "cascade and discover",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Cascade",
+        "Discover"
+       ]
+      },
+      {
+       "text": [
+        "\\bcascade\\b|\\bdiscover\\b",
+        "cast [^.]{0,40}without paying"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Populate",
+   "aliases": [],
+   "plan": "copy your best tokens",
+   "notes": "12+ token makers and 5+ populate effects.",
+   "parts": [
+    {
+     "key": "makers",
+     "label": "token makers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}tokens?"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "populate",
+     "label": "populate",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bpopulate\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Birthing Pod",
+   "aliases": [],
+   "plan": "chain creatures up the curve with pod effects",
+   "notes": "4+ pod effects and 20+ creatures with enter effects at every mana value.",
+   "parts": [
+    {
+     "key": "pods",
+     "label": "pod effects",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice [^.]{0,30}creature[^.]{0,60}search your library for a creature card with mana value",
+        "\\bbirthing\\b|\\bprototype\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "etb",
+     "label": "creatures with enter effects",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "text": [
+        "when(ever)? [^.]{0,40} enters"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Energy",
+   "aliases": [],
+   "plan": "make energy and spend it",
+   "notes": "12+ energy makers and spenders.",
+   "parts": [
+    {
+     "key": "energy",
+     "label": "energy cards",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\{e\\}|energy counter"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Toughness Matters",
+   "aliases": [],
+   "plan": "fight with toughness instead of power",
+   "notes": "6+ toughness-matters payoffs and 15+ high-toughness creatures or defenders.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "toughness payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "toughness rather than",
+        "equal to its toughness",
+        "assigns combat damage equal to its toughness"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "walls",
+     "label": "defenders and high-toughness creatures",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Defender"
+       ]
+      },
+      {
+       "text": [
+        "\\bdefender\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Defenders",
+   "aliases": [],
+   "plan": "defenders that attack or ping",
+   "notes": "12+ defenders and 4+ payoffs that let them matter.",
+   "parts": [
+    {
+     "key": "defenders",
+     "label": "defenders",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Defender"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "defender payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "defender can attack",
+        "toughness rather than",
+        "creatures? with defender"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Topdeck",
+   "aliases": [],
+   "plan": "know and control the top of your library",
+   "notes": "10+ top-of-library manipulation and payoffs.",
+   "parts": [
+    {
+     "key": "top",
+     "label": "top-of-library effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "top of your library",
+        "look at the top",
+        "\\bscry\\b",
+        "\\bmiracle\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Modified Creatures",
+   "aliases": [],
+   "plan": "equipped, enchanted and countered creatures",
+   "notes": "15+ ways to modify creatures and payoffs.",
+   "parts": [
+    {
+     "key": "mods",
+     "label": "modifiers",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "equipped creature",
+        "enchanted creature",
+        "\\+1/\\+1 counter"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "modified payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmodified\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Sagas",
+   "aliases": [],
+   "plan": "chapter by chapter value",
+   "notes": "10+ sagas and lore payoffs.",
+   "parts": [
+    {
+     "key": "sagas",
+     "label": "sagas",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "saga"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "saga payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "lore counter"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Cycling",
+   "aliases": [],
+   "plan": "cycle cards for value",
+   "notes": "15+ cycling cards and 4+ cycling payoffs.",
+   "parts": [
+    {
+     "key": "cycling",
+     "label": "cycling cards",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Cycling"
+       ]
+      },
+      {
+       "text": [
+        "\\bcycling\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "cycling payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever you cycle",
+        "whenever you discard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Activated Abilities",
+   "aliases": [],
+   "plan": "abilities you activate again and again",
+   "notes": "Cards with strong activated abilities and ways to copy, cheapen or untap them.",
+   "parts": [
+    {
+     "key": "abilities",
+     "label": "activated abilities",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "(?m)^[^\\n]*\\{[^}]*\\}[^\\n]*: "
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "ability payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "activated abilities [^.]{0,30}cost",
+        "copy target activated",
+        "untap target"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Anthems",
+   "aliases": [],
+   "plan": "pump the whole team",
+   "notes": "8+ anthems and 28+ creatures.",
+   "parts": [
+    {
+     "key": "anthems",
+     "label": "anthems",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "creatures you control get \\+",
+        "other creatures you control get \\+"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "creatures",
+     "label": "creatures",
+     "min": 28,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Tap / Untap",
+   "aliases": [],
+   "plan": "tap and untap permanents for value",
+   "notes": "12+ tap or untap effects and payoffs.",
+   "parts": [
+    {
+     "key": "tap",
+     "label": "tap and untap effects",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "(untap|tap) target",
+        "untap all"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "tap payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever [^.]{0,30}becomes (tapped|untapped)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Morph",
+   "aliases": [],
+   "plan": "face-down creatures that flip for surprise value",
+   "notes": "15+ morph, disguise, manifest or cloak cards and face-down payoffs.",
+   "parts": [
+    {
+     "key": "morph",
+     "label": "face-down cards",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Morph",
+        "Megamorph",
+        "Disguise",
+        "Manifest",
+        "Cloak"
+       ]
+      },
+      {
+       "text": [
+        "face down|face-down"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "face-down payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "turned face up",
+        "face-down creatures? you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Devotion",
+   "aliases": [],
+   "plan": "count coloured pips for big payoffs",
+   "notes": "Many permanents heavy in your colour's pips and 4+ devotion payoffs.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "devotion payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bdevotion\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "permanents",
+     "label": "nonland permanents",
+     "min": 40,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "artifact",
+        "enchantment",
+        "planeswalker"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Unblockable",
+   "aliases": [],
+   "plan": "creatures that can't be blocked hit for value",
+   "notes": "10+ unblockable or evasive creatures and 8+ combat-damage triggers.",
+   "parts": [
+    {
+     "key": "evasion",
+     "label": "unblockable creatures",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "can't be blocked"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "combat-damage triggers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "whenever [^.]{0,40}deals combat damage to a player"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Saboteurs",
+   "aliases": [],
+   "plan": "connect and trigger",
+   "notes": "12+ combat-damage triggers and 10+ evasion.",
+   "parts": [
+    {
+     "key": "triggers",
+     "label": "combat-damage triggers",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "deals combat damage to a player"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "evasion",
+     "label": "evasion",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bflying\\b",
+        "\\btrample\\b",
+        "can't be blocked",
+        "\\bmenace\\b",
+        "\\bshadow\\b|\\bhorsemanship\\b|walk\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Flying",
+   "aliases": [],
+   "plan": "an air force",
+   "notes": "20+ fliers and flying payoffs.",
+   "parts": [
+    {
+     "key": "fliers",
+     "label": "fliers",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "keywords": [
+        "Flying"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "flying payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "creatures? (you control )?with flying",
+        "flying creatures you control"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Flash",
+   "aliases": [],
+   "plan": "play at instant speed",
+   "notes": "15+ flash cards and payoffs or flash enablers.",
+   "parts": [
+    {
+     "key": "flash",
+     "label": "flash cards",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Flash"
+       ]
+      },
+      {
+       "types": [
+        "instant"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "enablers",
+     "label": "flash enablers",
+     "min": 2,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "as though (it|they) had flash"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Flashback",
+   "aliases": [],
+   "plan": "cast spells again from the graveyard",
+   "notes": "10+ flashback, jump-start, escape or retrace cards and self-mill.",
+   "parts": [
+    {
+     "key": "flashback",
+     "label": "graveyard-cast cards",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Flashback",
+        "Jump-start",
+        "Escape",
+        "Retrace",
+        "Harmonize"
+       ]
+      },
+      {
+       "text": [
+        "cast [^.]{0,40}from your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "mill",
+     "label": "self-mill",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Ninjutsu",
+   "aliases": [],
+   "plan": "sneak ninjas in with evasive creatures",
+   "notes": "8+ ninjutsu cards and 10+ cheap evasive creatures.",
+   "parts": [
+    {
+     "key": "ninjas",
+     "label": "ninjutsu",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Ninjutsu"
+       ]
+      },
+      {
+       "text": [
+        "\\bninjutsu\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "evasion",
+     "label": "cheap evasive creatures",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "text": [
+        "\\bflying\\b|can't be blocked"
+       ],
+       "max_mv": 2
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Mutate",
+   "aliases": [],
+   "plan": "stack mutate creatures",
+   "notes": "12+ mutate cards and non-Human targets.",
+   "parts": [
+    {
+     "key": "mutate",
+     "label": "mutate cards",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Mutate"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Snow",
+   "aliases": [],
+   "plan": "snow permanents and payoffs",
+   "notes": "20+ snow permanents (including snow lands) and snow payoffs.",
+   "parts": [
+    {
+     "key": "snow",
+     "label": "snow permanents",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "snow"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "snow payoffs",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bsnow\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Aikido",
+   "aliases": [],
+   "plan": "turn opponents' attacks and spells against them",
+   "notes": "10+ redirect, reflect and fog effects.",
+   "parts": [
+    {
+     "key": "aikido",
+     "label": "redirect and reflect effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "redirect",
+        "change the target",
+        "that much damage to",
+        "prevent all combat damage"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Fight",
+   "aliases": [],
+   "plan": "fight with big creatures",
+   "notes": "10+ fight effects and 12+ big creatures.",
+   "parts": [
+    {
+     "key": "fight",
+     "label": "fight effects",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bfights?\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "big",
+     "label": "big creatures",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 5
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Haste",
+   "aliases": [],
+   "plan": "everything attacks right away",
+   "notes": "15+ haste sources.",
+   "parts": [
+    {
+     "key": "haste",
+     "label": "haste",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Haste"
+       ]
+      },
+      {
+       "text": [
+        "\\bhaste\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Bounce",
+   "aliases": [],
+   "plan": "return permanents to hand",
+   "notes": "12+ bounce effects and enter-the-battlefield value to rebuy.",
+   "parts": [
+    {
+     "key": "bounce",
+     "label": "bounce",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "return target [^.]{0,40}to (its|their) owner's hand"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Multicolor Matters",
+   "aliases": [],
+   "plan": "multicolored spells and payoffs",
+   "notes": "Many multicolored cards and payoffs for them.",
+   "parts": [
+    {
+     "key": "multi",
+     "label": "multicolored cards",
+     "min": 25,
+     "core": true,
+     "any": [
+      {
+       "multicolor": true
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "multicolor payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "multicolored",
+        "for each colou?r"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Impulse Draw",
+   "aliases": [],
+   "plan": "exile the top and play it",
+   "notes": "12+ impulse draw effects.",
+   "parts": [
+    {
+     "key": "impulse",
+     "label": "impulse draw",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "exile the top [^.]{0,40}(you may|until)[^.]{0,30}(play|cast)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Scry",
+   "aliases": [],
+   "plan": "scry and profit",
+   "notes": "12+ scry effects and scry payoffs.",
+   "parts": [
+    {
+     "key": "scry",
+     "label": "scry",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bscry\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "scry payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "whenever you scry"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Surveil",
+   "aliases": [],
+   "plan": "surveil and use the graveyard",
+   "notes": "10+ surveil effects and graveyard payoffs.",
+   "parts": [
+    {
+     "key": "surveil",
+     "label": "surveil",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bsurveil\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "graveyard payoffs",
+     "min": 6,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "from your graveyard",
+        "cards? in your graveyard",
+        "\\bdelirium\\b|\\bthreshold\\b|\\bescape\\b|\\bflashback\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Power Matters",
+   "aliases": [
+    "Power"
+   ],
+   "plan": "big power wins",
+   "notes": "8+ power payoffs and 15+ high-power creatures.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "power payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "power \\d+ or greater",
+        "greatest power",
+        "equal to (its|that creature's) power",
+        "total power"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "big",
+     "label": "big creatures",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 5
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Party",
+   "aliases": [],
+   "plan": "a full party of Cleric, Rogue, Warrior and Wizard",
+   "notes": "20+ party creatures and 4+ party payoffs.",
+   "parts": [
+    {
+     "key": "party",
+     "label": "party creatures",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\b(cleric|rogue|warrior|wizard)\\b"
+       ],
+       "types": [
+        "creature"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "party payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bparty\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "The Ring",
+   "aliases": [],
+   "plan": "the Ring tempts you",
+   "notes": "6+ Ring cards.",
+   "parts": [
+    {
+     "key": "ring",
+     "label": "the Ring tempts you",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "the ring tempts you"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Fling",
+   "aliases": [],
+   "plan": "throw big creatures at faces",
+   "notes": "4+ fling effects and 12+ big creatures.",
+   "parts": [
+    {
+     "key": "fling",
+     "label": "fling effects",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "sacrifice (a|another) creature[^.]{0,40}damage equal to (its|the sacrificed creature's) power"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "big",
+     "label": "big creatures",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 5
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Polymorph",
+   "aliases": [],
+   "plan": "turn tokens into your one huge creature",
+   "notes": "4+ polymorph effects, very few creatures, and token makers.",
+   "parts": [
+    {
+     "key": "poly",
+     "label": "polymorph effects",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "reveal cards from the top of your library until you reveal a (noncreature )?creature card",
+        "\\bpolymorph\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "tokens",
+     "label": "token makers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}tokens?"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Sneak Attack",
+   "aliases": [],
+   "plan": "put huge creatures into play from hand",
+   "notes": "6+ cheat-into-play effects and 10+ huge creatures.",
+   "parts": [
+    {
+     "key": "cheat",
+     "label": "cheat-into-play effects",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "put [^.]{0,40}creature card from your hand onto the battlefield"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "big",
+     "label": "huge creatures",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "min_mv": 7
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Explore",
+   "aliases": [],
+   "plan": "explore every turn",
+   "notes": "10+ explore cards.",
+   "parts": [
+    {
+     "key": "explore",
+     "label": "explore",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bexplores?\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Convoke",
+   "aliases": [],
+   "plan": "tap creatures to cast spells",
+   "notes": "10+ convoke cards and 20+ creatures or tokens.",
+   "parts": [
+    {
+     "key": "convoke",
+     "label": "convoke",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Convoke"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "bodies",
+     "label": "creatures and tokens",
+     "min": 20,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      },
+      {
+       "text": [
+        "create [^.]{0,50}tokens?"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Adventures",
+   "aliases": [],
+   "plan": "creatures with adventures",
+   "notes": "12+ adventure cards and adventure payoffs.",
+   "parts": [
+    {
+     "key": "adventures",
+     "label": "adventure cards",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "adventure"
+       ]
+      },
+      {
+       "text": [
+        "\\badventure\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Time Counters",
+   "aliases": [],
+   "plan": "suspend and time counters",
+   "notes": "8+ suspend or time-counter cards.",
+   "parts": [
+    {
+     "key": "time",
+     "label": "time-counter cards",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Suspend"
+       ]
+      },
+      {
+       "text": [
+        "time counters?"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Hand Size",
+   "aliases": [],
+   "plan": "big hand, big payoffs",
+   "notes": "8+ hand-size payoffs and 12+ card draw.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "hand-size payoffs",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "no maximum hand size",
+        "for each card in your hand",
+        "cards in your hand"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "draw",
+     "label": "card draw",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "draw (two|three|four|x|\\w+) cards",
+        "whenever [^.]{0,60}draw a card",
+        "draw a card for each"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Indestructible",
+   "aliases": [],
+   "plan": "indestructible board, then wipe",
+   "notes": "12+ indestructible sources and 4+ board wipes.",
+   "parts": [
+    {
+     "key": "indestructible",
+     "label": "indestructible",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bindestructible\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "wipes",
+     "label": "board wipes",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "destroy all (creatures|nonland|permanents)",
+        "exile all (creatures|nonland)",
+        "all creatures get -\\d",
+        "each creature gets -\\d"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Enrage",
+   "aliases": [],
+   "plan": "damage your own creatures for value",
+   "notes": "8+ enrage creatures and 5+ ways to damage them.",
+   "parts": [
+    {
+     "key": "enrage",
+     "label": "enrage and damage triggers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\benrage\\b",
+        "whenever [^.]{0,30}is dealt damage"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "pingers",
+     "label": "ways to damage your creatures",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "damage to each creature",
+        "deals \\d+ damage to (any target|target creature)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Mana Dorks",
+   "aliases": [],
+   "plan": "creatures that make mana",
+   "notes": "15+ mana creatures.",
+   "parts": [
+    {
+     "key": "dorks",
+     "label": "mana creatures",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "text": [
+        "add \\{|add one mana"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Exalted",
+   "aliases": [],
+   "plan": "attack alone with exalted bonuses",
+   "notes": "10+ exalted cards.",
+   "parts": [
+    {
+     "key": "exalted",
+     "label": "exalted",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Exalted"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Transform",
+   "aliases": [
+    "Day / Night"
+   ],
+   "plan": "double-faced cards that flip",
+   "notes": "12+ transform or daybound cards.",
+   "parts": [
+    {
+     "key": "transform",
+     "label": "transforming cards",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\btransforms?\\b|\\bdaybound\\b|\\bdisturb\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Heroic",
+   "aliases": [],
+   "plan": "target your own creatures for triggers",
+   "notes": "8+ heroic creatures and 12+ cheap spells that target them.",
+   "parts": [
+    {
+     "key": "heroic",
+     "label": "heroic and target triggers",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Heroic"
+       ]
+      },
+      {
+       "text": [
+        "whenever you cast a spell that targets"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "spells",
+     "label": "cheap targeting spells",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "instant",
+        "aura"
+       ],
+       "text": [
+        "target creature"
+       ],
+       "max_mv": 2
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Kicker",
+   "aliases": [],
+   "plan": "kick spells for more",
+   "notes": "12+ kicker cards and kicker payoffs.",
+   "parts": [
+    {
+     "key": "kicker",
+     "label": "kicker cards",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Kicker",
+        "Multikicker"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Hellbent",
+   "aliases": [],
+   "plan": "play from an empty hand",
+   "notes": "6+ hellbent payoffs and ways to empty your hand.",
+   "parts": [
+    {
+     "key": "payoffs",
+     "label": "empty-hand payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "no cards in hand|\\bhellbent\\b"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "dump",
+     "label": "ways to empty the hand",
+     "min": 8,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "discard (your hand|a card)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Miracles",
+   "aliases": [],
+   "plan": "cast miracles off the top",
+   "notes": "6+ miracle cards and 8+ top-of-library manipulation.",
+   "parts": [
+    {
+     "key": "miracles",
+     "label": "miracles",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Miracle"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "top",
+     "label": "top manipulation",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "top of your library",
+        "\\bscry\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Exploit",
+   "aliases": [],
+   "plan": "exploit your creatures for value",
+   "notes": "8+ exploit cards and 10+ fodder.",
+   "parts": [
+    {
+     "key": "exploit",
+     "label": "exploit",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Exploit"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "fodder",
+     "label": "fodder",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "create [^.]{0,50}creature tokens?",
+        "return [^.]{0,30}from your graveyard to the battlefield",
+        "\\bembalm\\b|\\beternalize\\b|\\bpersist\\b|\\bundying\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Modal Spells",
+   "aliases": [],
+   "plan": "modal spells for flexibility",
+   "notes": "15+ modal spells and payoffs.",
+   "parts": [
+    {
+     "key": "modal",
+     "label": "modal spells",
+     "min": 15,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "choose (one|two|three|one or more)"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Curses",
+   "aliases": [],
+   "plan": "curse your opponents",
+   "notes": "10+ curses and curse payoffs.",
+   "parts": [
+    {
+     "key": "curses",
+     "label": "curses",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "curse"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "curse payoffs",
+     "min": 3,
+     "core": false,
+     "any": [
+      {
+       "text": [
+        "\\bcurse"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Foretell",
+   "aliases": [],
+   "plan": "foretell cards for later",
+   "notes": "12+ foretell cards.",
+   "parts": [
+    {
+     "key": "foretell",
+     "label": "foretell",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Foretell"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Shrines",
+   "aliases": [],
+   "plan": "stack shrines",
+   "notes": "8+ shrines.",
+   "parts": [
+    {
+     "key": "shrines",
+     "label": "shrines",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "shrine"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Deserts",
+   "aliases": [],
+   "plan": "deserts and desert payoffs",
+   "notes": "8+ deserts and payoffs.",
+   "parts": [
+    {
+     "key": "deserts",
+     "label": "deserts",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "desert"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "desert payoffs",
+     "min": 3,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bdesert"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Guildgates",
+   "aliases": [],
+   "plan": "gates and gate payoffs",
+   "notes": "10+ gates and 4+ gate payoffs.",
+   "parts": [
+    {
+     "key": "gates",
+     "label": "gates",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "gate"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "payoffs",
+     "label": "gate payoffs",
+     "min": 4,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bgates?\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Battles",
+   "aliases": [],
+   "plan": "battles and battle payoffs",
+   "notes": "8+ battles.",
+   "parts": [
+    {
+     "key": "battles",
+     "label": "battles",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "battle"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Rooms",
+   "aliases": [],
+   "plan": "rooms and unlocking doors",
+   "notes": "8+ rooms.",
+   "parts": [
+    {
+     "key": "rooms",
+     "label": "rooms",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "room"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Lure",
+   "aliases": [],
+   "plan": "force blocks",
+   "notes": "5+ lure effects.",
+   "parts": [
+    {
+     "key": "lure",
+     "label": "lure effects",
+     "min": 5,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "must be blocked",
+        "all creatures able to block"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Stun",
+   "aliases": [],
+   "plan": "stun counters keep threats tapped",
+   "notes": "6+ stun-counter cards.",
+   "parts": [
+    {
+     "key": "stun",
+     "label": "stun counters",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "stun counter"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Phasing",
+   "aliases": [],
+   "plan": "phase permanents in and out",
+   "notes": "8+ phasing cards.",
+   "parts": [
+    {
+     "key": "phasing",
+     "label": "phasing",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bphases? (in|out)\\b|\\bphasing\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Delirium",
+   "aliases": [],
+   "plan": "four card types in the graveyard",
+   "notes": "6+ delirium payoffs and 8+ self-mill of varied card types.",
+   "parts": [
+    {
+     "key": "delirium",
+     "label": "delirium payoffs",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bdelirium\\b",
+        "card types among cards in your graveyard"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "mill",
+     "label": "self-mill",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\bmills?\\b",
+        "\\bsurveil\\b",
+        "put the top [^.]{0,30}into your graveyard",
+        "\\bdredge\\b",
+        "put [^.]{0,40}into your graveyard"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Landwalk",
+   "aliases": [],
+   "plan": "unblockable through landwalk",
+   "notes": "8+ landwalk cards.",
+   "parts": [
+    {
+     "key": "landwalk",
+     "label": "landwalk",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\b\\w+walk\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Menace",
+   "aliases": [],
+   "plan": "menace beats",
+   "notes": "10+ menace sources.",
+   "parts": [
+    {
+     "key": "menace",
+     "label": "menace",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Menace"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Deathtouch",
+   "aliases": [],
+   "plan": "deathtouch everywhere",
+   "notes": "12+ deathtouch sources and pingers.",
+   "parts": [
+    {
+     "key": "deathtouch",
+     "label": "deathtouch",
+     "min": 12,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Deathtouch"
+       ]
+      },
+      {
+       "text": [
+        "\\bdeathtouch\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Reach",
+   "aliases": [],
+   "plan": "reach creatures",
+   "notes": "10+ reach creatures.",
+   "parts": [
+    {
+     "key": "reach",
+     "label": "reach",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Reach"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Amass",
+   "aliases": [],
+   "plan": "amass a big army",
+   "notes": "8+ amass cards.",
+   "parts": [
+    {
+     "key": "amass",
+     "label": "amass",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Amass"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Modular",
+   "aliases": [],
+   "plan": "modular artifact creatures",
+   "notes": "10+ modular cards.",
+   "parts": [
+    {
+     "key": "modular",
+     "label": "modular",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Modular"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Connive",
+   "aliases": [],
+   "plan": "connive for value",
+   "notes": "8+ connive cards.",
+   "parts": [
+    {
+     "key": "connive",
+     "label": "connive",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "keywords": [
+        "Connive"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Lessons",
+   "aliases": [],
+   "plan": "learn lessons",
+   "notes": "6+ learn cards and lessons.",
+   "parts": [
+    {
+     "key": "lessons",
+     "label": "learn and lessons",
+     "min": 6,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "\\blearn\\b",
+        "\\blesson\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Dungeon",
+   "aliases": [],
+   "plan": "venture into the dungeon",
+   "notes": "8+ venture or initiative cards.",
+   "parts": [
+    {
+     "key": "venture",
+     "label": "venture and initiative",
+     "min": 8,
+     "core": true,
+     "any": [
+      {
+       "text": [
+        "venture into the dungeon",
+        "\\binitiative\\b"
+       ]
+      }
+     ]
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Lurrus Companion",
+   "aliases": [],
+   "plan": "every permanent costs 2 or less",
+   "notes": "Lurrus's rule: each permanent card has mana value 2 or less.",
+   "parts": [
+    {
+     "key": "over",
+     "label": "permanents over 2 mana (none allowed)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "artifact",
+        "enchantment",
+        "planeswalker",
+        "battle"
+       ],
+       "min_mv": 3
+      }
+     ],
+     "max": 0
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Keruga Companion",
+   "aliases": [],
+   "plan": "every nonland card costs 3 or more",
+   "notes": "Keruga's rule: each nonland card has mana value 3 or greater.",
+   "parts": [
+    {
+     "key": "under",
+     "label": "nonland cards under 3 mana (none allowed)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "artifact",
+        "enchantment",
+        "planeswalker",
+        "instant",
+        "sorcery",
+        "battle"
+       ],
+       "max_mv": 2
+      }
+     ],
+     "max": 0
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Obosh Companion",
+   "aliases": [],
+   "plan": "only odd mana values",
+   "notes": "Obosh's rule: each nonland card has an odd mana value.",
+   "parts": [
+    {
+     "key": "even",
+     "label": "even mana value nonland cards (none allowed)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "artifact",
+        "enchantment",
+        "planeswalker",
+        "instant",
+        "sorcery",
+        "battle"
+       ],
+       "parity": "even"
+      }
+     ],
+     "max": 0
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Gyruda Companion",
+   "aliases": [],
+   "plan": "only even mana values",
+   "notes": "Gyruda's rule: each nonland card has an even mana value.",
+   "parts": [
+    {
+     "key": "odd",
+     "label": "odd mana value nonland cards (none allowed)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature",
+        "artifact",
+        "enchantment",
+        "planeswalker",
+        "instant",
+        "sorcery",
+        "battle"
+       ],
+       "parity": "odd"
+      }
+     ],
+     "max": 0
+    }
+   ],
+   "avoid": []
+  },
+  {
+   "name": "Kaheera Companion",
+   "aliases": [],
+   "plan": "only Cats, Elementals, Nightmares, Dinosaurs and Beasts",
+   "notes": "Kaheera's rule: every creature is a Cat, Elemental, Nightmare, Dinosaur or Beast.",
+   "parts": [
+    {
+     "key": "other",
+     "label": "other creature types (none allowed)",
+     "min": 0,
+     "core": false,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ],
+       "exclude": [
+        "\\b(cat|elemental|nightmare|dinosaur|beast)s?\\b"
+       ]
+      }
+     ],
+     "max": 0
+    }
+   ],
+   "avoid": []
+  }
+ ]
+}

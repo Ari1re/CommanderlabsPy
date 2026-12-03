@@ -2108,6 +2108,19 @@ impl BuildBrief {
     /// The play-style section of the briefing.
     pub fn play_style_rule(&self) -> String {
         let styles = self.play_styles.join(" + ");
+        // Each style's ruleset (playstyles.json): the parts it needs, its
+        // limits and what to avoid. The app tests the finished deck
+        // against these, so the model should build to them.
+        let rules: Vec<String> = self.play_styles.iter().map(|s| crate::playstyle::profile_for(s).brief()).collect();
+        let rules = if rules.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nPLAY STYLE RULES (the app tests the finished deck against these: every core part must be there, \
+                 restrictions are hard limits):\n- {}",
+                rules.join("\n- ")
+            )
+        };
         if self.play_styles.is_empty() {
             "not chosen yet; the app will settle it.".into()
         } else if self.styles_from_player {
@@ -2115,10 +2128,10 @@ impl BuildBrief {
                 "the player chose {styles}. This is a requirement, not a suggestion: build a {styles} deck. Every card \
                  that isn't support (ramp, card draw, interaction, board wipes, protection) must play {styles}. Don't \
                  switch to, add or blend in other strategies, even ones this commander is famous for, and don't \
-                 suggest other play styles."
+                 suggest other play styles.{rules}"
             )
         } else {
-            format!("{styles} (chosen by the app because the player didn't pick any).")
+            format!("{styles} (chosen by the app because the player didn't pick any).{rules}")
         }
     }
 

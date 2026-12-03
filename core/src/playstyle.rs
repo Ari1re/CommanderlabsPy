@@ -37,53 +37,183 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// One part a play style needs.
-pub struct Component {
-    pub key: &'static str,
-    pub label: &'static str,
-    /// How many the deck should have.
-    pub min: u32,
-    /// The engine doesn't run without at least one in play.
-    pub core: bool,
-    matcher: Matcher,
+/// The rulesets for EDHREC's play style tags, from `core/data/playstyles.json`
+/// (written by `scripts/playstyles.py`; edit them there).
+static RULESETS: std::sync::LazyLock<Vec<StyleDef>> = std::sync::LazyLock::new(|| {
+    #[derive(Deserialize)]
+    struct File {
+        styles: Vec<StyleDef>,
+    }
+    serde_json::from_str::<File>(include_str!("../data/playstyles.json"))
+        .expect("core/data/playstyles.json is valid")
+        .styles
+});
+
+#[derive(Debug, Clone, Deserialize)]
+struct StyleDef {
+    name: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    plan: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    curve_max: Option<f64>,
+    parts: Vec<PartDef>,
+    #[serde(default)]
+    avoid: Vec<AvoidDef>,
 }
 
-enum Matcher {
-    /// Rules-text (or type-line) patterns, case-insensitive.
-    Text(Vec<Regex>),
-    /// A type-line word (Instant, Equipment…), plus optional text patterns.
-    Type(Vec<&'static str>, Vec<Regex>),
-    /// The style's own rules-text matcher (fallback profiles).
-    Theme(ThemeMatcher),
-    /// Big creatures (mana value 6+) or cards that end the game.
-    Finisher,
-    /// A creature type: creatures of that type.
-    Typal(String),
+#[derive(Debug, Clone, Deserialize)]
+struct PartDef {
+    key: String,
+    label: String,
+    min: u32,
+    core: bool,
+    #[serde(default)]
+    max: Option<u32>,
+    any: Vec<AltDef>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct AltDef {
+    #[serde(default)]
+    text: Vec<String>,
+    #[serde(default)]
+    types: Vec<String>,
+    #[serde(default)]
+    keywords: Vec<String>,
+    #[serde(default)]
+    cost: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<String>,
+    min_mv: Option<f64>,
+    max_mv: Option<f64>,
+    parity: Option<String>,
+    #[serde(default)]
+    multicolor: bool,
+    theme: Option<String>,
+    #[serde(default)]
+    finisher: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AvoidDef {
+    #[serde(default)]
+    text: Vec<String>,
+    #[serde(default)]
+    types: Vec<String>,
+    why: String,
+}
+
+/// One way a card can fill a part: every field given must match.
+struct Alt {
+    text: Vec<Regex>,
+    types: Vec<String>,
+    keywords: Vec<String>,
+    cost: Vec<Regex>,
+    exclude: Vec<Regex>,
+    min_mv: Option<f64>,
+    max_mv: Option<f64>,
+    parity: Option<bool>,
+    multicolor: bool,
+    theme: Option<ThemeMatcher>,
+    finisher: bool,
+    typal: Option<String>,
+}
+
+impl Alt {
+    fn from_def(d: &AltDef) -> Self {
+        Alt {
+            text: res(&d.text.iter().map(String::as_str).collect::<Vec<_>>()),
+            types: d.types.iter().map(|t| t.to_ascii_lowercase()).collect(),
+            keywords: d.keywords.iter().map(|k| k.to_ascii_lowercase()).collect(),
+            cost: res(&d.cost.iter().map(String::as_str).collect::<Vec<_>>()),
+            exclude: res(&d.exclude.iter().map(String::as_str).collect::<Vec<_>>()),
+            min_mv: d.min_mv,
+            max_mv: d.max_mv,
+            parity: d.parity.as_deref().map(|p| p == "odd"),
+            multicolor: d.multicolor,
+            theme: d.theme.as_deref().map(ThemeMatcher::new),
+            finisher: d.finisher,
+            typal: None,
+        }
+    }
+
+    fn empty() -> Self {
+        Alt::from_def(&AltDef::default())
+    }
+
+    fn matches(&self, card: &Card, text: &str, type_line: &str) -> bool {
+        if !self.text.is_empty() && !self.text.iter().any(|r| r.is_match(text)) {
+            return false;
+        }
+        if !self.types.is_empty() && !self.types.iter().any(|t| type_line.contains(t.as_str())) {
+            return false;
+        }
+        if !self.keywords.is_empty() {
+            let kw = card.keywords.to_ascii_lowercase();
+            if !self.keywords.iter().any(|k| kw.contains(k.as_str())) {
+                return false;
+            }
+        }
+        if !self.cost.is_empty() && !self.cost.iter().any(|r| r.is_match(&card.mana_cost)) {
+            return false;
+        }
+        if self.exclude.iter().any(|r| r.is_match(text)) {
+            return false;
+        }
+        if self.min_mv.is_some_and(|m| card.cmc < m) || self.max_mv.is_some_and(|m| card.cmc > m) {
+            return false;
+        }
+        if let Some(odd) = self.parity {
+            if ((card.cmc as i64) % 2 == 1) != odd {
+                return false;
+            }
+        }
+        if self.multicolor && card.color_identity.chars().filter(|c| c.is_ascii_alphabetic()).count() < 2 {
+            return false;
+        }
+        if let Some(m) = &self.theme {
+            if !m.matches(card) {
+                return false;
+            }
+        }
+        if self.finisher {
+            let big = type_line.contains("creature") && card.cmc >= 6.0;
+            if !big && !FINISHER.iter().any(|r| r.is_match(text)) {
+                return false;
+            }
+        }
+        if let Some(kind) = &self.typal {
+            let typed = (type_line.contains("creature") || type_line.contains("kindred") || type_line.contains("tribal"))
+                && (type_line.contains(kind.as_str()) || type_line.contains(&format!("{kind}s")));
+            if !typed && !text.contains(&format!("{kind}s you control")) && !text.contains("changeling") {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// One part a play style needs.
+pub struct Component {
+    pub key: String,
+    pub label: String,
+    /// How many the deck should have.
+    pub min: u32,
+    /// A restriction: the deck should have at most this many.
+    pub max: Option<u32>,
+    /// The engine doesn't run without at least one in play.
+    pub core: bool,
+    any: Vec<Alt>,
 }
 
 impl Component {
     pub fn matches(&self, card: &Card) -> bool {
         let text = format!("{}\n{}", card.type_line, card.oracle_text).to_ascii_lowercase();
-        match &self.matcher {
-            Matcher::Text(res) => res.iter().any(|r| r.is_match(&text)),
-            Matcher::Type(words, res) => {
-                let tl = card.type_line.to_ascii_lowercase();
-                words.iter().any(|w| tl.contains(w)) || res.iter().any(|r| r.is_match(&text))
-            }
-            Matcher::Theme(m) => m.matches(card),
-            Matcher::Finisher => {
-                let tl = card.type_line.to_ascii_lowercase();
-                (tl.contains("creature") && card.cmc >= 6.0)
-                    || FINISHER.iter().any(|r| r.is_match(&text))
-            }
-            Matcher::Typal(kind) => {
-                let tl = card.type_line.to_ascii_lowercase();
-                (tl.contains("creature") || tl.contains("kindred") || tl.contains("tribal"))
-                    && (tl.contains(kind.as_str()) || tl.contains(&format!("{kind}s")))
-                    || text.contains(&format!("{kind}s you control"))
-                    || text.contains("changeling")
-            }
-        }
+        let type_line = card.type_line.to_ascii_lowercase();
+        self.any.iter().any(|a| a.matches(card, &text, &type_line))
     }
 }
 
@@ -91,24 +221,63 @@ impl Component {
 pub struct Profile {
     pub style: String,
     pub components: Vec<Component>,
-    /// A short line on how the style wins, for the report.
-    pub plan: &'static str,
+    /// How the style wins.
+    pub plan: String,
+    /// How to build it (the AI reads this).
+    pub notes: String,
+    /// Average mana value of nonland cards should stay at or under this.
+    pub curve_max: Option<f64>,
+    /// Cards that work against this style, and why.
+    avoid: Vec<(Vec<Regex>, Vec<String>, String)>,
+    /// Built from the tag's name, not a written ruleset.
+    pub generated: bool,
+}
+
+impl Profile {
+    /// Why `card` works against this style, if it does.
+    pub fn avoid_reason(&self, card: &Card) -> Option<String> {
+        let text = format!("{}\n{}", card.type_line, card.oracle_text).to_ascii_lowercase();
+        let type_line = card.type_line.to_ascii_lowercase();
+        self.avoid
+            .iter()
+            .find(|(rx, types, _)| {
+                (rx.is_empty() || rx.iter().any(|r| r.is_match(&text))) && (types.is_empty() || types.iter().any(|t| type_line.contains(t.as_str())))
+            })
+            .map(|(_, _, why)| format!("{} {why}", card.name))
+    }
+
+    /// The ruleset in words, for the AI's briefing.
+    pub fn brief(&self) -> String {
+        let needs: Vec<String> = self
+            .components
+            .iter()
+            .filter(|c| c.max.is_none())
+            .map(|c| format!("{} {}+{}", c.label, c.min, if c.core { " (core)" } else { "" }))
+            .collect();
+        let limits: Vec<String> = self
+            .components
+            .iter()
+            .filter_map(|c| c.max.map(|m| format!("{}: at most {m}", c.label)))
+            .collect();
+        let mut out = format!("{} — wins by: {}. Needs: {}.", self.style, self.plan, if needs.is_empty() { "-".into() } else { needs.join(", ") });
+        if !limits.is_empty() {
+            out.push_str(&format!(" Restrictions: {}.", limits.join("; ")));
+        }
+        if let Some(c) = self.curve_max {
+            out.push_str(&format!(" Keep the average mana value of nonland cards at or under {c:.1}."));
+        }
+        if !self.avoid.is_empty() {
+            out.push_str(&format!(" Avoid cards that {}.", self.avoid.iter().map(|a| a.2.as_str()).collect::<Vec<_>>().join("; ")));
+        }
+        if !self.notes.is_empty() {
+            out.push_str(&format!(" How to build it: {}", self.notes));
+        }
+        out
+    }
 }
 
 fn res(patterns: &[&str]) -> Vec<Regex> {
-    patterns.iter().map(|p| Regex::new(&format!("(?i){p}")).expect("playstyle regex")).collect()
-}
-
-fn text(key: &'static str, label: &'static str, min: u32, core: bool, patterns: &[&str]) -> Component {
-    Component { key, label, min, core, matcher: Matcher::Text(res(patterns)) }
-}
-
-fn types(key: &'static str, label: &'static str, min: u32, core: bool, words: &[&'static str], patterns: &[&str]) -> Component {
-    Component { key, label, min, core, matcher: Matcher::Type(words.to_vec(), res(patterns)) }
-}
-
-fn finisher(min: u32) -> Component {
-    Component { key: "wincons", label: "ways to win", min, core: false, matcher: Matcher::Finisher }
+    patterns.iter().filter_map(|p| Regex::new(&format!("(?i){p}")).ok()).collect()
 }
 
 static FINISHER: std::sync::LazyLock<Vec<Regex>> = std::sync::LazyLock::new(|| {
@@ -124,196 +293,122 @@ static FINISHER: std::sync::LazyLock<Vec<Regex>> = std::sync::LazyLock::new(|| {
     ])
 });
 
-/// The profile for one play style (any name the Build screen offers; names
-/// without their own profile get a fallback from the style's matcher).
+fn finisher_part(min: u32) -> Component {
+    Component { key: "wincons".into(), label: "ways to win".into(), min, max: None, core: false, any: vec![Alt { finisher: true, ..Alt::empty() }] }
+}
+
+/// Every play style with a written ruleset (names, then aliases).
+pub fn ruleset_names() -> Vec<String> {
+    RULESETS.iter().map(|s| s.name.clone()).collect()
+}
+
+/// The profile for one play style: its written ruleset (by name or alias),
+/// a typal profile for a creature type, or one built from the tag's name
+/// (EDHREC mechanic tags like "Earthbending" or "Squad").
 pub fn profile_for(style: &str) -> Profile {
-    let s = style.trim().to_ascii_lowercase();
-    let p = |components: Vec<Component>, plan: &'static str| Profile { style: style.trim().to_string(), components, plan };
-    match s.as_str() {
-        "prison" | "stax" => p(
-            vec![
-                Component { key: "locks", label: "lock pieces", min: 10, core: true, matcher: Matcher::Theme(ThemeMatcher::new("Prison")) },
-                text("breakers", "symmetry breakers and one-sided locks", 4, false, &[
-                    r"(your )?opponents (can't|control)|each opponent (can't|sacrifices)",
-                    r"return [^.]{0,30}from your graveyard to the battlefield",
-                    r"you may cast [^.]{0,40}from your graveyard",
-                    r"create [^.]{0,30}tokens?",
-                    r"untap (all|target|each|up to)",
-                    r"spells you cast cost|abilities you activate cost",
-                ]),
-                text("protect", "protection for the lock", 3, false, &[
-                    r"\bhexproof\b|\bshroud\b|\bindestructible\b|protection from",
-                    r"counter target (spell|noncreature|activated|triggered)",
-                    r"can't be countered",
-                ]),
-                finisher(3),
+    let wanted = style.trim();
+    let key = wanted.to_ascii_lowercase();
+    if let Some(def) = RULESETS
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(&key) || s.aliases.iter().any(|a| a.eq_ignore_ascii_case(&key)))
+    {
+        return Profile {
+            style: wanted.to_string(),
+            components: def
+                .parts
+                .iter()
+                .map(|p| Component {
+                    key: p.key.clone(),
+                    label: p.label.clone(),
+                    min: p.min,
+                    max: p.max,
+                    core: p.core,
+                    any: p.any.iter().map(Alt::from_def).collect(),
+                })
+                .collect(),
+            plan: def.plan.clone(),
+            notes: def.notes.clone(),
+            curve_max: def.curve_max,
+            avoid: def
+                .avoid
+                .iter()
+                .map(|a| (res(&a.text.iter().map(String::as_str).collect::<Vec<_>>()), a.types.iter().map(|t| t.to_ascii_lowercase()).collect(), a.why.clone()))
+                .collect(),
+            generated: false,
+        };
+    }
+    // Typal: a creature type ("Goblins", "Elves", "Zombies").
+    let kind = crate::oracle_search::singular(&key);
+    if crate::oracle_search::CREATURE_TYPES.contains(&kind.as_str()) {
+        let lords = res(&[
+            &format!(r"\b{kind}s?\b[^.]{{0,30}}(you control )?(get|have)"),
+            &format!(r"other {kind}"),
+            &format!(r"whenever (a|another) {kind}"),
+            &format!(r"for each {kind}"),
+        ]);
+        return Profile {
+            style: wanted.to_string(),
+            components: vec![
+                Component { key: "creatures".into(), label: "creatures of the type".into(), min: 25, max: None, core: true, any: vec![Alt { typal: Some(kind.clone()), ..Alt::empty() }] },
+                Component { key: "lords".into(), label: "typal payoffs".into(), min: 6, max: None, core: true, any: vec![Alt { text: lords, ..Alt::empty() }] },
+                finisher_part(2),
             ],
-            "lock the table down, then win while they can't answer",
-        ),
-        "aristocrats" | "sacrifice" => p(
-            vec![
-                text("outlets", "sacrifice outlets", 4, true, &[r"sacrifice (a|another|an?) (creature|artifact|permanent)[^.]{0,20}:", r"sacrifice (any number of|x) creatures"]),
-                text("fodder", "fodder (tokens and recursive creatures)", 10, true, &[r"create [^.]{0,40}creature tokens?", r"return [^.]{0,20}from your graveyard to the battlefield", r"\bembalm\b|\beternalize\b|\bpersist\b|\bundying\b"]),
-                text("payoffs", "death payoffs", 6, true, &[r"whenever (a|another|one or more) (nontoken )?creatures? (you control )?dies", r"whenever you sacrifice", r"whenever a creature (an opponent controls|you control) dies"]),
-                finisher(3),
-            ],
-            "sacrifice creatures for value and drain the table",
-        ),
-        "tokens" | "go wide" => p(
-            vec![
-                text("makers", "token makers", 15, true, &[r"create [^.]{0,40}tokens?"]),
-                text("payoffs", "token payoffs and anthems", 6, true, &[r"creatures you control get \+", r"whenever (a|one or more) (creature )?tokens? (you control )?enters?", r"for each creature you control", r"tokens you control"]),
-                text("doublers", "token doublers", 2, false, &[r"twice that many|that many plus one|double the number of tokens"]),
-                finisher(3),
-            ],
-            "flood the board, then pump or drain with it",
-        ),
-        "spellslinger" | "spells" | "storm" => p(
-            vec![
-                types("spells", "instants and sorceries", 25, true, &["instant", "sorcery"], &[]),
-                text("payoffs", "spell payoffs", 6, true, &[r"whenever you cast (an instant|a sorcery|an instant or sorcery|a noncreature)", r"magecraft", r"\bprowess\b"]),
-                text("engines", "cost reducers and copiers", 3, false, &[r"instant and sorcery spells you cast cost", r"copy (target|that) (instant|sorcery|spell)"]),
-                finisher(3),
-            ],
-            "chain cheap spells into payoff triggers",
-        ),
-        "voltron" | "equipment" | "auras" => p(
-            vec![
-                text("gear", "equipment and auras that grow a creature", 10, true, &[r"equipped creature gets", r"enchanted creature gets", r"\bequip\b"]),
-                text("protect", "protection", 6, true, &[r"\bhexproof\b|\bshroud\b|\bindestructible\b|protection from"]),
-                text("evasion", "evasion", 3, false, &[r"\bflying\b|\btrample\b|can't be blocked|\bmenace\b"]),
-                finisher(1),
-            ],
-            "suit up the commander and win with commander damage",
-        ),
-        "reanimator" | "reanimation" | "graveyard" => p(
-            vec![
-                text("enablers", "ways to fill the graveyard", 6, true, &[r"\bmills?\b", r"discard", r"put [^.]{0,40}into your graveyard", r"\bsurveil\b|\bentomb\b"]),
-                text("reanimate", "reanimation", 6, true, &[r"(return|put) [^.]{0,40}creature cards? from (a|your|an opponent's) graveyard (on)?to the battlefield", r"\bunearth\b"]),
-                Component { key: "targets", label: "big reanimation targets", min: 5, core: false, matcher: Matcher::Finisher },
-            ],
-            "fill the graveyard, then bring back huge threats early",
-        ),
-        "+1/+1 counters" | "counters" => p(
-            vec![
-                text("makers", "+1/+1 counter makers", 12, true, &[r"\+1/\+1 counters?"]),
-                text("payoffs", "counter payoffs", 5, true, &[r"\bproliferate\b", r"with (a|one or more) \+1/\+1 counters? on", r"for each \+1/\+1 counter", r"twice that many \+1/\+1|additional \+1/\+1"]),
-                finisher(3),
-            ],
-            "grow the board with counters, then swing",
-        ),
-        "landfall" | "lands" => p(
-            vec![
-                text("triggers", "landfall payoffs", 8, true, &[r"\blandfall\b", r"whenever a land (you control )?enters"]),
-                text("ramp", "extra land drops and land ramp", 8, true, &[r"put [^.]{0,30}land cards? [^.]{0,30}onto the battlefield", r"play an additional land|play two additional lands", r"you may play lands from"]),
-                finisher(3),
-            ],
-            "make extra land drops to trigger landfall every turn",
-        ),
-        "artifacts" => p(
-            vec![
-                types("artifacts", "artifacts", 25, true, &["artifact"], &[]),
-                text("payoffs", "artifact payoffs", 6, true, &[r"whenever (an|another) artifact", r"for each artifact you control", r"artifacts you control"]),
-                finisher(3),
-            ],
-            "build an artifact board that feeds its payoffs",
-        ),
-        "enchantress" | "enchantments" => p(
-            vec![
-                types("enchantments", "enchantments", 22, true, &["enchantment"], &[]),
-                text("payoffs", "enchantress payoffs", 4, true, &[r"whenever you cast an enchantment", r"\bconstellation\b", r"enchantment spells? you cast"]),
-                finisher(3),
-            ],
-            "draw off every enchantment and lock or overrun the table",
-        ),
-        "lifegain" | "life gain" => p(
-            vec![
-                text("gain", "life gain", 12, true, &[r"gain (\d+|x|that much) life", r"\blifelink\b"]),
-                text("payoffs", "life gain payoffs", 6, true, &[r"whenever you gain life"]),
-                finisher(3),
-            ],
-            "gain life repeatedly and turn each gain into a threat",
-        ),
-        "mill" => p(
-            vec![
-                text("mill", "mill effects", 12, true, &[r"(target|each) (player|opponent) mills", r"put the top [^.]{0,30}into (their|his or her) graveyard"]),
-                text("payoffs", "mill payoffs", 3, false, &[r"whenever (an opponent|a player) mills|cards? (are )?put into an opponent's graveyard"]),
-            ],
-            "empty every library",
-        ),
-        "burn" | "direct damage" => p(
-            vec![
-                text("burn", "direct damage", 15, true, &[r"deals? (\d+|x) damage to (any target|each opponent|target player|target opponent|each player)"]),
-                text("doublers", "damage boosters", 2, false, &[r"would deal damage[^.]{0,40}(double|plus|instead)", r"deals double"]),
-                finisher(2),
-            ],
-            "burn the table out",
-        ),
-        "blink" | "flicker" | "etb" => p(
-            vec![
-                text("blink", "blink effects", 8, true, &[r"exile [^.]{0,60}(then )?return (it|them|that card|those cards) to the battlefield"]),
-                text("etb", "creatures with enter effects", 15, true, &[r"when(ever)? [^.]{0,40} enters"]),
-                text("doublers", "enter-trigger doublers", 1, false, &[r"triggers an additional time"]),
-                finisher(2),
-            ],
-            "reuse enter-the-battlefield effects over and over",
-        ),
-        "wheels" | "wheel" => p(
-            vec![
-                text("wheels", "wheels", 6, true, &[r"each player (discards|shuffles) (their|his or her) hand", r"draws? seven cards"]),
-                text("payoffs", "draw punishers", 4, true, &[r"whenever an opponent draws", r"whenever a player draws"]),
-                finisher(2),
-            ],
-            "make everyone draw and punish every card",
-        ),
-        "superfriends" | "planeswalkers" => p(
-            vec![
-                types("walkers", "planeswalkers", 12, true, &["planeswalker"], &[]),
-                text("support", "proliferate and loyalty support", 4, false, &[r"\bproliferate\b", r"loyalty"]),
-                text("protect", "board protection", 4, false, &[r"can't attack you|fog|prevent all combat damage|\bwrath\b|destroy all creatures"]),
-            ],
-            "protect the walkers and ride their ultimates",
-        ),
-        "control" => p(
-            vec![
-                text("answers", "counters and removal", 15, true, &[r"counter target", r"destroy target|exile target"]),
-                text("wipes", "board wipes", 4, true, &[r"destroy all|exile all|each creature gets -"]),
-                text("draw", "card advantage", 10, false, &[r"draw (two|three|x|\w+) cards|whenever [^.]{0,40}draw a card"]),
-                finisher(2),
-            ],
-            "answer everything, then win late",
-        ),
-        "group hug" => p(
-            vec![
-                text("hugs", "symmetric gifts", 8, true, &[r"each player (draws|may draw|may put|gains|adds|creates)"]),
-                text("payoffs", "ways to profit more", 3, false, &[r"whenever (a|an) (player|opponent) (draws|casts)"]),
-                finisher(2),
-            ],
-            "give everyone resources and win with the advantage",
-        ),
-        _ => {
-            // Typal: a creature type ("Goblins", "Elves", "Zombies").
-            let kind = crate::oracle_search::singular(&s);
-            if crate::oracle_search::CREATURE_TYPES.contains(&kind.as_str()) {
-                return p(
-                    vec![
-                        Component { key: "creatures", label: "creatures of the type", min: 25, core: true, matcher: Matcher::Typal(kind.clone()) },
-                        text("lords", "typal payoffs", 6, true, &[&format!(r"\b{kind}s?\b[^.]{{0,30}}(you control )?(get|have)|other {kind}"), &format!(r"whenever (a|another) {kind}"), &format!(r"for each {kind}")]),
-                        finisher(2),
-                    ],
-                    "flood the board with the type and pump it",
-                );
-            }
-            // Any other style: its rules-text matcher is the core part.
-            p(
-                vec![
-                    Component { key: "style", label: "cards that play the style", min: 20, core: true, matcher: Matcher::Theme(ThemeMatcher::new(style.trim())) },
-                    finisher(3),
+            plan: "flood the board with the type and pump it".into(),
+            notes: format!("25+ {kind} creatures, 6+ lords or payoffs that care about {kind}s, and ways to protect and refill the board."),
+            curve_max: None,
+            avoid: Vec::new(),
+            generated: false,
+        };
+    }
+    // Any other tag (usually a mechanic): cards with the mechanic, payoffs
+    // that mention it, and the style's rules-text matcher.
+    let stem = mechanic_stem(&key);
+    let word = regex::escape(&stem);
+    Profile {
+        style: wanted.to_string(),
+        components: vec![
+            Component {
+                key: "style".into(),
+                label: "cards that play the style".into(),
+                min: 15,
+                max: None,
+                core: true,
+                any: vec![
+                    Alt { keywords: vec![stem.clone()], ..Alt::empty() },
+                    Alt { text: res(&[&format!(r"\b{word}")]), ..Alt::empty() },
+                    Alt { theme: Some(ThemeMatcher::new(wanted)), ..Alt::empty() },
                 ],
-                "play the style's cards and win with them",
-            )
+            },
+            Component {
+                key: "payoffs".into(),
+                label: "payoffs for it".into(),
+                min: 3,
+                max: None,
+                core: false,
+                any: vec![Alt { text: res(&[&format!(r"whenever [^.]{{0,40}}{word}"), &format!(r"for each [^.]{{0,30}}{word}")]), ..Alt::empty() }],
+            },
+            finisher_part(2),
+        ],
+        plan: "play the style's cards and win with them".into(),
+        notes: format!("Build around {wanted}: as many cards with it as the deck can support, plus payoffs that reward it."),
+        curve_max: None,
+        avoid: Vec::new(),
+        generated: true,
+    }
+}
+
+/// "Earthbending" → "earthbend", "Rad Counters" → "rad counter".
+fn mechanic_stem(tag: &str) -> String {
+    let t = tag.trim().to_ascii_lowercase();
+    let t = t.strip_suffix(" matters").unwrap_or(&t).to_string();
+    for suffix in ["ing", "s"] {
+        if let Some(stem) = t.strip_suffix(suffix) {
+            if stem.len() >= 4 {
+                return stem.to_string();
+            }
         }
     }
+    t
 }
 
 /// One part's result.
@@ -322,6 +417,9 @@ pub struct PartResult {
     pub label: String,
     pub have: u32,
     pub min: u32,
+    /// A restriction: at most this many.
+    #[serde(default)]
+    pub max: Option<u32>,
     pub core: bool,
     pub examples: Vec<String>,
 }
@@ -351,7 +449,10 @@ impl StyleReport {
             self.verdict,
             self.parts
                 .iter()
-                .map(|p| format!("{} {}/{}{}", p.label, p.have, p.min, if p.have < p.min { " (short)" } else { "" }))
+                .map(|p| match p.max {
+                    Some(m) => format!("{} {}/{m} max{}", p.label, p.have, if p.have > m { " (over)" } else { "" }),
+                    None => format!("{} {}/{}{}", p.label, p.have, p.min, if p.have < p.min { " (short)" } else { "" }),
+                })
                 .collect::<Vec<_>>()
                 .join(", "),
             self.online_t4,
@@ -414,8 +515,8 @@ pub fn nonbo_reason(card: &Card, commanders: &[Card], deck: &[&Card], styles: &[
     if Regex::new(r"can't draw more than one card").unwrap().is_match(&text) && style_is(&["wheels", "wheel", "spellslinger", "spells"]) {
         return Some(format!("{} stops this deck's own card draw", card.name));
     }
-    // Symmetric creature-type removal of the deck's own type.
-    None
+    // The styles' own avoid rules (playstyles.json).
+    styles.iter().find_map(|s| profile_for(s).avoid_reason(card))
 }
 
 /// Run the play style test for `styles` on a deck (`cards` = the main deck
@@ -457,7 +558,7 @@ fn test_one(profile: &Profile, cards: &[Card], commanders: &[Card], styles: &[St
     let others: Vec<&Card> = cards.iter().collect();
     let mut nonbos: Vec<String> = cards
         .iter()
-        .filter_map(|c| nonbo_reason(c, commanders, &others, styles))
+        .filter_map(|c| nonbo_reason(c, commanders, &others, styles).or_else(|| profile.avoid_reason(c)))
         .collect();
     nonbos.dedup();
 
@@ -535,21 +636,33 @@ fn test_one(profile: &Profile, cards: &[Card], commanders: &[Card], styles: &[St
     // Score: half from having each part (core parts weigh double), half from
     // how often the core comes online by turn 6; nonbos cost 10 each.
     let (mut got, mut total) = (0.0, 0.0);
+    let mut over = 0u32;
     for (i, c) in profile.components.iter().enumerate() {
+        if let Some(max) = c.max {
+            over += have[i].saturating_sub(max);
+            continue;
+        }
         let w = if c.core { 2.0 } else { 1.0 };
         total += w;
         got += w * (have[i] as f64 / c.min.max(1) as f64).min(1.0);
     }
-    let coverage = if total > 0.0 { got / total } else { 0.0 };
-    let score = (coverage * 50.0 + t6 * 0.5 - nonbos.len() as f64 * 10.0).clamp(0.0, 100.0);
+    let coverage = if total > 0.0 { got / total } else { 1.0 };
+    // Curve limit (Aggro, Weenies…).
+    let nonland: Vec<&Card> = cards.iter().filter(|c| !is_land(c)).collect();
+    let avg_mv = if nonland.is_empty() { 0.0 } else { nonland.iter().map(|c| c.cmc).sum::<f64>() / nonland.len() as f64 };
+    let curve_over = profile.curve_max.map(|m| (avg_mv - m).max(0.0)).unwrap_or(0.0);
+    if curve_over > 0.0 {
+        nonbos.push(format!("average mana value {avg_mv:.2} is over this style's {:.1}", profile.curve_max.unwrap_or_default()));
+    }
+    let score = (coverage * 50.0 + t6 * 0.5 - nonbos.len() as f64 * 10.0 - over as f64 * 8.0 - curve_over * 20.0).clamp(0.0, 100.0);
     let core_short: Vec<&str> = profile
         .components
         .iter()
         .enumerate()
         .filter(|(i, c)| c.core && have[*i] < c.min)
-        .map(|(_, c)| c.label)
+        .map(|(_, c)| c.label.as_str())
         .collect();
-    let verdict = if score >= 75.0 && core_short.is_empty() && nonbos.is_empty() {
+    let verdict = if score >= 75.0 && core_short.is_empty() && nonbos.is_empty() && over == 0 {
         format!("plays as {}", profile.style)
     } else if score >= 50.0 {
         format!("partly plays as {}", profile.style)
@@ -563,7 +676,7 @@ fn test_one(profile: &Profile, cards: &[Card], commanders: &[Card], styles: &[St
             .components
             .iter()
             .enumerate()
-            .map(|(i, c)| PartResult { label: c.label.to_string(), have: have[i], min: c.min, core: c.core, examples: examples[i].clone() })
+            .map(|(i, c)| PartResult { label: c.label.clone(), have: have[i], min: c.min, max: c.max, core: c.core, examples: examples[i].clone() })
             .collect(),
         online_t4: t4,
         online_t6: t6,
@@ -614,6 +727,13 @@ impl StyleNeeds {
         for (pi, parts) in self.parts(card).into_iter().enumerate() {
             for i in parts {
                 let c = &self.profiles[pi].components[i];
+                if let Some(max) = c.max {
+                    // A restriction (companion rules): keep the card out.
+                    if self.counts[pi][i] >= max {
+                        bonus -= 600;
+                    }
+                    continue;
+                }
                 if self.counts[pi][i] < c.min {
                     bonus += if c.core { 140 } else { 70 };
                 } else if c.core && self.counts[pi][i] * 2 < c.min * 3 {
@@ -647,12 +767,27 @@ impl StyleNeeds {
         })
     }
 
+    /// Picker penalty for a card above the styles' curve limit.
+    pub fn curve_penalty(&self, card: &Card) -> i32 {
+        self.profiles
+            .iter()
+            .filter_map(|p| p.curve_max)
+            .map(|m| ((card.cmc - (m + 1.0)).max(0.0) * 40.0) as i32)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The rulesets in words, for the AI.
+    pub fn briefs(&self) -> Vec<String> {
+        self.profiles.iter().map(|p| p.brief()).collect()
+    }
+
     /// Short parts, for the log.
     pub fn short(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (pi, p) in self.profiles.iter().enumerate() {
             for (i, c) in p.components.iter().enumerate() {
-                if self.counts[pi][i] < c.min {
+                if c.max.is_none() && self.counts[pi][i] < c.min {
                     out.push(format!("{} {}/{}", c.label, self.counts[pi][i], c.min));
                 }
             }
@@ -686,10 +821,10 @@ mod tests {
 
     #[test]
     fn every_style_gets_a_profile() {
-        for s in ["Prison", "Aristocrats", "Tokens", "Spellslinger", "Voltron", "Reanimator", "Landfall", "Goblins", "Elves", "Exploit", "Treasure"] {
+        for s in ["Prison", "Stax", "Aristocrats", "Tokens", "Spellslinger", "Voltron", "Reanimator", "Landfall", "Goblins", "Elves", "Exploit", "Treasure", "Earthbending", "Squad", "Lurrus Companion", "Good Stuff", "Superfriends"] {
             let p = profile_for(s);
             assert!(!p.components.is_empty(), "{s}");
-            assert!(p.components.iter().any(|c| c.core), "{s} needs a core part");
+            assert!(p.components.iter().any(|c| c.core || c.max.is_some()) || s == "Good Stuff", "{s} needs a core part or a restriction");
         }
     }
 
@@ -718,5 +853,51 @@ mod tests {
         assert!(a.score > b.score + 20.0, "prison {} vs aristocrats {}", a.score, b.score);
         assert!(a.online_t6 > b.online_t6);
         assert!(b.verdict.contains("doesn't") || b.verdict.contains("partly"));
+    }
+
+    #[test]
+    fn rulesets_load_and_compile() {
+        let names = ruleset_names();
+        assert!(names.len() > 150, "{} rulesets", names.len());
+        for n in &names {
+            let p = profile_for(n);
+            assert!(!p.generated, "{n} should use its written ruleset");
+            assert!(!p.brief().is_empty());
+        }
+        // Generated rules for unlisted mechanic tags.
+        let earth = profile_for("Earthbending");
+        assert!(earth.generated);
+        assert!(earth.components[0].matches(&card("Toph", "Legendary Creature — Human", 3.0, "Whenever you earthbend, draw a card.")));
+    }
+
+    #[test]
+    fn every_ruleset_pattern_compiles_in_rust() {
+        for def in RULESETS.iter() {
+            let patterns = def
+                .parts
+                .iter()
+                .flat_map(|p| p.any.iter())
+                .flat_map(|a| a.text.iter().chain(a.cost.iter()).chain(a.exclude.iter()))
+                .chain(def.avoid.iter().flat_map(|a| a.text.iter()));
+            for p in patterns {
+                assert!(Regex::new(&format!("(?i){p}")).is_ok(), "{}: {p}", def.name);
+            }
+        }
+    }
+
+    #[test]
+    fn companion_restriction_counts_as_over() {
+        let lands: Vec<Card> = (0..36).map(|i| card(&format!("Swamp {i}"), "Basic Land — Swamp", 0.0, "")).collect();
+        let deck: Vec<Card> = lands.into_iter().chain((0..60).map(|i| card(&format!("C{i}"), "Creature — Rat", if i < 5 { 4.0 } else { 2.0 }, ""))).collect();
+        let r = &test_playstyles(&deck, &[], &["Lurrus Companion".into()], 50)[0];
+        assert_eq!(r.parts[0].have, 5);
+        assert!(r.verdict.contains("doesn't") || r.verdict.contains("partly"), "{}", r.verdict);
+    }
+
+    #[test]
+    fn aggro_curve_limit() {
+        let p = profile_for("Aggro");
+        assert_eq!(p.curve_max, Some(3.0));
+        assert!(p.brief().contains("at or under 3.0"));
     }
 }
