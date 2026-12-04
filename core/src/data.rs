@@ -1446,7 +1446,7 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
         let lower_oracle = oracle_text.to_ascii_lowercase();
         let lower_type = type_line.to_ascii_lowercase();
 
-        let is_basic = lower_type.contains("basic land");
+        let is_basic = is_basic_land_type(&lower_type);
 
         let commander_eligible =
             commander_eligible_from_text(&lower_type, &lower_oracle)
@@ -1722,6 +1722,9 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
             )
             || known_commander_exception(&name);
 
+    // Also checked from the type line, for card data imported before snow
+    // basics ("Basic Snow Land — Swamp") counted as basic.
+    let basic_by_type = is_basic_land_type(&type_line.to_ascii_lowercase());
     Ok(Card {
         oracle_id: row.get(0)?,
         name,
@@ -1734,7 +1737,7 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         commander_legal: row.get::<_, i64>(8)? != 0,
         edhrec_rank: row.get(9)?,
         keywords: row.get(10)?,
-        is_basic: row.get::<_, i64>(11)? != 0,
+        is_basic: row.get::<_, i64>(11)? != 0 || basic_by_type,
         commander_eligible,
         image_uri: row.get(13)?,
         price_usd: row.get(14)?,
@@ -1906,5 +1909,28 @@ mod legality_tests {
         db.apply_legality(false).unwrap();
         assert!(!legal(&db, "a") && !legal(&db, "d"), "turning Rule 0 off takes them back out");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A basic land by its type line: "Basic Land — Swamp", "Basic Snow Land —
+/// Swamp" (Snow-Covered Swamp), "Basic Land" (Wastes). Any number of copies
+/// is allowed in singleton formats.
+pub fn is_basic_land_type(lower_type_line: &str) -> bool {
+    let supertypes = lower_type_line.split('—').next().unwrap_or(lower_type_line);
+    supertypes.split_whitespace().any(|w| w == "basic") && supertypes.split_whitespace().any(|w| w == "land")
+}
+
+#[cfg(test)]
+mod basic_land_tests {
+    use super::is_basic_land_type;
+
+    #[test]
+    fn snow_basics_are_basic() {
+        assert!(is_basic_land_type("basic land — swamp"));
+        assert!(is_basic_land_type("basic snow land — swamp"));
+        assert!(is_basic_land_type("basic land"));
+        assert!(!is_basic_land_type("snow land — swamp"));
+        assert!(!is_basic_land_type("land — swamp forest"));
+        assert!(!is_basic_land_type("legendary land"));
     }
 }

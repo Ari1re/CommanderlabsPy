@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.5
+
+- **Fixed: snow basics made decks illegal.** Snow-Covered lands are typed "Basic Snow Land — Swamp", and the app only counted a card as a basic land when its type line said "Basic Land", so 25 Snow-Covered Swamps broke the singleton rule (and the builder could cut them down to one). Any basic land now counts, snow included, also in card data you've already downloaded.
+- **Pinch to zoom when inspecting a card.** Pinch the card image to zoom up to 4×, drag to look around, and double-tap to zoom in or back out. On desktop, double-click or use a trackpad pinch or Ctrl + scroll.
+
 ## 0.48.4
 
 - **Fixed: EDHREC was empty for many commanders.** The app built EDHREC's address by turning every non-letter into a dash, so "Sythis, Harvest's Hand" became `sythis-harvest-s-hand` instead of `sythis-harvests-hand`; any commander with an apostrophe or an accented letter (Lim-Dûl, Séance…) got no EDHREC data. Apostrophes are now dropped, accents removed, and only the front face of a double-faced commander is used. EDHREC requests also try once more after a network or server error, since research isn't saved between builds any more.

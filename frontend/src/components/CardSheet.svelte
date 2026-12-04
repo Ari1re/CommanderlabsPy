@@ -7,6 +7,7 @@ inside a deck it can change the card's printing and foil.
   import type { CardView, Deck, Printing } from '../lib/types';
   import { app } from '../lib/store.svelte';
   import { entryImage, money, price } from '../lib/util';
+  import { pinchZoom } from '../lib/pinchZoom';
   import Mana from './Mana.svelte';
   import Icon from './Icon.svelte';
 
@@ -124,7 +125,9 @@ inside a deck it can change the card's printing and foil.
       {/if}
     </div>
   {:else}
-    <img class="card-img art" class:foil={ctx?.entry.foil} src={image} alt={card.name} />
+    <div class="zoom-frame" use:pinchZoom title="Pinch, double-tap or Ctrl+scroll to zoom">
+      <img class="card-img art" class:foil={ctx?.entry.foil} src={image} alt={card.name} draggable="false" />
+    </div>
     <div class="info">
       <div class="title">
         <h2>{card.name}</h2>
@@ -232,8 +235,22 @@ inside a deck it can change the card's printing and foil.
     overflow-wrap: anywhere;
   }
   .art {
+    display: block;
+    width: 100%;
     max-width: 100%;
     height: auto;
+    will-change: transform;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* Pinch-zoom frame (lib/pinchZoom.ts): the zoomed card stays inside it. */
+  .zoom-frame {
+    position: relative;
+    border-radius: 4.75% / 3.5%;
+    align-self: start;
+  }
+  .zoom-frame:global(.zoomed) {
+    cursor: grab;
   }
   .picker,
   .prints,
@@ -309,7 +326,7 @@ inside a deck it can change the card's printing and foil.
       border-radius: var(--r-md) var(--r-md) 0 0;
       padding-bottom: calc(1.5rem + var(--safe-bottom));
     }
-    .art {
+    .zoom-frame {
       width: 62%;
       margin: 0 auto;
     }
