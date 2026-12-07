@@ -102,6 +102,8 @@ class AppState {
   pendingShare = $state<string | null>(null);
   /** A "join this game" code from a scanned QR link, waiting for the Game tab. */
   pendingJoin = $state<string | null>(null);
+  /** A Forge lobby address (IP:port) from a scanned commanderlab://forge link. */
+  pendingForge = $state<string | null>(null);
   /** A collection sync code from a scanned QR link, waiting for the Collection tab. */
   pendingSync = $state<string | null>(null);
   /** Latest release info from GitHub (null until checked). */

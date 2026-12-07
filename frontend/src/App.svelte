@@ -70,6 +70,15 @@ Things to work on:
             go({ page: 'collection' });
             return;
           }
+          // commanderlab://forge?h=…&p=… : a friend's Forge lobby.
+          const forge = links.find((l) => /\/\/forge\?/.test(l));
+          if (forge) {
+            const q = new URLSearchParams(forge.split('?')[1] ?? '');
+            app.pendingForge = `${q.get('h') ?? ''}:${q.get('p') ?? '36743'}`;
+            app.toast(`Forge lobby ${app.pendingForge}: open a deck's Play & test tab to join with it.`, 'success', 8000);
+            go({ page: 'library' });
+            return;
+          }
           const join = links.find((l) => /game\/join\?/.test(l));
           if (join) {
             app.pendingJoin = join;

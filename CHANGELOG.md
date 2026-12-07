@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.49.0
+
+- **Play & test: real games against AI and friends, through Forge.** A new tab on every deck. [Forge](https://github.com/Card-Forge/forge) is a free, open-source Magic program with a full rules engine and AI players; Commander Lab finds it (or you point it at Forge's folder) and drives it. Needs Java 17+ and the desktop app; the tab has Get Forge and Get Java buttons.
+  - **Test vs AI.** Forge's AI pilots your deck and up to three opponents in Commander pods with no game window: other saved decks, decks Commander Lab generates at a bracket you pick, or both. You get each deck's win rate, average game length and turns, and how each deck lost (life total, commander damage, decked, conceded). Generated opponents are saved as decks, so you can open them and check how they were built. The last 10 tests are kept per deck.
+  - **Play vs AI.** Puts your deck and the opponents in Forge's deck folder ("CL - …", "CL AI - …") and opens Forge to play them yourself.
+  - **Play online.** Host or join a Forge lobby on the same Wi-Fi or over the internet (port 36743). Hosting shows your address and a QR code; scanning it opens Commander Lab with the address filled in.
+
 ## 0.48.5
 
 - **Fixed: snow basics made decks illegal.** Snow-Covered lands are typed "Basic Snow Land — Swamp", and the app only counted a card as a basic land when its type line said "Basic Land", so 25 Snow-Covered Swamps broke the singleton rule (and the builder could cut them down to one). Any basic land now counts, snow included, also in card data you've already downloaded.

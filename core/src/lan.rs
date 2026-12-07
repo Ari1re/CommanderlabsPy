@@ -191,7 +191,7 @@ pub fn parse_link(link: &str) -> Result<(Vec<String>, u16, String)> {
 }
 
 /// Private IPv4 addresses of this device (Wi-Fi, Ethernet, hotspot), best first.
-fn local_addresses() -> Vec<String> {
+pub fn local_addresses() -> Vec<String> {
     let all: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()

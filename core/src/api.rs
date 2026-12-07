@@ -582,6 +582,19 @@ impl Engine {
 
             // --- analysis ---------------------------------------------------------
             "analyze" => self.analyze(&arg::<String>(a, "name")?),
+            // Forge (forge.rs): real games with a full rules engine.
+            "forge_status" => to_value(self.forge_status()),
+            "forge_test" => Ok(json!({ "job": self.start_forge_test(
+                arg(a, "name")?,
+                opt(a, "opponents").unwrap_or_default(),
+                opt(a, "generate").unwrap_or(0),
+                opt(a, "bracket").unwrap_or(3),
+                opt(a, "games").unwrap_or(3),
+                opt(a, "clock").unwrap_or(600),
+            )? })),
+            "forge_tests" => self.forge_tests(&arg::<String>(a, "name")?),
+            "forge_play" => self.forge_play(&arg::<String>(a, "name")?, opt(a, "opponents").unwrap_or_default()),
+            "forge_lobby" => self.forge_lobby(opt(a, "name"), opt(a, "host").unwrap_or(true)),
             "simulate" => self.simulate(&arg::<String>(a, "name")?, opt(a, "runs").unwrap_or(50_000)),
             "combos" => Ok(json!({ "job": self.start_combos(arg(a, "name")?) })),
             "legal_combos" => Ok(json!({ "job": self.start_legal_combos(arg(a, "name")?, opt(a, "bracket")) })),
@@ -1863,6 +1876,170 @@ impl Engine {
             bail!("Download the card database first (Update card data).");
         }
         to_value(analyze_deck(&deck, &db)?)
+    }
+
+    /// Forge as set up in Settings (folder and optional Java).
+    fn forge_setup(&self) -> std::result::Result<crate::forge::ForgeSetup, crate::forge::ForgeStatus> {
+        let settings = read_settings();
+        crate::forge::detect(
+            settings.get("forge_path").and_then(Value::as_str),
+            settings.get("forge_java").and_then(Value::as_str),
+        )
+    }
+
+    fn forge_status(&self) -> crate::forge::ForgeStatus {
+        let settings = read_settings();
+        crate::forge::status(settings.get("forge_path").and_then(Value::as_str), settings.get("forge_java").and_then(Value::as_str))
+    }
+
+    fn forge_ready(&self) -> Result<crate::forge::ForgeSetup> {
+        if self.platform == "android" {
+            bail!("Forge games run in the desktop app (Forge needs Java, which phones don't have).");
+        }
+        self.forge_setup().map_err(|s| anyhow!(s.message))
+    }
+
+    /// Test a deck in Forge: AI-vs-AI Commander games against the chosen
+    /// decks and/or `generate` freshly generated opponents (saved as decks,
+    /// so their generation can be checked too). Results are kept per deck.
+    fn start_forge_test(
+        self: &Arc<Self>,
+        name: String,
+        opponents: Vec<String>,
+        generate: usize,
+        bracket: u8,
+        games: u32,
+        clock: u32,
+    ) -> Result<u64> {
+        let setup = self.forge_ready()?;
+        if opponents.len() + generate == 0 {
+            bail!("Pick at least one opponent deck, or let Commander Lab generate opponents.");
+        }
+        if opponents.len() + generate > 3 {
+            bail!("A Commander pod has at most 4 players: pick up to 3 opponents.");
+        }
+        let engine = self.clone();
+        Ok(self.jobs.spawn("forge_test", &name.clone(), move |job| {
+            let db = CardDb::open(DB_PATH)?;
+            let mut decks: Vec<(String, String)> = Vec::new();
+            let mine = engine.load(&name)?;
+            decks.push((name.clone(), crate::forge::to_dck(&mine, &name, &db)));
+            for opponent in &opponents {
+                let deck = engine.load(opponent)?;
+                decks.push((opponent.clone(), crate::forge::to_dck(&deck, opponent, &db)));
+            }
+            // Generated opponents: popular commanders other than this deck's.
+            let mut generated_names = Vec::new();
+            if generate > 0 {
+                use rand::seq::SliceRandom;
+                let mine_cmd: Vec<String> = mine.commanders.iter().map(|c| c.name.to_ascii_lowercase()).collect();
+                let mut pool: Vec<Card> = db
+                    .search_commanders("", 150)?
+                    .into_iter()
+                    .filter(|c| c.commander_eligible && !mine_cmd.contains(&c.name.to_ascii_lowercase()))
+                    .collect();
+                pool.shuffle(&mut rand::rng());
+                for (i, commander) in pool.into_iter().take(generate).enumerate() {
+                    let base = (i * 40 / generate.max(1)) as u16;
+                    let span = (40 / generate.max(1)) as u16;
+                    job.progress(base, "Generating opponents", format!("Building {} at bracket {bracket}", commander.name));
+                    let generated = generate_deck_with_options(
+                        &commander.name,
+                        "",
+                        GenerationBracket::new(bracket),
+                        GenerationOptions { format: Format::Commander, ..Default::default() },
+                        &db,
+                        |p| job.progress(base + (p.percent as u32 * span as u32 / 100) as u16, "Generating opponents", format!("{}: {}", commander.name, p.step)),
+                    )?;
+                    let saved = engine.save_generated(generated, &format!("Generated at Bracket {bracket} as a Forge test opponent"))?;
+                    let deck = engine.load(&saved)?;
+                    decks.push((saved.clone(), crate::forge::to_dck(&deck, &saved, &db)));
+                    generated_names.push(saved);
+                }
+            }
+            drop(db);
+            job.progress(40, "Playing games in Forge", format!("{} games of {}-player Commander (AI pilots every deck)", games, decks.len()));
+            let report = crate::forge::run_sim(&setup, &decks, games, clock, |done, total, line| {
+                job.progress((40 + done * 60 / total.max(1)).min(99) as u16, "Playing games in Forge", line.clone());
+            })?;
+            let run = json!({
+                "when": chrono_now(),
+                "games": games,
+                "bracket": bracket,
+                "generated": generated_names,
+                "report": report,
+            });
+            // Keep the last 10 runs for this deck.
+            let path = forge_tests_path(&name);
+            let mut runs: Vec<Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            runs.insert(0, run.clone());
+            runs.truncate(10);
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, serde_json::to_string_pretty(&runs)?)?;
+            Ok(run)
+        }))
+    }
+
+    fn forge_tests(&self, name: &str) -> Result<Value> {
+        let runs: Value = std::fs::read_to_string(forge_tests_path(name))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!([]));
+        Ok(runs)
+    }
+
+    /// Live play against the AI: put this deck and the opponents' decks in
+    /// Forge's deck folder and open Forge.
+    fn forge_play(&self, name: &str, opponents: Vec<String>) -> Result<Value> {
+        let setup = self.forge_ready()?;
+        let db = self.db.lock().unwrap();
+        let mut decks = Vec::new();
+        let title = format!("CL - {name}");
+        decks.push((title.clone(), crate::forge::to_dck(&self.load(name)?, &title, &db)));
+        let mut opponent_titles = Vec::new();
+        for o in &opponents {
+            let t = format!("CL AI - {o}");
+            decks.push((t.clone(), crate::forge::to_dck(&self.load(o)?, &t, &db)));
+            opponent_titles.push(t);
+        }
+        drop(db);
+        let files = crate::forge::install_decks(&decks)?;
+        crate::forge::launch(&setup)?;
+        Ok(json!({
+            "your_deck": title,
+            "opponents": opponent_titles,
+            "folder": files.first().and_then(|f| f.parent()).map(|p| p.display().to_string()),
+        }))
+    }
+
+    /// Network games through Forge's lobby. Hosting: put the deck in Forge,
+    /// open Forge, and return the addresses friends join (IP:36743) plus a
+    /// link/QR. Joining: put the deck in Forge and open it.
+    fn forge_lobby(&self, name: Option<String>, host: bool) -> Result<Value> {
+        let setup = self.forge_ready()?;
+        let mut title = None;
+        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            let db = self.db.lock().unwrap();
+            let t = format!("CL - {name}");
+            let dck = crate::forge::to_dck(&self.load(&name)?, &t, &db);
+            drop(db);
+            crate::forge::install_decks(&[(t.clone(), dck)])?;
+            title = Some(t);
+        }
+        crate::forge::launch(&setup)?;
+        let addresses: Vec<String> = if host {
+            crate::lan::local_addresses().into_iter().map(|ip| format!("{ip}:{}", crate::forge::NETWORK_PORT)).collect()
+        } else {
+            Vec::new()
+        };
+        let link = addresses.first().map(|a| {
+            let (h, p) = a.split_once(':').unwrap_or((a.as_str(), ""));
+            format!("commanderlab://forge?h={h}&p={p}")
+        });
+        let qr = link.as_deref().and_then(|l| crate::share::qr_svg(l).ok());
+        Ok(json!({ "deck": title, "addresses": addresses, "link": link, "qr": qr, "port": crate::forge::NETWORK_PORT }))
     }
 
     /// Opening-hand simulation (1,000–200,000 shuffles).
@@ -3616,4 +3793,16 @@ fn clean_tags(tags: Vec<String>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Where Forge test results for a deck are kept.
+fn forge_tests_path(name: &str) -> PathBuf {
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    PathBuf::from("./data/forge_tests").join(format!("{safe}.json"))
+}
+
+/// Now as an ISO-like UTC timestamp, for results.
+fn chrono_now() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    format!("{secs}")
 }

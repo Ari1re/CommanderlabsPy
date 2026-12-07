@@ -30,6 +30,7 @@ Things to work on:
   import DeckHistory from './deck/DeckHistory.svelte';
   import ShareDialog from '../components/ShareDialog.svelte';
   import CardLookup from './deck/CardLookup.svelte';
+  import DeckForge from './deck/DeckForge.svelte';
 
   let { name }: { name: string } = $props();
 
@@ -194,6 +195,7 @@ Things to work on:
     { id: 'proxies', label: 'Proxies', icon: 'print' },
     { id: 'sources', label: 'Sources', icon: 'link' },
     { id: 'agent', label: 'AI Agent', icon: 'sparkle' },
+    { id: 'forge', label: 'Play & test', icon: 'swords' },
   ];
   let tab = $derived(app.route.page === 'deck' ? app.route.tab : 'cards');
 
@@ -448,6 +450,8 @@ Things to work on:
       <DeckSources {name} report={deck?.plan?.report ?? null} />
     {:else if tab === 'agent'}
       <DeckAgent {name} format={fmt} bracket={analysis?.bracket.bracket ?? 3} onsaved={(n) => go({ page: 'deck', name: n, tab: 'cards' })} />
+    {:else if tab === 'forge'}
+      <DeckForge {name} bracket={analysis?.bracket.bracket ?? 3} />
     {/if}
   </section>
 {/if}
