@@ -348,7 +348,7 @@ public final class JsonGui extends AbstractGuiGame {
         if (c.isBlocking()) {
             o.addProperty("blocking", true);
         }
-        if (c.getCurrentState().getState() == CardStateName.Transformed || c.getCurrentState().getState() == CardStateName.Backside) {
+        if (c.getCurrentState().getState() == CardStateName.Backside) {
             o.addProperty("back", true);
         }
         if (c.getController() != null) {

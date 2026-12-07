@@ -41,6 +41,9 @@ struct Inner {
     inbox: Vec<Value>,
     /// Joined phones: guest id → (player name, last seen).
     guests: HashMap<String, (String, Instant)>,
+    /// Per-guest states (a card game's hidden hands): a guest listed here
+    /// gets its own state instead of `state`.
+    private: HashMap<String, Value>,
 }
 
 struct Shared {
@@ -123,6 +126,26 @@ impl Host {
         inner.state = state;
         drop(inner);
         self.shared.changed.notify_all();
+    }
+
+    /// Publish a shared state plus a private one per guest (each guest sees
+    /// only its own; others get `state`).
+    pub fn publish_private(&self, version: u64, state: Value, private: HashMap<String, Value>) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        if version <= inner.version {
+            return;
+        }
+        inner.version = version;
+        inner.state = state;
+        inner.private = private;
+        drop(inner);
+        self.shared.changed.notify_all();
+    }
+
+    /// The shared token (also in the link), for tests.
+    #[allow(dead_code)]
+    pub(crate) fn token(&self) -> &str {
+        &self.shared.token
     }
 
     /// Take the join requests and actions waiting for the host UI.
@@ -299,7 +322,7 @@ fn handle(stream: TcpStream, shared: &Shared) -> Result<()> {
             let body = if shared.stop.load(Ordering::Relaxed) {
                 json!({ "version": inner.version, "state": Value::Null, "closed": true })
             } else {
-                json!({ "version": inner.version, "state": inner.state })
+                json!({ "version": inner.version, "state": inner.private.get(&guest).unwrap_or(&inner.state) })
             };
             drop(inner);
             respond(&stream, "200 OK", &body)
