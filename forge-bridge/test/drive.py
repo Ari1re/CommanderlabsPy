@@ -44,6 +44,12 @@ deadline = time.time() + 540
 def act_on(m):
     global acted_seq
     pr = m.get("prompt") or {}
+    picks = [c for c in pr.get("selectable", []) if c not in pr.get("chosen", [])]
+    if picks and len(pr.get("chosen", [])) < max(pr.get("min", 0), 1):
+        # "Select a card to discard" and the like: click one.
+        acted_seq = pr.get("seq")
+        send({"cmd": "act", "seat": 0, "kind": "card", "id": picks[0]})
+        return
     if not (pr.get("ok") or pr.get("cancel")):
         return
     acted_seq = pr.get("seq")
@@ -54,7 +60,8 @@ while time.time() < deadline:
         line = lines.get(timeout=3)
     except queue.Empty:
         # Nothing new for 3 s: if we're being asked something, click again.
-        if last and (last.get("prompt") or {}).get("ok") or (last and (last.get("prompt") or {}).get("cancel")):
+        pr = (last or {}).get("prompt") or {}
+        if last and (pr.get("ok") or pr.get("cancel") or pr.get("selectable")):
             stats["retries"] += 1
             pr = last["prompt"]
             print(f"  (retry) turn {last.get('turn')} {last.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
@@ -81,7 +88,7 @@ while time.time() < deadline:
         pr = m.get("prompt") or {}
         if m.get("over"):
             stats["over"] = m["over"]; print("over:", m["over"]); break
-        if pr.get("seq") != acted_seq and (pr.get("ok") or pr.get("cancel")):
+        if pr.get("seq") != acted_seq and (pr.get("ok") or pr.get("cancel") or pr.get("selectable")):
             print(f"turn {m.get('turn')} {m.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
             act_on(m)
     elif t == "ask":

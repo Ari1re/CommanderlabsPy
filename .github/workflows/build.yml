@@ -292,9 +292,14 @@ jobs:
           name: android
           path: dist/CommanderLab-android.apk
 
+  # Commander Lab's link to Forge's rules engine (the Play page); its jar
+  # ships with every release and the app downloads it on first use.
+  forge-bridge:
+    uses: ./.github/workflows/forge-bridge.yml
+
   release:
     if: needs.meta.outputs.release == 'true'
-    needs: [meta, desktop, linux-installer, android]
+    needs: [meta, desktop, linux-installer, android, forge-bridge]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -327,6 +332,7 @@ jobs:
           mkdir dist
           cp dl/desktop-windows/* dl/linux-installer/* dl/android/* dist/
           cp dl/desktop-linux/*.AppImage dl/desktop-linux/*.deb dist/
+          cp dl/forge-bridge/*.jar dist/
           ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
