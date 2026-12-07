@@ -453,6 +453,11 @@ public final class JsonGui extends AbstractGuiGame {
         if (choices == null || choices.isEmpty()) {
             return new ArrayList<>();
         }
+        // Forge's "the AI can't play these cards well" list is a notice, not a question.
+        if (max == 0 || (message != null && message.startsWith("AI can't play these cards well"))) {
+            message(message + ": " + String.join(", ", choices.stream().map(String::valueOf).toList()), "");
+            return new ArrayList<>();
+        }
         final JsonObject d = new JsonObject();
         d.addProperty("message", message);
         d.addProperty("min", min);
