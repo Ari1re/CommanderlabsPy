@@ -249,7 +249,7 @@ public final class JsonGui extends AbstractGuiGame {
         o.addProperty("name", p.getLobbyPlayerName());
         o.addProperty("ai", p.isAI());
         o.addProperty("life", p.getLife());
-        o.addProperty("poison", p.getCounters(CounterType.get(forge.game.card.CounterEnumType.POISON)));
+        o.addProperty("poison", p.getCounters(forge.game.card.CounterEnumType.POISON));
         o.addProperty("lost", p.getHasLost());
         o.addProperty("priority", p.getHasPriority());
         o.addProperty("handCount", p.getZoneSize(ZoneType.Hand));
@@ -322,7 +322,7 @@ public final class JsonGui extends AbstractGuiGame {
         o.addProperty("type", s.getType() == null ? "" : s.getType().toString());
         o.addProperty("cost", s.getManaCost() == null ? "" : s.getManaCost().getShortString());
         o.addProperty("text", c.getText());
-        if (s.getType() != null && (s.getType().isCreature() || s.getType().isVehicle())) {
+        if (s.getType() != null && (s.getType().isCreature() || s.getType().hasSubtype("Vehicle"))) {
             o.addProperty("power", s.getPower());
             o.addProperty("toughness", s.getToughness());
         }
@@ -348,7 +348,7 @@ public final class JsonGui extends AbstractGuiGame {
         if (c.isBlocking()) {
             o.addProperty("blocking", true);
         }
-        if (c.isTransformed() || c.getCurrentState().getState() == CardStateName.Backside) {
+        if (c.getCurrentState().getState() == CardStateName.Transformed || c.getCurrentState().getState() == CardStateName.Backside) {
             o.addProperty("back", true);
         }
         if (c.getController() != null) {
@@ -788,7 +788,7 @@ public final class JsonGui extends AbstractGuiGame {
     }
 
     @Override
-    public void updateZones(final Iterable<forge.game.zone.PlayerZoneUpdate> zonesToUpdate) {
+    public void updateZones(final Iterable<forge.player.PlayerZoneUpdate> zonesToUpdate) {
         dirty();
     }
 

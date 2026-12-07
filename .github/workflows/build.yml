@@ -4,7 +4,8 @@ name: Build Commander Lab
 # (pushes to main and version tags). Pull requests build and test only.
 on:
   push:
-    branches: ['**']
+    # bridge-* branches only build the Forge bridge (forge-bridge.yml).
+    branches: ['**', '!bridge-*']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
