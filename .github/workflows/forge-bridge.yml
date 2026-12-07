@@ -36,6 +36,7 @@ jobs:
       - name: Build the bridge
         run: cd forge-bridge && mvn -B package -DskipTests
       - name: Play a test game through the bridge
+        timeout-minutes: 12
         run: |
           cd ../forge/forge-gui
           JAR=$(ls ../forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)

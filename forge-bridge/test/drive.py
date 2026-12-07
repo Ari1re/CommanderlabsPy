@@ -31,11 +31,40 @@ proc = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.P
 def send(o):
     proc.stdin.write(json.dumps(o) + "\n"); proc.stdin.flush()
 
-stats = {"states": 0, "asks": 0, "max_turn": 0, "max_battlefield": 0, "over": None, "errors": [], "kinds": {}}
-last_prompt = None
-deadline = time.time() + 600
-threading.Timer(610, proc.kill).start()
-for line in proc.stdout:
+import queue
+lines = queue.Queue()
+threading.Thread(target=lambda: [lines.put(l) for l in proc.stdout] and lines.put(None), daemon=True).start()
+
+stats = {"states": 0, "asks": 0, "max_turn": 0, "max_battlefield": 0, "over": None, "errors": [], "kinds": {}, "retries": 0}
+last = None          # latest state
+acted_seq = None     # prompt seq we last answered
+last_change = time.time()
+deadline = time.time() + 540
+
+def act_on(m):
+    global acted_seq
+    pr = m.get("prompt") or {}
+    if not (pr.get("ok") or pr.get("cancel")):
+        return
+    acted_seq = pr.get("seq")
+    send({"cmd": "act", "seat": 0, "kind": "ok" if pr.get("ok") else "cancel"})
+
+while time.time() < deadline:
+    try:
+        line = lines.get(timeout=3)
+    except queue.Empty:
+        # Nothing new for 3 s: if we're being asked something, click again.
+        if last and (last.get("prompt") or {}).get("ok") or (last and (last.get("prompt") or {}).get("cancel")):
+            stats["retries"] += 1
+            pr = last["prompt"]
+            print(f"  (retry) turn {last.get('turn')} {last.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
+            act_on(last)
+        elif last:
+            print(f"  (idle) turn {last.get('turn')} {last.get('phase')} prompt={json.dumps(last.get('prompt'))[:200]} stack={len(last.get('stack', []))}")
+            send({"cmd": "resync", "seat": 0})
+        continue
+    if line is None:
+        print("bridge exited"); break
     try:
         m = json.loads(line)
     except ValueError:
@@ -45,19 +74,16 @@ for line in proc.stdout:
         print("bridge ready"); send({"cmd": "start", "format": "Commander", "seats": seats})
     elif t == "state":
         stats["states"] += 1
+        last = m
         stats["max_turn"] = max(stats["max_turn"], m.get("turn") or 0)
         for p in m.get("players", []):
             stats["max_battlefield"] = max(stats["max_battlefield"], len(p["battlefield"]))
         pr = m.get("prompt") or {}
-        key = pr.get("seq")
-        if stats["states"] % 50 == 1:
-            print(f"turn {m.get('turn')} {m.get('phase')} | {pr.get('message','')[:70]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
         if m.get("over"):
-            stats["over"] = m["over"]; break
-        if key != last_prompt and (pr.get("ok") or pr.get("cancel")):
-            last_prompt = key
-            # Mulligan/keep and pass priority are OK; when only Cancel works (e.g. "choose attackers"), cancel.
-            send({"cmd": "act", "seat": 0, "kind": "ok" if pr.get("ok") else "cancel"})
+            stats["over"] = m["over"]; print("over:", m["over"]); break
+        if pr.get("seq") != acted_seq and (pr.get("ok") or pr.get("cancel")):
+            print(f"turn {m.get('turn')} {m.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
+            act_on(m)
     elif t == "ask":
         stats["asks"] += 1
         stats["kinds"][m["kind"]] = stats["kinds"].get(m["kind"], 0) + 1
@@ -73,15 +99,19 @@ for line in proc.stdout:
             v = m.get("initial") or "0"
         else:
             v = m.get("default", 0)
+        print(f"ask {k}: {m.get('message','')[:90]!r} ({n} options) -> {v}")
         send({"cmd": "reply", "seat": 0, "id": m["id"], "value": v})
     elif t == "over":
         stats["over"] = m["result"]; print("over:", m["result"]); break
     elif t == "error":
         stats["errors"].append(m["message"]); print("ERROR:", m["message"])
-    if time.time() > deadline:
-        break
-send({"cmd": "quit"}) if proc.poll() is None else None
+    elif t == "message":
+        print("message:", m.get("text", "")[:120])
+try:
+    send({"cmd": "quit"})
+except Exception:
+    pass
 time.sleep(1); proc.kill()
 print(json.dumps(stats, indent=1))
-ok = stats["max_turn"] >= 4 and stats["max_battlefield"] >= 3 and stats["states"] > 20
+ok = stats["max_turn"] >= 6 and stats["max_battlefield"] >= 4 and stats["states"] > 20
 sys.exit(0 if ok else 1)
