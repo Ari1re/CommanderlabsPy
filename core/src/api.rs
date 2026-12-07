@@ -69,6 +69,7 @@ use crate::{
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Map, Value};
+use std::time::Duration;
 use std::{
     collections::HashMap,
     fs,
@@ -96,6 +97,8 @@ pub struct Engine {
     ai_runtime: Mutex<Option<LocalAiRuntime>>,
     /// The Game tab's table link while this device is sharing its table.
     lan_host: Mutex<Option<crate::lan::Host>>,
+    /// The game table (table.rs) while one is open on this device.
+    table: Mutex<Option<Arc<crate::table::Table>>>,
     /// Collection sync: this device showing its sync QR code, and the
     /// version of the collection it last published.
     sync_host: Mutex<Option<(crate::lan::Host, u64)>>,
@@ -342,6 +345,7 @@ impl Engine {
             mpc_orders: Mutex::new(HashMap::new()),
             ai_runtime: Mutex::new(None),
             lan_host: Mutex::new(None),
+            table: Mutex::new(None),
             sync_host: Mutex::new(None),
             scan_names: Mutex::new(None),
         }))
@@ -594,6 +598,82 @@ impl Engine {
             )? })),
             "forge_tests" => self.forge_tests(&arg::<String>(a, "name")?),
             "forge_play" => self.forge_play(&arg::<String>(a, "name")?, opt(a, "opponents").unwrap_or_default()),
+            // The game table: Commander games in the app, Forge as rules engine (table.rs).
+            "table_new" => self.table_new(arg(a, "deck")?, opt(a, "opponents").unwrap_or_default()),
+            "table_add" => {
+                let seat = self.table_seat(opt(a, "kind").unwrap_or_else(|| "ai".into()), opt(a, "deck"))?;
+                self.current_table()?.add_seat(seat)?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_set" => {
+                let seat = self.table_seat(opt(a, "kind").unwrap_or_else(|| "ai".into()), opt(a, "deck"))?;
+                self.current_table()?.set_seat(arg(a, "index")?, seat)?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_remove" => {
+                self.current_table()?.remove_seat(arg(a, "index")?)?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_generate" => Ok(json!({ "job": self.start_table_generate(opt(a, "bracket").unwrap_or(3), opt(a, "index"))? })),
+            "table_online" => self.current_table()?.open_online(),
+            "table_start" => {
+                let setup = self.forge_ready()?;
+                let settings = read_settings();
+                let bridge = crate::table::bridge_jar(settings.get("forge_bridge").and_then(Value::as_str))?;
+                self.current_table()?.start(&setup, bridge, args.get("stops").cloned())?;
+                Ok(json!({ "ok": true, "warning": crate::table::version_warning(&setup) }))
+            }
+            "table_view" => {
+                let table = self.table.lock().unwrap().clone();
+                match table {
+                    Some(t) => Ok(t.view(0, opt(a, "since").unwrap_or(0), Duration::from_millis(opt::<u64>(a, "wait").unwrap_or(0).min(15_000)))),
+                    None => Ok(Value::Null),
+                }
+            }
+            "table_act" => {
+                self.current_table()?.act(0, &arg::<String>(a, "kind")?, opt(a, "id"))?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_reply" => {
+                self.current_table()?.reply(0, arg(a, "id")?, args.get("value").cloned().unwrap_or(Value::Null))?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_stops" => {
+                self.current_table()?.stops(0, opt(a, "own").unwrap_or_default(), opt(a, "others").unwrap_or_default())?;
+                Ok(json!({ "ok": true }))
+            }
+            "table_log" => to_value(self.current_table()?.log()),
+            "table_close" => {
+                if let Some(t) = self.table.lock().unwrap().take() {
+                    t.stop();
+                }
+                Ok(json!({ "ok": true }))
+            }
+            // Joining a friend's table: the deck in Forge's format to send with the join.
+            "table_deck" => {
+                let name: String = arg(a, "deck")?;
+                let deck = self.load(&name)?;
+                let db = self.db.lock().unwrap();
+                Ok(json!({
+                    "deck": name,
+                    "commander": deck.commanders.first().map(|c| c.name.clone()),
+                    "dck": crate::forge::to_dck(&deck, &name, &db),
+                }))
+            }
+            "card_images" => {
+                let names: Vec<String> = arg(a, "names")?;
+                let db = self.db.lock().unwrap();
+                let mut out = serde_json::Map::new();
+                for n in names.into_iter().take(400) {
+                    let front = n.split(" // ").next().unwrap_or(&n).to_string();
+                    if let Ok(Some(c)) = db.get_card(&n).or_else(|_| db.get_card(&front)) {
+                        out.insert(n, json!(c.image_uri));
+                    } else if let Ok(Some(c)) = db.get_card(&front) {
+                        out.insert(n, json!(c.image_uri));
+                    }
+                }
+                Ok(Value::Object(out))
+            }
             "forge_lobby" => self.forge_lobby(opt(a, "name"), opt(a, "host").unwrap_or(true)),
             "simulate" => self.simulate(&arg::<String>(a, "name")?, opt(a, "runs").unwrap_or(50_000)),
             "combos" => Ok(json!({ "job": self.start_combos(arg(a, "name")?) })),
@@ -2040,6 +2120,71 @@ impl Engine {
         });
         let qr = link.as_deref().and_then(|l| crate::share::qr_svg(l).ok());
         Ok(json!({ "deck": title, "addresses": addresses, "link": link, "qr": qr, "port": crate::forge::NETWORK_PORT }))
+    }
+
+    fn current_table(&self) -> Result<Arc<crate::table::Table>> {
+        self.table.lock().unwrap().clone().ok_or_else(|| anyhow!("No table is open."))
+    }
+
+    /// A seat for a saved deck (AI or the host's) or an open seat for a friend.
+    fn table_seat(&self, kind: String, deck: Option<String>) -> Result<crate::table::Seat> {
+        if kind == "open" {
+            return Ok(crate::table::Seat { name: "Open seat".into(), kind, deck: None, commander: None, dck: None, guest: None });
+        }
+        let name = deck.ok_or_else(|| anyhow!("Pick a deck for this seat."))?;
+        let parsed = self.load(&name)?;
+        let commander = parsed.commanders.first().map(|c| c.name.clone());
+        let db = self.db.lock().unwrap();
+        let dck = crate::forge::to_dck(&parsed, &name, &db);
+        let player = if kind == "host" {
+            read_settings().get("player_name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or("You").to_string()
+        } else {
+            format!("AI · {}", commander.clone().unwrap_or_else(|| name.clone()))
+        };
+        Ok(crate::table::Seat { name: player, kind, deck: Some(name), commander, dck: Some(dck), guest: None })
+    }
+
+    /// Open a new table with your deck; opponents are {"kind":"ai","deck":…} or {"kind":"open"}.
+    fn table_new(&self, deck: String, opponents: Vec<Value>) -> Result<Value> {
+        let mut seats = vec![self.table_seat("host".into(), Some(deck))?];
+        for o in opponents.iter().take(crate::table::MAX_SEATS - 1) {
+            let kind = o["kind"].as_str().unwrap_or("ai").to_string();
+            seats.push(self.table_seat(kind, o["deck"].as_str().map(str::to_string))?);
+        }
+        let table = Arc::new(crate::table::Table::new(seats)?);
+        if let Some(old) = self.table.lock().unwrap().replace(table.clone()) {
+            old.stop();
+        }
+        Ok(table.view(0, 0, Duration::ZERO))
+    }
+
+    /// Generate a deck at a bracket for an AI seat (a new seat, or `index`). Saved, so you can open it.
+    fn start_table_generate(self: &Arc<Self>, bracket: u8, index: Option<usize>) -> Result<u64> {
+        let table = self.current_table()?;
+        let engine = self.clone();
+        Ok(self.jobs.spawn("table_generate", "AI opponent", move |job| {
+            use rand::seq::SliceRandom;
+            let db = CardDb::open(DB_PATH)?;
+            let mut pool: Vec<Card> = db.search_commanders("", 150)?.into_iter().filter(|c| c.commander_eligible).collect();
+            pool.shuffle(&mut rand::rng());
+            let commander = pool.into_iter().next().ok_or_else(|| anyhow!("No commanders in the card data."))?;
+            let generated = generate_deck_with_options(
+                &commander.name,
+                "",
+                GenerationBracket::new(bracket),
+                GenerationOptions { format: Format::Commander, ..Default::default() },
+                &db,
+                |p| job.progress(p.percent as u16, "Building an AI opponent", format!("{}: {}", commander.name, p.step)),
+            )?;
+            drop(db);
+            let saved = engine.save_generated(generated, &format!("Generated at Bracket {bracket} as an AI opponent"))?;
+            let seat = engine.table_seat("ai".into(), Some(saved.clone()))?;
+            match index {
+                Some(i) => table.set_seat(i, seat)?,
+                None => table.add_seat(seat)?,
+            }
+            Ok(json!({ "deck": saved }))
+        }))
     }
 
     /// Opening-hand simulation (1,000–200,000 shuffles).

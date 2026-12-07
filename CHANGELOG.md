@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.50.0
+
+- **Play: Commander games inside Commander Lab, like Manafold.** A new **Play** page (the life counter is now **Life**). Commander Lab draws the table itself and uses Forge as the hidden rules engine, so every rule, trigger and stack interaction is handled for you.
+  - **The table:** opponents across the top, your battlefield and hand at the bottom, the turn and phase bar, the stack, life, poison and commander damage, graveyards and exile, mana pools and a game log. Click a card to play or activate it, click a player or stack item to target it, and use OK / Cancel or Space / Esc. Forge's questions (targets, modes, ordering triggers, splitting damage, scry and the rest) appear as dialogs. Long-press or right-click a card to read it.
+  - **Undo** (Ctrl+Z) takes back your last action. **Where to stop** sets which phases you get priority in; you always get to respond to spells and triggers.
+  - **AI opponents** play saved decks or decks Commander Lab builds at the bracket you pick. Those decks are saved, so you can open them after the game and check how they were built.
+  - **Play with friends:** add open seats and share the table's link or QR code. Friends join from the Commander Lab app (phone or desktop) with their own deck, and each player only sees their own hand. Same Wi-Fi works right away; over the internet the host forwards the port shown. Empty seats can go to the AI.
+  - Hosting needs the desktop app with Forge 2.0.16 and Java 17+ (Get Forge / Get Java buttons on the page). Phones join tables hosted on a computer. Commander Lab downloads its small Forge bridge (built by CI from `forge-bridge/`, GPL-3 like Forge) the first time you start a game.
+
 ## 0.49.0
 
 - **Play & test: real games against AI and friends, through Forge.** A new tab on every deck. [Forge](https://github.com/Card-Forge/forge) is a free, open-source Magic program with a full rules engine and AI players; Commander Lab finds it (or you point it at Forge's folder) and drives it. Needs Java 17+ and the desktop app; the tab has Get Forge and Get Java buttons.

@@ -24,6 +24,7 @@ export type Route =
   | { page: 'deck'; name: string; tab: string }
   | { page: 'build' }
   | { page: 'game' }
+  | { page: 'play' }
   | { page: 'collection' }
   | { page: 'settings' };
 
@@ -42,6 +43,7 @@ function parseHash(): Route {
   }
   if (page === 'build') return { page: 'build' };
   if (page === 'game') return { page: 'game' };
+  if (page === 'play') return { page: 'play' };
   if (page === 'collection') return { page: 'collection' };
   if (page === 'settings') return { page: 'settings' };
   return { page: 'library' };
@@ -104,6 +106,8 @@ class AppState {
   pendingJoin = $state<string | null>(null);
   /** A Forge lobby address (IP:port) from a scanned commanderlab://forge link. */
   pendingForge = $state<string | null>(null);
+  /** A table link (commanderlab://table/join?…) waiting for the Play page. */
+  pendingTable = $state<string | null>(null);
   /** A collection sync code from a scanned QR link, waiting for the Collection tab. */
   pendingSync = $state<string | null>(null);
   /** Latest release info from GitHub (null until checked). */

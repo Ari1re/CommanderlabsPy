@@ -17,19 +17,10 @@ Forge needs a computer with Java, so none of this runs on Android.
   import { app, go } from '../../lib/store.svelte';
   import { BRACKETS } from '../../lib/util';
   import Icon from '../../components/Icon.svelte';
+  import ForgeSetup, { type ForgeStatus } from '../../components/ForgeSetup.svelte';
 
   let { name, bracket }: { name: string; bracket: number } = $props();
 
-  interface Status {
-    ready: boolean;
-    jar: string | null;
-    java: string | null;
-    java_version: number | null;
-    user_dir: string;
-    message: string;
-    download_url: string;
-    java_url: string;
-  }
   interface SimDeck { name: string; wins: number; win_rate: number; losses: string[] }
   interface SimGame { number: number; winner: number | null; millis: number; turns: number | null; notes: string[] }
   interface Run {
@@ -40,7 +31,7 @@ Forge needs a computer with Java, so none of this runs on Android.
     report: { decks: SimDeck[]; games: SimGame[]; draws: number; average_minutes: number; average_turns: number | null; problems: string[] };
   }
 
-  let status = $state<Status | null>(null);
+  let status = $state<ForgeStatus | null>(null);
   let decks = $state<string[]>([]);
   let opponents = $state<string[]>([]);
   let generate = $state(2);
@@ -52,15 +43,12 @@ Forge needs a computer with Java, so none of this runs on Android.
   let played = $state<any>(null);
   let lobby = $state<any>(null);
   let joinAddress = $state(app.pendingForge ?? '');
-  let forgePath = $state('');
-  let javaPath = $state('');
 
   let seats = $derived(opponents.length + generate);
 
   onMount(async () => {
     level = bracket;
     if (runtime.isAndroid) return;
-    await refresh();
     try {
       decks = (await api<{ name: string }[]>('list_decks')).map((d) => d.name).filter((n) => n !== name);
       runs = await api<Run[]>('forge_tests', { name });
@@ -69,23 +57,6 @@ Forge needs a computer with Java, so none of this runs on Android.
     }
     if (app.pendingForge) app.pendingForge = null;
   });
-
-  async function refresh() {
-    try {
-      status = await api<Status>('forge_status');
-      const s = await api<Record<string, any>>('settings_get');
-      forgePath = s.forge_path ?? '';
-      javaPath = s.forge_java ?? '';
-    } catch (err) {
-      error = (err as Error).message;
-    }
-  }
-
-  async function savePaths() {
-    await app.saveSetting('forge_path', forgePath.trim() || null);
-    await app.saveSetting('forge_java', javaPath.trim() || null);
-    await refresh();
-  }
 
   function toggle(deck: string) {
     if (opponents.includes(deck)) opponents = opponents.filter((d) => d !== deck);
@@ -153,35 +124,10 @@ Forge needs a computer with Java, so none of this runs on Android.
         Commander Lab desktop app to test it against AI opponents, play it, or join a friend's lobby.
       </p>
     </div>
-  {:else if !status}
-    <p class="small muted">Looking for Forge…</p>
   {:else}
-    <div class="panel setup" class:ok={status.ready}>
-      <div class="row">
-        <Icon name={status.ready ? 'check' : 'swords'} size={18} />
-        <b>{status.message}</b>
-      </div>
-      {#if !status.ready}
-        <p class="small dim">
-          Commander Lab plays real games through <b>Forge</b>, a free, open-source Magic program with a full rules engine
-          and AI players. Download Forge, unpack it, then put its folder below. Forge needs Java 17 or newer.
-        </p>
-        <div class="row">
-          <button class="btn primary" onclick={() => openExternal(status!.download_url)}><Icon name="external" size={15} /> Get Forge</button>
-          <button class="btn" onclick={() => openExternal(status!.java_url)}><Icon name="external" size={15} /> Get Java</button>
-        </div>
-      {/if}
-      <details open={!status.ready}>
-        <summary class="small">Forge folder and Java</summary>
-        <label class="field">Forge folder <input class="input" bind:value={forgePath} placeholder="e.g. ~/forge or C:\Forge" /></label>
-        <label class="field">Java (optional) <input class="input" bind:value={javaPath} placeholder="found automatically" /></label>
-        <div class="row">
-          <button class="btn" onclick={savePaths}>Save</button>
-          {#if status.jar}<span class="small muted">{status.jar}</span>{/if}
-        </div>
-      </details>
-    </div>
-
+    <ForgeSetup bind:status />
+  {/if}
+  {#if !runtime.isAndroid && status}
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="panel">
@@ -310,7 +256,7 @@ Forge needs a computer with Java, so none of this runs on Android.
     margin: 0 0 6px;
   }
   .setup.ok {
-    border-color: var(--good, var(--line));
+    border-color: var(--ok);
   }
   .row {
     display: flex;
@@ -355,9 +301,9 @@ Forge needs a computer with Java, so none of this runs on Android.
     cursor: pointer;
   }
   .chip.on {
-    background: var(--accent);
-    color: var(--accent-ink, #fff);
-    border-color: var(--accent);
+    background: var(--brass);
+    color: var(--brass-ink);
+    border-color: var(--brass);
   }
   .chip:disabled {
     opacity: 0.45;
@@ -375,7 +321,7 @@ Forge needs a computer with Java, so none of this runs on Android.
     border-bottom: 1px solid var(--line-soft);
   }
   tr.me td {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: color-mix(in srgb, var(--brass) 8%, transparent);
   }
   .lobby {
     display: flex;
@@ -395,7 +341,7 @@ Forge needs a computer with Java, so none of this runs on Android.
     height: auto;
   }
   .ok-text {
-    color: var(--good, inherit);
+    color: var(--ok);
   }
   .btn.tiny {
     padding: 2px 6px;

@@ -8,3 +8,4 @@
 /frontend/public/ocr
 /desktop/src-tauri/gen
 /desktop/plugins/*/android/.tauri
+core/data/logs/

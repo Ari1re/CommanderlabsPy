@@ -20,6 +20,7 @@ Things to work on:
   import DeckView from './views/DeckView.svelte';
   import Settings from './views/Settings.svelte';
   import Game from './views/Game.svelte';
+  import Play from './views/Play.svelte';
   import Collection from './views/Collection.svelte';
   import ThemeEmblem from './components/ThemeEmblem.svelte';
   import { marquee } from './lib/marquee';
@@ -68,6 +69,13 @@ Things to work on:
           if (sync) {
             app.pendingSync = sync;
             go({ page: 'collection' });
+            return;
+          }
+          // commanderlab://table/join?… : a friend's game table (Play).
+          const tableLink = links.find((l) => /table\/join\?/.test(l));
+          if (tableLink) {
+            app.pendingTable = tableLink;
+            go({ page: 'play' });
             return;
           }
           // commanderlab://forge?h=…&p=… : a friend's Forge lobby.
@@ -127,7 +135,8 @@ Things to work on:
     { page: 'library', label: 'Decks', icon: 'library' },
     { page: 'build', label: 'Build', icon: 'build' },
     { page: 'collection', label: 'Collection', icon: 'cards' },
-    { page: 'game', label: 'Game', icon: 'life' },
+    { page: 'play', label: 'Play', icon: 'swords' },
+    { page: 'game', label: 'Life', icon: 'life' },
     { page: 'settings', label: 'Settings', icon: 'settings' },
   ] as const;
 
@@ -245,6 +254,8 @@ Things to work on:
       <Build />
     {:else if app.route.page === 'game'}
       <Game />
+    {:else if app.route.page === 'play'}
+      <Play />
     {:else if app.route.page === 'collection'}
       <Collection />
     {:else if app.route.page === 'settings'}
@@ -479,7 +490,7 @@ Things to work on:
     }
     .tabbar {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       position: fixed;
       left: 0;
       right: 0;
