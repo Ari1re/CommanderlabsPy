@@ -50,6 +50,11 @@ def act_on(m):
         acted_seq = pr.get("seq")
         send({"cmd": "act", "seat": 0, "kind": "card", "id": picks[0]})
         return
+    if not (pr.get("ok") or pr.get("cancel")) and pr.get("targets"):
+        # "Who goes first? (click a portrait)" and other player choices.
+        acted_seq = pr.get("seq")
+        send({"cmd": "act", "seat": 0, "kind": "player", "id": pr["targets"][0]})
+        return
     if not (pr.get("ok") or pr.get("cancel")):
         return
     acted_seq = pr.get("seq")
@@ -61,7 +66,7 @@ while time.time() < deadline:
     except queue.Empty:
         # Nothing new for 3 s: if we're being asked something, click again.
         pr = (last or {}).get("prompt") or {}
-        if last and (pr.get("ok") or pr.get("cancel") or pr.get("selectable")):
+        if last and (pr.get("ok") or pr.get("cancel") or pr.get("selectable") or pr.get("targets")):
             stats["retries"] += 1
             pr = last["prompt"]
             print(f"  (retry) turn {last.get('turn')} {last.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
@@ -88,7 +93,7 @@ while time.time() < deadline:
         pr = m.get("prompt") or {}
         if m.get("over"):
             stats["over"] = m["over"]; print("over:", m["over"]); break
-        if pr.get("seq") != acted_seq and (pr.get("ok") or pr.get("cancel") or pr.get("selectable")):
+        if pr.get("seq") != acted_seq and (pr.get("ok") or pr.get("cancel") or pr.get("selectable") or pr.get("targets")):
             print(f"turn {m.get('turn')} {m.get('phase')} | {pr.get('message','')[:90]!r} ok={pr.get('ok')} cancel={pr.get('cancel')}")
             act_on(m)
     elif t == "ask":
