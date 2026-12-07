@@ -1,0 +1,47 @@
+name: Forge bridge
+
+# Builds forge-bridge/ (Commander Lab's link to Forge's rules engine) against
+# the Forge release it targets, then plays a short game through it: one human
+# seat answered by a script, three Forge AI seats. Called by the main build
+# (its jar goes into each release); bridge-* branches run it on its own.
+on:
+  workflow_call:
+  push:
+    branches: ['bridge-*']
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Forge version
+        id: forge
+        run: echo "version=$(sed -n 's:.*<forge.version>\(.*\)</forge.version>.*:\1:p' forge-bridge/pom.xml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-forge-${{ steps.forge.outputs.version }}-${{ hashFiles('forge-bridge/pom.xml') }}
+          restore-keys: m2-forge-${{ steps.forge.outputs.version }}-
+      - name: Build Forge ${{ steps.forge.outputs.version }}
+        run: |
+          git clone -q --depth 1 --branch forge-${{ steps.forge.outputs.version }} https://github.com/Card-Forge/forge.git ../forge
+          cd ../forge
+          mvn -B -q install -DskipTests -Dcheckstyle.skip -Dlaunch4j.skip=true -pl forge-gui-desktop -am
+          ls forge-gui-desktop/target/*.jar
+      - name: Build the bridge
+        run: cd forge-bridge && mvn -B package -DskipTests
+      - name: Play a test game through the bridge
+        run: |
+          cd ../forge/forge-gui
+          JAR=$(ls ../forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)
+          python3 "$GITHUB_WORKSPACE/forge-bridge/test/drive.py" \
+            java -Xmx3g -cp "$JAR:$GITHUB_WORKSPACE/forge-bridge/target/commanderlab-forge-bridge.jar" commanderlab.bridge.Bridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-bridge
+          path: forge-bridge/target/commanderlab-forge-bridge.jar

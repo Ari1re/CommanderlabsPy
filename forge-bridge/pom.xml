@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Commander Lab's Forge bridge: runs a Forge game with no window and talks to
+Commander Lab in JSON lines over stdin/stdout. Built against Forge's own
+modules (GPL-3), so this module is GPL-3 too; see LICENSE in this folder.
+At run time it uses the player's Forge install for every Forge class:
+  java -cp forge-gui-desktop-…-jar-with-dependencies.jar:commanderlab-forge-bridge.jar commanderlab.bridge.Bridge
+with Forge's folder as the working directory (for res/).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>commanderlab</groupId>
+  <artifactId>commanderlab-forge-bridge</artifactId>
+  <version>1</version>
+  <properties>
+    <forge.version>2.0.16</forge.version>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>forge</groupId>
+      <artifactId>forge-gui-desktop</artifactId>
+      <version>${forge.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <finalName>commanderlab-forge-bridge</finalName>
+  </build>
+</project>
