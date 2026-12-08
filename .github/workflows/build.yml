@@ -378,6 +378,17 @@ jobs:
             zip -qry "$OUT" Payload
           fi
           ls -la "$GITHUB_WORKSPACE/dist"
+      - name: Check the app's permissions
+        run: |
+          cd "$RUNNER_TEMP" && rm -rf ipacheck && mkdir ipacheck && cd ipacheck
+          unzip -q "$GITHUB_WORKSPACE/dist/CommanderLab-ios-unsigned.ipa"
+          PLIST=$(ls Payload/*.app/Info.plist)
+          for key in CFBundleIdentifier CFBundleShortVersionString NSCameraUsageDescription NSLocalNetworkUsageDescription NSAppTransportSecurity:NSAllowsArbitraryLoads UIFileSharingEnabled; do
+            v=$(/usr/libexec/PlistBuddy -c "Print :$key" "$PLIST" 2>/dev/null) || { echo "::error title=iPhone Info.plist::$key is missing"; exit 1; }
+            echo "$key = $v"
+          done
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST" || echo "::warning title=iPhone links::No URL types (commanderlab:// links won't open the app)"
+          file Payload/*.app/* | grep -i "mach-o" | head -3
       - uses: actions/upload-artifact@v4
         if: success()
         with:
