@@ -7,6 +7,7 @@ Things to work on:
 - Saved searches per deck would help repeated hunts (e.g. "cheap ramp").
 -->
 <script lang="ts">
+  import { isSyntax, plainQuery } from '../../lib/plainSearch';
   import { api, openExternal } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import type { CardView, Deck, Zone } from '../../lib/types';
@@ -102,6 +103,15 @@ Things to work on:
     return out;
   });
 
+  /** Plain English ("sac outlets under $5") becomes Scryfall syntax; real
+   * syntax and plain card names go as typed. */
+  function sendable() {
+    const q = query.trim();
+    if (isSyntax(q)) return q;
+    const p = plainQuery(q);
+    return p.understood ? p.scryfall : q;
+  }
+
   function fullQuery() {
     return fits ? `${query.trim()} ${fitFilter}`.trim() : query.trim();
   }
@@ -121,7 +131,7 @@ Things to work on:
         query?: string;
         suggestions?: { q: string; reason: string; total: number }[];
       }>('scryfall_search', {
-        q: query.trim(),
+        q: sendable(),
         filter: fits ? fitFilter : '',
         order,
         dir,
@@ -181,7 +191,7 @@ Things to work on:
   <input
     class="input q"
     bind:value={query}
-    placeholder={'Scryfall search: t:creature o:"draw a card" mv<=3'}
+    placeholder={'Plain English (sac outlets under $5) or Scryfall syntax (t:creature mv<=3)'}
     aria-label="Search cards with Scryfall syntax"
     autocomplete="off"
     autocapitalize="off"

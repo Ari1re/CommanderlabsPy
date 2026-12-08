@@ -69,6 +69,7 @@ pub mod updater;
 pub mod user_reference;
 pub mod versions;
 pub mod win_lines;
+pub mod wizard;
 pub mod web_research;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

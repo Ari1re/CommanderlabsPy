@@ -22,12 +22,12 @@ Still different:
 
 | | Manafold | Commander Lab |
 |---|---|---|
-| How the list is made | "Deck Wizard": you move goal sliders (Synergy, theme, Ramp, Card draw, Removal, Board wipes) and it re-ranks and suggests | Generator from commander + tags + bracket + budget, AI agent, optimizer; tags enforced as play-style rulesets |
-| Per-card score | "+73 syn" badge on every card, Sort: Wizard | Synergy shown in Analysis / Suggestions, not on every tile |
+| How the list is made | "Deck Wizard": you move goal sliders (Synergy, theme, Ramp, Card draw, Removal, Board wipes) and it re-ranks and suggests | Generator from commander + tags + bracket + budget, AI agent, optimizer; tags enforced as play-style rulesets. **Since 0.52: the same six Deck Wizard sliders on the finished deck**, proposing swaps that keep the play styles, combos, bracket and budget |
+| Per-card score | "+73 syn" badge on every card, Sort: Wizard | Same since 0.52 ("+73 syn" from EDHREC, Sort: Wizard by slider score) |
 | Views | Cards, List (columns: In decks, Synergy, MV, Price), Combos | List, Cards (images); combos are their own tab |
 | Group by | Type | Type, Tag, Mana value, Colour; Moxfield-style tags, bulk edit, drag and drop, keyboard shortcuts |
-| Search box | Natural language ("sac outlets under $5") | Name / type / tag filter; Scryfall-syntax search in the Search tab |
-| Budget | "Over the budget by $34" against a set budget | Budget is a build option; the deck page shows the price |
+| Search box | Natural language ("sac outlets under $5") | Same since 0.52 (plain English turned into Scryfall syntax), plus Scryfall syntax |
+| Budget | "Over the budget by $34" against a set budget | Build option, and since 0.52 a Deck Wizard budget with "Over the budget by $34" |
 | Brackets | Label on decks and tables (2–5) | Bracket 1–5 with reasons, Game Changers, combos; PDH/Highlander power levels |
 | Extra tools | — | Analysis, How to play, History, Proxies, Sources, AI Agent, Play & test (Forge win-rate tests), card scanner, collection |
 | Where it runs | Browser, account-based | Desktop, Android, browser edition; offline, no account |

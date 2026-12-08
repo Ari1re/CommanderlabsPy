@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.52.0
+
+- **Deck Wizard: Manafold-style goal sliders.** Six sliders (Synergy, Theme, Ramp, Card draw, Removal, Board wipes) in the deck's summary column, on its own **Deck Wizard** tab, and in the editor's side panel. Move one and every card is re-scored and the wizard lists swaps, each with the reason ("more ramp (13/15), synergy +40 vs +2"). Tick the ones you want and **Apply**: they're saved as one version (History undoes it), and cut cards go to the sideboard.
+  - The wizard keeps what the deck was built under: your play styles stay locked (no card a style avoids, no cut that takes a style below what its ruleset needs), combo pieces are never cut, the bracket holds (Game Changer limit; no cEDH staples below Bracket 5), and with a **budget** set no swap goes over it. It shows "Over the budget by $34" like Manafold. Lands and commanders aren't touched.
+  - Ramp, Card draw, Removal and Board wipes show how many the deck has against what the slider asks for, and what the swaps would make it.
+  - Slider positions, budget and bracket are remembered per deck.
+- **"+73 syn" on every card.** Card tiles and list rows show the card's EDHREC synergy with your commander once the wizard has run. **Sort: Wizard** puts the best fit for your sliders first.
+- **Plain-English search.** The Search tab and the deck's filter box understand phrases like "sac outlets under $5", "ramp 3 mana or less", "green creatures" or "board wipes", and show the Scryfall search they turned into. Scryfall syntax still works as before.
+
 ## 0.51.0
 
 - **Forge installs itself.** Starting a game (Play, or a deck's Play & test) on a computer without Forge now downloads and sets up Forge 2.0.16, and Java 21 if the computer doesn't have Java 17+, into Commander Lab's data folder, with progress. About 350 MB, once. Already have Forge? Its folder is still found or can be set by hand.

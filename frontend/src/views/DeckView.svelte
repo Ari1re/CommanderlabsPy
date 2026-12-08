@@ -32,6 +32,7 @@ Things to work on:
   import CardLookup from './deck/CardLookup.svelte';
   import DeckForge from './deck/DeckForge.svelte';
   import DeckSummary from './deck/DeckSummary.svelte';
+  import DeckWizard from './deck/DeckWizard.svelte';
 
   let { name }: { name: string } = $props();
 
@@ -61,7 +62,7 @@ Things to work on:
       /* this session only */
     }
   }
-  let panelTab = $state<'search' | 'lookup' | 'suggestions'>(remembered('cl.sidePanel', 'search') as 'search' | 'lookup' | 'suggestions');
+  let panelTab = $state<'search' | 'lookup' | 'suggestions' | 'wizard'>(remembered('cl.sidePanel', 'search') as 'search' | 'lookup' | 'suggestions' | 'wizard');
   let panelOpen = $state(remembered('cl.sidePanelOpen', '1') === '1');
   let panelWidth = $state(Math.max(360, Number(remembered('cl.sidePanelWidth', '540')) || 540));
   function setPanelTab(t: typeof panelTab) {
@@ -99,6 +100,7 @@ Things to work on:
     { id: 'search', label: 'Scryfall', icon: 'search' },
     { id: 'lookup', label: 'Card lookup', icon: 'cards' },
     { id: 'suggestions', label: 'Suggestions', icon: 'plus' },
+    { id: 'wizard', label: 'Wizard', icon: 'sparkle' },
   ] as const;
 
   let deck = $state<Deck | null>(null);
@@ -187,6 +189,7 @@ Things to work on:
 
   const tabs = [
     { id: 'cards', label: 'Cards', icon: 'cards' },
+    { id: 'wizard', label: 'Deck Wizard', icon: 'sparkle' },
     { id: 'search', label: 'Search', icon: 'search' },
     { id: 'suggestions', label: 'Suggestions', icon: 'plus' },
     { id: 'analysis', label: 'Analysis', icon: 'chart' },
@@ -399,7 +402,11 @@ Things to work on:
       {@const splitOn = editing && wide && panelOpen}
       {@const summaryOn = wide && !splitOn && fmt !== 'canlander'}
       <div class="workbench" class:on={splitOn} class:with-summary={summaryOn} style:--panel-w="{panelWidth}px">
-        {#if summaryOn}<DeckSummary {deck} {analysis} {count} {total} {fmt} />{/if}
+        {#if summaryOn}
+          <DeckSummary {deck} {analysis} {count} {total} {fmt}>
+            <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} compact />
+          </DeckSummary>
+        {/if}
         <div class="deck-pane">
           {#if editing && wide && !panelOpen}
             <button class="btn small open-panel" onclick={() => setPanelOpen(true)}><Icon name="search" size={14} /> Show the search panel</button>
@@ -428,6 +435,8 @@ Things to work on:
                 <DeckSearch {deck} onchange={updated} />
               {:else if panelTab === 'lookup'}
                 <CardLookup {deck} onchange={updated} />
+              {:else if panelTab === 'wizard'}
+                <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} compact />
               {:else}
                 <DeckSuggestions {deck} onchange={updated} />
               {/if}
@@ -435,6 +444,8 @@ Things to work on:
           </aside>
         {/if}
       </div>
+    {:else if tab === 'wizard'}
+      <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} />
     {:else if tab === 'search'}
       <DeckSearch {deck} onchange={updated} />
     {:else if tab === 'suggestions'}

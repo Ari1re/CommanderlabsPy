@@ -462,6 +462,14 @@ impl Engine {
             // --- improvement --------------------------------------------------
             "guide" => self.guide(&arg::<String>(a, "name")?),
             "recommendations" => Ok(json!({ "job": self.start_recommendations(arg(a, "name")?) })),
+            "wizard" => Ok(json!({ "job": self.start_wizard(
+                arg(a, "name")?,
+                opt(a, "weights").unwrap_or_default(),
+                opt::<f64>(a, "budget").filter(|b| b.is_finite() && *b > 0.0),
+                opt(a, "bracket"),
+                opt(a, "max_swaps").unwrap_or(10),
+            ) })),
+            "apply_swaps" => self.apply_swaps(&arg::<String>(a, "name")?, &arg::<Vec<(String, String)>>(a, "swaps")?),
             "upgrade" => Ok(json!({ "job": self.start_upgrade(
                 arg(a, "name")?,
                 opt(a, "bracket").unwrap_or(3),
@@ -3634,6 +3642,170 @@ impl Engine {
 
             Ok(json!({ "sections": sections, "theme": theme }))
         })
+    }
+
+    /// Deck Wizard (wizard.rs): Manafold-style goal sliders. Scores every
+    /// card for the sliders and proposes swaps that keep the deck's play
+    /// styles, combos, bracket and budget.
+    fn start_wizard(
+        self: &Arc<Self>,
+        name: String,
+        weights: crate::wizard::Weights,
+        budget_limit: Option<f64>,
+        bracket: Option<u8>,
+        max_swaps: usize,
+    ) -> u64 {
+        let engine = self.clone();
+        self.jobs.spawn("wizard", &name.clone(), move |job| {
+            let deck = engine.load(&name)?;
+            let db = CardDb::open(DB_PATH)?;
+            let commanders: Vec<Card> = deck.commanders.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+            let mut main: Vec<Card> = Vec::new();
+            for e in &deck.main {
+                if let Ok(Some(c)) = db.get_card(&e.name) {
+                    for _ in 0..e.quantity.max(1) {
+                        main.push(c.clone());
+                    }
+                }
+            }
+            let mut identity = String::new();
+            for c in ['W', 'U', 'B', 'R', 'G'] {
+                let has = if commanders.is_empty() {
+                    main.iter().any(|card| card.color_identity.contains(c))
+                } else {
+                    commanders.iter().any(|card| card.color_identity.contains(c))
+                };
+                if has {
+                    identity.push(c);
+                }
+            }
+            let format = deck.format;
+            let in_deck: std::collections::HashSet<String> =
+                commanders.iter().chain(main.iter()).map(|c| c.name.to_lowercase()).collect();
+            let styles: Vec<String> = engine
+                .cached_plan(&name)
+                .map(|p| p.primary_tags)
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| {
+                    crate::archetype::detect_deck_tags(&deck, &db).unwrap_or_default().into_iter().take(2).map(|t| t.name).collect()
+                });
+            let bracket = match bracket {
+                Some(b) => b.clamp(1, 5),
+                None => crate::bracket::estimate_bracket(&deck, &db).map(|b| b.bracket).unwrap_or(3),
+            };
+
+            job.progress(15, if format == Format::Pdh { "Reading PDHREC for your commander" } else { "Reading EDHREC for your commander" }, "");
+            let raw = if commanders.is_empty() {
+                Vec::new()
+            } else if format == Format::Pdh {
+                let names: Vec<String> = commanders.iter().map(|c| c.name.clone()).collect();
+                crate::format_sources::pdhrec_commander(&names).map(|p| p.signals()).unwrap_or_default()
+            } else {
+                commander_build_cards(&commanders, styles.first().map(String::as_str).unwrap_or(""), 400)
+            };
+            let mut signals = std::collections::HashMap::new();
+            for s in &raw {
+                signals.insert(s.name.to_lowercase(), crate::wizard::Signal { synergy: s.synergy, inclusion: s.inclusion_pct() });
+            }
+
+            job.progress(45, "Finding cards for your play styles", styles.join(" + "));
+            let fits = |card: &Card| {
+                format.card_allowed(card).is_ok()
+                    && !card.is_basic
+                    && !in_deck.contains(&card.name.to_lowercase())
+                    && (identity.is_empty() && commanders.is_empty() || identity_subset(&card.color_identity, &identity))
+            };
+            let mut candidates: Vec<Card> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for s in &raw {
+                if let Ok(Some(c)) = db.get_card(&s.name) {
+                    if fits(&c) && seen.insert(c.name.clone()) {
+                        candidates.push(c);
+                    }
+                }
+            }
+            if !styles.is_empty() {
+                let themes: Vec<String> = styles.iter().take(3).cloned().collect();
+                for f in deep_search_excluding(&db, &themes, Some(&identity), format, 120, &in_deck).unwrap_or_default() {
+                    if let Ok(Some(c)) = db.get_card(&f.name) {
+                        if fits(&c) && seen.insert(c.name.clone()) {
+                            candidates.push(c);
+                        }
+                    }
+                }
+            }
+            if let Ok(analysis) = analyze_deck(&deck, &db) {
+                for s in &analysis.add_suggestions {
+                    if let Ok(Some(c)) = db.get_card(&s.card) {
+                        if fits(&c) && seen.insert(c.name.clone()) {
+                            candidates.push(c);
+                        }
+                    }
+                }
+            }
+
+            // Never cut combo pieces the deck runs.
+            let mut protected = std::collections::HashSet::new();
+            if let Some(report) = engine.cached_combos(&name) {
+                for line in report.variants.iter().filter(|v| !v.almost) {
+                    for piece in &line.cards {
+                        protected.insert(piece.to_lowercase());
+                    }
+                }
+            }
+
+            job.progress(75, "Scoring cards and picking swaps", format!("{} candidates", candidates.len()));
+            let input = crate::wizard::WizardInput {
+                commanders: &commanders,
+                deck: &main,
+                styles: &styles,
+                signals: &signals,
+                candidates: &candidates,
+                protected: &protected,
+                bracket,
+                budget: budget_limit,
+                max_swaps: max_swaps.clamp(1, 30),
+            };
+            let result = crate::wizard::run(&input, weights);
+            let views: Map<String, Value> = result
+                .swaps
+                .iter()
+                .filter_map(|s| db.get_card(&s.add).ok().flatten())
+                .map(|c| (c.name.clone(), to_value(engine.card_view(&db, c)).unwrap_or(Value::Null)))
+                .collect();
+            let mut out = to_value(&result)?;
+            out["cards"] = Value::Object(views);
+            out["styles"] = json!(styles);
+            out["bracket"] = json!(bracket);
+            Ok(out)
+        })
+    }
+
+    /// Apply several cut/add swaps as one version (Deck Wizard). Cut cards
+    /// go to the sideboard like single suggestions do.
+    fn apply_swaps(&self, name: &str, swaps: &[(String, String)]) -> Result<Value> {
+        if swaps.is_empty() {
+            bail!("No swaps to apply.");
+        }
+        let mut deck = self.load(name)?;
+        for (cut, add) in swaps {
+            let cut = self.canonical(cut);
+            let add = self.canonical(add);
+            let moved = Self::take(&mut deck.main, &cut, Some(1));
+            if moved == 0 {
+                bail!("{cut} isn't in the deck any more.");
+            }
+            Self::put(&mut deck.sideboard, &cut, 1);
+            Self::take(&mut deck.sideboard, &add, Some(1));
+            Self::put(&mut deck.main, &add, 1);
+        }
+        let message = if swaps.len() == 1 {
+            format!("Deck Wizard: cut {} for {}", swaps[0].0, swaps[0].1)
+        } else {
+            format!("Deck Wizard: {} swaps ({})", swaps.len(), swaps.iter().map(|(c, a)| format!("{c} → {a}")).collect::<Vec<_>>().join(", "))
+        };
+        self.save(name, &deck, &message)?;
+        self.deck(name)
     }
 
     /// Rebuild a deck at `bracket`, heading in `direction` (play styles joined

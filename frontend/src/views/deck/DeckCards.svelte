@@ -20,6 +20,8 @@ Also like Moxfield:
   cards themselves, only as the sections of Group by Tag.
 -->
 <script lang="ts">
+  import { wizard } from '../../lib/wizard.svelte';
+  import { plainQuery } from '../../lib/plainSearch';
   import { api } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import type { CardView, Deck, Entry, Zone } from '../../lib/types';
@@ -88,11 +90,17 @@ Also like Moxfield:
     if (id.length === 1) return GLOW[id[0]];
     return '#d8b45c';
   }
-  let sort = $state<'cmc' | 'name'>('cmc');
+  let sort = $state<'cmc' | 'name' | 'wizard'>('cmc');
+  /** Deck Wizard scores ("+73 syn" badges, Sort: Wizard). */
+  let wscores = $derived(wizard.scoresFor(deck.name));
+  function syn(e: Entry) {
+    return wscores.get(e.name.toLowerCase())?.synergy ?? null;
+  }
   let groupBy = $state<'type' | 'tag' | 'cmc' | 'color'>('type');
   /** Show only cards with this tag. */
   let tagFilter = $state<string | null>(null);
   let textFilter = $state('');
+  let plain = $derived(plainQuery(textFilter));
   /** Selected cards, by key(): for bulk tagging and moving. */
   let selected = $state<Set<string>>(new Set());
   let bulkTag = $state('');
@@ -386,6 +394,10 @@ Also like Moxfield:
   }
 
   function sorted(list: Entry[]) {
+    if (sort === 'wizard') {
+      const sc = (e: Entry) => wscores.get(e.name.toLowerCase())?.score ?? -1;
+      return [...list].sort((a, b) => sc(b) - sc(a) || a.name.localeCompare(b.name));
+    }
     return [...list].sort((a, b) =>
       sort === 'cmc'
         ? (a.card?.cmc ?? 99) - (b.card?.cmc ?? 99) || a.name.localeCompare(b.name)
@@ -423,7 +435,7 @@ Also like Moxfield:
     deck.entries.filter(
       (e) =>
         (!tagFilter || (e.tags ?? []).includes(tagFilter)) &&
-        (!textFilter.trim() || `${e.name} ${e.card?.type_line ?? ''} ${(e.tags ?? []).join(' ')}`.toLowerCase().includes(textFilter.trim().toLowerCase())),
+        (!textFilter.trim() || plain.test(e.card, e.tags ?? []) || `${e.name} ${(e.tags ?? []).join(' ')}`.toLowerCase().includes(textFilter.trim().toLowerCase())),
     ),
   );
 
@@ -500,6 +512,7 @@ Also like Moxfield:
   <div class="segmented" role="group" aria-label="Sort">
     <button aria-pressed={sort === 'cmc'} onclick={() => (sort = 'cmc')}>Mana value</button>
     <button aria-pressed={sort === 'name'} onclick={() => (sort = 'name')}>Name</button>
+    <button aria-pressed={sort === 'wizard'} onclick={() => (sort = 'wizard')} title="Best fit for the Deck Wizard's sliders first" disabled={!wscores.size}>Wizard</button>
   </div>
   <label class="group-by small">Group by
     <select class="input" bind:value={groupBy}>
@@ -517,7 +530,8 @@ Also like Moxfield:
 </div>
 
 <div class="filters">
-  <input class="input filter" placeholder="Filter cards" bind:value={textFilter} aria-label="Filter cards by name, type or tag" />
+  <input class="input filter" placeholder="Filter: a name, or plain English (ramp under 3 mana, removal under $5)" bind:value={textFilter} aria-label="Filter cards by name, tag or a plain-English description" />
+  {#if textFilter.trim() && plain.understood}<span class="small muted">Showing {plain.scryfall}</span>{/if}
   {#if !editing}
     <!-- Tags show as sections in Group by Tag; the chips are for editing. -->
   {:else if allTags.length}
@@ -599,6 +613,7 @@ Also like Moxfield:
                   {#if e.set_code}<span class="set small muted">{e.set_code}</span>{/if}
                   {#if e.foil}<span class="foil-tag small">foil</span>{/if}
                 </button>
+                {#if syn(e) != null}<span class="syn" class:neg={(syn(e) ?? 0) < 0}>{(syn(e) ?? 0) >= 0 ? '+' : ''}{syn(e)} syn</span>{/if}
                 {#if e.card}<Mana cost={e.card.mana_cost} size={14} />{/if}
                 <span class="price small num muted">{e.card ? money(price(e.card, app.currency), app.currency) : 'not found'}</span>
                 {#if editing}
@@ -667,6 +682,7 @@ Also like Moxfield:
                 </button>
                 <div class="tile-meta">
                   <span class="tile-name">{e.name}{#if e.card?.game_changer}<span class="gc" title="Game Changer"> ◆</span>{/if}</span>
+                  {#if syn(e) != null}<span class="syn" class:neg={(syn(e) ?? 0) < 0}>{(syn(e) ?? 0) >= 0 ? '+' : ''}{syn(e)} syn</span>{/if}
                   {#if e.card && price(e.card, app.currency)}<span class="small muted num">{money(price(e.card, app.currency), app.currency)}</span>{/if}
                 </div>
                 {#if editing}
@@ -697,6 +713,19 @@ Also like Moxfield:
 </div>
 
 <style>
+  .syn {
+    flex: none;
+    padding: 0 0.35rem;
+    border-radius: 99px;
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--ok) 22%, transparent);
+    color: var(--ok);
+  }
+  .syn.neg {
+    background: color-mix(in srgb, var(--muted) 18%, transparent);
+    color: var(--muted);
+  }
   .group.drop-ok {
     outline: 2px dashed var(--brass);
     outline-offset: 4px;

@@ -10,7 +10,8 @@ number comes from the deck and its analysis, nothing here changes the deck.
   import { entryImage, money } from '../../lib/util';
   import Identity from '../../components/Identity.svelte';
 
-  let { deck, analysis, count, total, fmt }: { deck: Deck; analysis: Analysis | null; count: number; total: number; fmt: string } = $props();
+  import type { Snippet } from 'svelte';
+  let { deck, analysis, count, total, fmt, children }: { deck: Deck; analysis: Analysis | null; count: number; total: number; fmt: string; children?: Snippet } = $props();
 
   let commanders = $derived(deck.entries.filter((e) => e.zone === 'commander'));
   let lead = $derived(commanders[0]);
@@ -84,6 +85,8 @@ number comes from the deck and its analysis, nothing here changes the deck.
       </div>
     {/if}
   {/if}
+
+  {@render children?.()}
 </aside>
 
 <style>
