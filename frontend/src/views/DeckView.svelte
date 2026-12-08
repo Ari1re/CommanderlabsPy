@@ -31,6 +31,7 @@ Things to work on:
   import ShareDialog from '../components/ShareDialog.svelte';
   import CardLookup from './deck/CardLookup.svelte';
   import DeckForge from './deck/DeckForge.svelte';
+  import DeckSummary from './deck/DeckSummary.svelte';
 
   let { name }: { name: string } = $props();
 
@@ -355,8 +356,8 @@ Things to work on:
             {check.points} / {check.max_points} points
           </span>
         {:else if analysis && hasBrackets(fmt)}
-          <span class="badge brass" title={analysis.bracket.reasons.join('\n')}>
-            Bracket {analysis.bracket.bracket} · {analysis.bracket.label}
+          <span class="badge brass bracket-pill" title={analysis.bracket.reasons.join('\n')}>
+            <span class="bdot b{analysis.bracket.bracket}"></span>Bracket {analysis.bracket.bracket} · {analysis.bracket.label}
           </span>
         {/if}
         {#if !legal}<span class="badge danger" title={problems.join('\n')}>Not legal</span>{/if}
@@ -396,7 +397,9 @@ Things to work on:
   <section class="tab-body">
     {#if tab === 'cards'}
       {@const splitOn = editing && wide && panelOpen}
-      <div class="workbench" class:on={splitOn} style:--panel-w="{panelWidth}px">
+      {@const summaryOn = wide && !splitOn && fmt !== 'canlander'}
+      <div class="workbench" class:on={splitOn} class:with-summary={summaryOn} style:--panel-w="{panelWidth}px">
+        {#if summaryOn}<DeckSummary {deck} {analysis} {count} {total} {fmt} />{/if}
         <div class="deck-pane">
           {#if editing && wide && !panelOpen}
             <button class="btn small open-panel" onclick={() => setPanelOpen(true)}><Icon name="search" size={14} /> Show the search panel</button>
@@ -664,6 +667,8 @@ Things to work on:
   }
   h1 {
     font-size: clamp(2rem, 4.5vw, 3.4rem);
+    font-variant: small-caps;
+    letter-spacing: 0.03em;
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.5);
   }
   .facts {
@@ -749,6 +754,29 @@ Things to work on:
   textarea {
     font-size: 0.9rem;
   }
+  /* Manafold-style: the deck at a glance on the left, the cards on the right. */
+  .workbench.with-summary {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 1.75rem;
+    align-items: start;
+  }
+  .bracket-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border-radius: 99px;
+  }
+  .bdot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--brass);
+  }
+  .bdot.b1 { background: #7cc48a; }
+  .bdot.b2 { background: #7fb3e8; }
+  .bdot.b4 { background: #e8836b; }
+  .bdot.b5 { background: #c55fd1; }
   .workbench.on {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 14px var(--panel-w, 540px);

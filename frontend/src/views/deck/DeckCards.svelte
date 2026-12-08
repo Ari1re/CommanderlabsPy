@@ -43,7 +43,51 @@ Also like Moxfield:
     split?: boolean;
   } = $props();
 
-  let view = $state<'list' | 'visual'>('list');
+  // Cards (images, the default, like Manafold) or List; remembered, with Glow.
+  let view = $state<'list' | 'visual'>(remembered('cl.cardsView', 'visual') === 'list' ? 'list' : 'visual');
+  let glow = $state(remembered('cl.cardsGlow', '1') === '1');
+  /** Groups folded shut (this visit). */
+  let folded = $state<Set<string>>(new Set());
+  function remembered(key: string, fallback: string) {
+    try {
+      return localStorage.getItem(key) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function setView(v: 'list' | 'visual') {
+    view = v;
+    try {
+      localStorage.setItem('cl.cardsView', v);
+    } catch {
+      /* this visit only */
+    }
+  }
+  function toggleGlow() {
+    glow = !glow;
+    try {
+      localStorage.setItem('cl.cardsGlow', glow ? '1' : '0');
+    } catch {
+      /* this visit only */
+    }
+  }
+  function fold(title: string) {
+    const next = new Set(folded);
+    if (next.has(title)) next.delete(title);
+    else next.add(title);
+    folded = next;
+  }
+  function groupPrice(entries: Entry[]) {
+    return entries.reduce((sum, e) => sum + (e.card ? (price(e.card, app.currency) ?? 0) * e.quantity : 0), 0);
+  }
+  /** The card's colours as a glow, like Manafold's Glow view. */
+  const GLOW: Record<string, string> = { W: '#efe6b8', U: '#5fa8f0', B: '#a47fc9', R: '#ef6b4f', G: '#5fcf7a' };
+  function glowOf(e: Entry) {
+    const id = (e.card?.color_identity ?? '').toUpperCase().split('').filter((c) => GLOW[c]);
+    if (!id.length) return '#b9b2a6';
+    if (id.length === 1) return GLOW[id[0]];
+    return '#d8b45c';
+  }
   let sort = $state<'cmc' | 'name'>('cmc');
   let groupBy = $state<'type' | 'tag' | 'cmc' | 'color'>('type');
   /** Show only cards with this tag. */
@@ -447,9 +491,12 @@ Also like Moxfield:
   </div>
   {/if}
   <div class="segmented" role="group" aria-label="View">
-    <button aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
-    <button aria-pressed={view === 'visual'} onclick={() => (view = 'visual')}>Images</button>
+    <button aria-pressed={view === 'visual'} onclick={() => setView('visual')}><Icon name="cards" size={14} /> Cards</button>
+    <button aria-pressed={view === 'list'} onclick={() => setView('list')}><Icon name="sideboard" size={14} /> List</button>
   </div>
+  {#if view === 'visual'}
+    <button class="glow-toggle" aria-pressed={glow} onclick={toggleGlow} title="Colour glow around each card"><span class="glow-dot"></span> Glow</button>
+  {/if}
   <div class="segmented" role="group" aria-label="Sort">
     <button aria-pressed={sort === 'cmc'} onclick={() => (sort = 'cmc')}>Mana value</button>
     <button aria-pressed={sort === 'name'} onclick={() => (sort = 'name')}>Name</button>
@@ -520,10 +567,16 @@ Also like Moxfield:
         ondragleave={(ev) => { if (!(ev.currentTarget as HTMLElement).contains(ev.relatedTarget as Node)) dropTarget = null; }}
         ondrop={(ev) => { ev.preventDefault(); ev.stopPropagation(); drop(g.title); }}
       >
-        <h3>{g.title} <span class="muted num">{g.count}</span>
+        <h3>
+          <button class="fold" aria-expanded={!folded.has(g.title)} aria-label="{folded.has(g.title) ? 'Show' : 'Hide'} {g.title}" onclick={() => fold(g.title)}>
+            <span class="chev" class:shut={folded.has(g.title)}>▾</span>
+          </button>
+          {g.title} <span class="muted num small">{g.count}{#if groupPrice(g.entries) > 0}{' · ' + money(groupPrice(g.entries), app.currency)}{/if}</span>
           {#if dropTarget === g.title && dropAction(g.title)}<span class="drop-hint small">{dropAction(g.title)}</span>{/if}
         </h3>
-        {#if view === 'list'}
+        {#if folded.has(g.title)}
+          <!-- folded -->
+        {:else if view === 'list'}
           <ul class="rows">
             {#each g.entries as e (key(e))}
               <li
@@ -591,7 +644,7 @@ Also like Moxfield:
             {/each}
           </ul>
         {:else}
-          <div class="images">
+          <div class="images" class:glow>
             {#each g.entries as e (key(e))}
               <div
                 class="image-cell"
@@ -604,7 +657,7 @@ Also like Moxfield:
                 onmouseenter={() => (keyTarget = e)}
                 onfocusin={() => (keyTarget = e)}
               >
-                <button class="image" class:foil={e.foil} onclick={() => e.card && app.open(e.card, { deck: deck.name, entry: e })} aria-label={e.name}>
+                <button class="image" class:foil={e.foil} style:--glow={glowOf(e)} onclick={() => e.card && app.open(e.card, { deck: deck.name, entry: e })} aria-label={e.name}>
                   {#if entryImage(e)}
                     <img class="card-img" src={entryImage(e)} alt={e.name} loading="lazy" draggable="false" />
                   {:else}
@@ -612,6 +665,10 @@ Also like Moxfield:
                   {/if}
                   {#if e.quantity > 1}<span class="stack-qty num">×{e.quantity}</span>{/if}
                 </button>
+                <div class="tile-meta">
+                  <span class="tile-name">{e.name}{#if e.card?.game_changer}<span class="gc" title="Game Changer"> ◆</span>{/if}</span>
+                  {#if e.card && price(e.card, app.currency)}<span class="small muted num">{money(price(e.card, app.currency), app.currency)}</span>{/if}
+                </div>
                 {#if editing}
                   <input type="checkbox" class="pick img-pick" class:on={selected.size > 0} checked={selected.has(key(e))} onchange={() => toggleSelect(e)} aria-label="Select {e.name}" />
                 {/if}
@@ -872,6 +929,8 @@ Also like Moxfield:
     display: flex;
     gap: 0.5rem;
     align-items: baseline;
+    font-family: var(--display);
+    letter-spacing: 0.02em;
     padding-bottom: 0.35rem;
     margin-bottom: 0.25rem;
     border-bottom: 1px solid var(--line-soft);
@@ -984,7 +1043,76 @@ Also like Moxfield:
   .images {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 0.75rem;
+    gap: 1rem 0.85rem;
+  }
+  .images .image {
+    display: block;
+    width: 100%;
+    border-radius: 4.75% / 3.5%;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .images.glow .image {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--glow) 85%, transparent), 0 0 14px color-mix(in srgb, var(--glow) 45%, transparent);
+  }
+  .images .image:hover {
+    transform: translateY(-3px);
+  }
+  .tile-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin-top: 0.4rem;
+    min-width: 0;
+  }
+  .tile-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .glow-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  .glow-toggle[aria-pressed='true'] {
+    color: var(--text);
+    border-color: var(--brass);
+  }
+  .glow-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .glow-toggle[aria-pressed='true'] .glow-dot {
+    background: var(--brass);
+    box-shadow: 0 0 8px var(--brass);
+  }
+  .fold {
+    padding: 0 0.1rem;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    font: inherit;
+  }
+  .chev {
+    display: inline-block;
+    transition: transform 0.15s ease;
+  }
+  .chev.shut {
+    transform: rotate(-90deg);
   }
   .image {
     position: relative;
@@ -1045,7 +1173,13 @@ Also like Moxfield:
   @media (max-width: 640px) {
     .images {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.4rem;
+      gap: 0.6rem 0.4rem;
+    }
+    .tile-meta .muted {
+      display: none;
+    }
+    .tile-name {
+      font-size: 0.75rem;
     }
   }
 </style>

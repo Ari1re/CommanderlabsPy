@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.51.0
+
+- **Forge installs itself.** Starting a game (Play, or a deck's Play & test) on a computer without Forge now downloads and sets up Forge 2.0.16, and Java 21 if the computer doesn't have Java 17+, into Commander Lab's data folder, with progress. About 350 MB, once. Already have Forge? Its folder is still found or can be set by hand.
+- **The deck page looks more like Manafold's** (how decks are built and edited hasn't changed):
+  - On wide screens the Cards tab has a deck-at-a-glance column: the commander's card, the play styles (Primary / Secondary), the bracket, price, `100 / 100 · Complete`, cards per type and the mana curve.
+  - **Cards** (images, with each card's name and price) is the default view and **List** is one click away; the choice is remembered. **Glow** outlines each card in its colours.
+  - Card sections fold shut and show their count and total price. The deck title is in small caps and the bracket is a pill with a coloured dot.
+- `docs/manafold-comparison.md` notes where Commander Lab and Manafold still differ.
+
 ## 0.50.0
 
 - **Play: Commander games inside Commander Lab, like Manafold.** A new **Play** page (the life counter is now **Life**). Commander Lab draws the table itself and uses Forge as the hidden rules engine, so every rule, trigger and stack interaction is handled for you.
