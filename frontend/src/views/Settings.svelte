@@ -15,7 +15,7 @@ Things to work on:
   import { app } from '../lib/store.svelte';
   import Icon from '../components/Icon.svelte';
   import SuggestInput from '../components/SuggestInput.svelte';
-  import { THEMES } from '../lib/themes';
+  import { THEME_GROUPS, THEMES } from '../lib/themes';
   import ThemeEmblem from '../components/ThemeEmblem.svelte';
   import { symbolUrl } from '../lib/util';
 
@@ -101,6 +101,10 @@ Things to work on:
       app.error(err);
     }
   });
+
+  /** The theme gallery folds shut; remembered for this visit. */
+  let themesOpen = $state(false);
+  let current = $derived(THEMES.find((t) => t.id === app.theme) ?? THEMES[0]);
 
   function setTheme(theme: string) {
     app.setTheme(theme);
@@ -297,35 +301,51 @@ Things to work on:
 <div class="sections">
   <section>
     <h2>Appearance</h2>
-    <div class="setting">
-      <span>Theme</span>
-      <span class="small muted">{THEMES.find((t) => t.id === app.theme)?.label ?? 'Dark'}</span>
-    </div>
-    <div class="themes-gallery">
-      {#each ['Basics', 'Styles', 'Guilds'] as group (group)}
-        <span class="small muted theme-group">{group}</span>
-        <div class="theme-grid" role="radiogroup" aria-label="{group} themes">
-          {#each THEMES.filter((t) => t.group === group && (!t.hidden || app.unlockedThemes.includes(t.id) || app.theme === t.id)) as t (t.id)}
-            <button
-              class="theme-pick"
-              role="radio"
-              aria-checked={app.theme === t.id}
-              onclick={() => setTheme(t.id)}
-              title={t.blurb ?? t.label}
-              style:--s0={t.swatch[0]}
-              style:--s1={t.swatch[1]}
-              style:--s2={t.swatch[2]}
-            >
-              <span class="swatch" aria-hidden="true"><i></i><i></i><i></i>{#if t.group !== 'Basics'}<b class="emblem"><ThemeEmblem theme={t.id} size={22} /></b>{/if}</span>
-              <span class="theme-name" style:font-family={t.font}>
-                {t.label}
-                {#if t.mana}<span class="mana-pair">{#each t.mana as m (m)}<img src={symbolUrl(m)} alt="" width="14" height="14" />{/each}</span>{/if}
-              </span>
-            </button>
-          {/each}
-        </div>
-      {/each}
-    </div>
+    <details class="themes-box" bind:open={themesOpen}>
+      <summary class="setting theme-summary">
+        <span>Theme</span>
+        <span class="current">
+          <span class="mini" aria-hidden="true" style:--s0={current.swatch[0]} style:--s1={current.swatch[1]} style:--s2={current.swatch[2]}><i></i><i></i><i></i></span>
+          <span style:font-family={current.font}>{current.label}</span>
+          <span class="small muted">{themesOpen ? 'Hide' : `Change · ${THEMES.filter((t) => !t.hidden).length} themes`}</span>
+          <Icon name="chevron-down" size={16} />
+        </span>
+      </summary>
+      <div class="themes-gallery">
+        {#each THEME_GROUPS as group (group.id)}
+          {@const list = THEMES.filter((t) => t.group === group.id && (!t.hidden || app.unlockedThemes.includes(t.id) || app.theme === t.id))}
+          {#if list.length}
+            <details class="theme-section" open={list.some((t) => t.id === app.theme) || group.id === 'Basics'}>
+              <summary>
+                <b>{group.label}</b>
+                <span class="small muted">{group.blurb} · {list.length}</span>
+                <Icon name="chevron-down" size={14} />
+              </summary>
+              <div class="theme-grid" role="radiogroup" aria-label="{group.label} themes">
+                {#each list as t (t.id)}
+                  <button
+                    class="theme-pick"
+                    role="radio"
+                    aria-checked={app.theme === t.id}
+                    onclick={() => setTheme(t.id)}
+                    title={t.blurb ?? t.label}
+                    style:--s0={t.swatch[0]}
+                    style:--s1={t.swatch[1]}
+                    style:--s2={t.swatch[2]}
+                  >
+                    <span class="swatch" aria-hidden="true"><i></i><i></i><i></i>{#if t.group !== 'Basics'}<b class="emblem"><ThemeEmblem theme={t.id} size={22} /></b>{/if}</span>
+                    <span class="theme-name" style:font-family={t.font}>
+                      {t.label}
+                      {#if t.mana}<span class="mana-pair">{#each t.mana as m (m)}<img src={symbolUrl(m)} alt="" width="14" height="14" />{/each}</span>{/if}
+                    </span>
+                  </button>
+                {/each}
+              </div>
+            </details>
+          {/if}
+        {/each}
+      </div>
+    </details>
     <div class="setting">
       <span>Prices</span>
       <div class="segmented" role="group" aria-label="Currency">
@@ -609,14 +629,65 @@ Things to work on:
 </div>
 
 <style>
+  .themes-box > summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  .themes-box > summary::-webkit-details-marker,
+  .theme-section > summary::-webkit-details-marker {
+    display: none;
+  }
+  .current {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 700;
+  }
+  .current :global(svg),
+  .theme-section > summary :global(svg) {
+    transition: transform 0.15s;
+  }
+  .themes-box[open] > summary .current :global(svg:last-child),
+  .theme-section[open] > summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  .mini {
+    display: inline-grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    width: 34px;
+    height: 18px;
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid rgba(127, 127, 127, 0.3);
+  }
+  .mini i:nth-child(1) {
+    background: var(--s0);
+  }
+  .mini i:nth-child(2) {
+    background: var(--s1);
+  }
+  .mini i:nth-child(3) {
+    background: var(--s2);
+  }
+  .theme-section > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    list-style: none;
+    cursor: pointer;
+    padding: 0.35rem 0;
+  }
+  .theme-section > summary :global(svg) {
+    margin-left: auto;
+    align-self: center;
+  }
+  .theme-section .theme-grid {
+    margin: 0.2rem 0 0.5rem;
+  }
   .themes-gallery {
     display: grid;
     gap: 0.45rem;
     margin: 0.2rem 0 0.8rem;
-  }
-  .theme-group {
-    margin-top: 0.3rem;
-    font-weight: 700;
   }
   .theme-grid {
     display: grid;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.57.0
+
+- **23 more Magic themes**, each with its own symbol, colours, display font and backdrop:
+  - **Basic lands:** Plains, Island, Swamp, Mountain and Forest, plus the colourless **Eldrazi** (hedron lines).
+  - **Tarkir clans:** Abzan, Jeskai, Sultai, Mardu, Temur.
+  - **Strixhaven colleges:** Lorehold, Prismari, Quandrix, Silverquill, Witherbloom.
+  - **New Capenna families:** Obscura, Maestros, Riveteers, Cabaretti, Brokers.
+  - **Planes:** Phyrexia (porcelain and red oil) and Mirrodin (riveted metal).
+  - The symbol shows in the side rail and large behind the page, and the Life counter's table follows the theme.
+- **The theme gallery folds away.** Settings → Appearance shows just **Theme** with the current theme's name and colours; open it to pick from 37 themes in folding sections (Basics, Styles, Ravnica guilds, Basic lands, Tarkir clans, Strixhaven colleges, New Capenna families, Planes). The section holding your current theme opens by itself.
+
 ## 0.56.0
 
 - **iPhone build.** Every release now includes `CommanderLab-ios-unsigned.ipa`. Install it with AltStore, SideStore or Sideloadly and your Apple ID (free Apple IDs re-sign every 7 days; AltStore and SideStore do it in the background). See the README's iPhone section.

@@ -1,17 +1,32 @@
 <!--
-A theme's emblem: the official guild symbol for the ten guild themes (from
-the Mana icon font by Andrew Gioia, mana-font on npm; the symbols are
-© Wizards of the Coast, used as fan content), and a striped sunset for
-Vaporwave. Used in the theme gallery, under the app's mark in the side
+A theme's emblem: the official symbol for the guild, clan, college, family,
+plane or mana colour themes (from the Mana icon font by Andrew Gioia,
+mana-font on npm; the symbols are © Wizards of the Coast, used as fan
+content), and a striped sunset for Vaporwave. Used in the theme gallery, under the app's mark in the side
 rail, and as the large watermark behind the page. Coloured with
 currentColor (the symbol is a mask), so it takes the theme's colours.
 -->
 <script lang="ts">
-  const GUILDS = import.meta.glob('/node_modules/mana-font/svg/guild-*.svg', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+  const SYMBOLS = import.meta.glob(
+    [
+      '/node_modules/mana-font/svg/guild-*.svg',
+      '/node_modules/mana-font/svg/clan-*.svg',
+      '/node_modules/mana-font/svg/school-*.svg',
+      '!/node_modules/mana-font/svg/school-*-inner.svg',
+      '!/node_modules/mana-font/svg/school-*-outer.svg',
+      '/node_modules/mana-font/svg/watermark-{obscura,maestros,riveteers,cabaretti,brokers,mirran}.svg',
+      '/node_modules/mana-font/svg/{w,u,b,r,g,c,p}.svg',
+    ],
+    { query: '?url', import: 'default', eager: true },
+  ) as Record<string, string>;
+
+  /** Theme → symbol file (without .svg); guilds use guild-<id>. */
+  const EMBLEM: Record<string, string> = {"plains": "w", "island": "u", "swamp": "b", "mountain": "r", "forest": "g", "eldrazi": "c", "abzan": "clan-abzan", "jeskai": "clan-jeskai", "sultai": "clan-sultai", "mardu": "clan-mardu", "temur": "clan-temur", "lorehold": "school-lorehold", "prismari": "school-prismari", "quandrix": "school-quandrix", "silverquill": "school-silverquill", "witherbloom": "school-witherbloom", "obscura": "watermark-obscura", "maestros": "watermark-maestros", "riveteers": "watermark-riveteers", "cabaretti": "watermark-cabaretti", "brokers": "watermark-brokers", "phyrexia": "p", "mirrodin": "watermark-mirran"};
 
   let { theme, size = 24, title }: { theme: string; size?: number; title?: string } = $props();
 
-  let guild = $derived(Object.entries(GUILDS).find(([path]) => path.endsWith(`/guild-${theme}.svg`))?.[1]);
+  let file = $derived(EMBLEM[theme] ?? `guild-${theme}`);
+  let guild = $derived(Object.entries(SYMBOLS).find(([path]) => path.endsWith(`/${file}.svg`))?.[1]);
 </script>
 
 {#if guild}

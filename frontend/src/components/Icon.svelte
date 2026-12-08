@@ -28,6 +28,7 @@
     cards: 'M8 4h11v15H8zM5 7v13h11',
     swap: 'M7 7h12l-3-3M17 17H5l3 3',
     check: 'M5 12l5 5 9-10',
+    'chevron-down': 'M6 9l6 6 6-6',
     sideboard: 'M4 6h10M4 12h10M4 18h6M18 9v10M15 16l3 3 3-3',
     crown: 'M4 18h16l1-10-5 4-4-7-4 7-5-4z',
     play: 'M8 5l11 7-11 7z',
