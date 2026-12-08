@@ -15,11 +15,32 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::forge::ForgeSetup;
+
+/// Android: starts Forge's engine inside the app (assets folder, local port).
+type InAppEngine = Box<dyn Fn(&str, u16) -> std::result::Result<(), String> + Send + Sync>;
+static IN_APP_ENGINE: std::sync::OnceLock<InAppEngine> = std::sync::OnceLock::new();
+
+/// Set by the Android app at start-up: games run on Forge's engine inside the app.
+pub fn set_in_app_engine(start: impl Fn(&str, u16) -> std::result::Result<(), String> + Send + Sync + 'static) {
+    let _ = IN_APP_ENGINE.set(Box::new(start));
+}
+
+/// Whether this app runs Forge in-process (Android) instead of a Java process.
+pub fn has_in_app_engine() -> bool {
+    IN_APP_ENGINE.get().is_some()
+}
+
+/// How the table runs Forge: a Java process with the bridge (desktop), or
+/// the engine inside the app with its Forge data folder (Android).
+pub enum EngineHost {
+    Process { setup: ForgeSetup, bridge: PathBuf },
+    InApp { assets: PathBuf },
+}
 
 /// The bridge jar each release publishes (built by .github/workflows/forge-bridge.yml).
 pub const BRIDGE_URL: &str = "https://github.com/Ari1re/CommanderlabsPy/releases/latest/download/commanderlab-forge-bridge.jar";
@@ -62,7 +83,7 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    stdin: Mutex<Option<ChildStdin>>,
+    stdin: Mutex<Option<Box<dyn Write + Send>>>,
     child: Mutex<Option<Child>>,
     host: Mutex<Option<crate::lan::Host>>,
 }
@@ -188,7 +209,7 @@ impl Table {
     }
 
     /// Start the game: write the decks, run the bridge, deal.
-    pub fn start(&self, setup: &ForgeSetup, bridge: PathBuf, stops: Option<Value>) -> Result<()> {
+    pub fn start(&self, host: EngineHost, stops: Option<Value>) -> Result<()> {
         let seats = {
             let mut st = self.shared.state.lock().unwrap();
             if st.phase != "lobby" {
@@ -208,7 +229,8 @@ impl Table {
             self.bump(&mut st);
             st.seats.clone()
         };
-        let dir = crate::api::default_data_dir().join("forge-table").join(format!("{}", std::process::id()));
+        // The engine's working folder is the app's data folder (also on Android).
+        let dir = std::env::current_dir()?.join("data").join("forge-table");
         std::fs::create_dir_all(&dir)?;
         let mut seat_json = Vec::new();
         for (i, seat) in seats.iter().enumerate() {
@@ -216,33 +238,56 @@ impl Table {
             std::fs::write(&path, seat.dck.as_deref().unwrap_or_default())?;
             seat_json.push(json!({ "name": seat.name, "deck": path.display().to_string(), "human": seat.kind != "ai" }));
         }
-        let sep = if cfg!(windows) { ";" } else { ":" };
-        let mut command = Command::new(&setup.java);
-        command
-            .arg("-Xmx4096m")
-            .arg("-Djava.awt.headless=true")
-            .arg("-cp")
-            .arg(format!("{}{sep}{}", setup.jar.display(), bridge.display()))
-            .arg("commanderlab.bridge.Bridge")
-            .current_dir(&setup.dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // no console window
-        }
-        let mut child = command.spawn().with_context(|| format!("Couldn't start Java ({})", setup.java))?;
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
-        *self.shared.stdin.lock().unwrap() = child.stdin.take();
-        *self.shared.child.lock().unwrap() = Some(child);
+        let (reader, stderr): (Box<dyn std::io::Read + Send>, Option<std::process::ChildStderr>) = match host {
+            EngineHost::Process { setup, bridge } => {
+                let sep = if cfg!(windows) { ";" } else { ":" };
+                let mut command = Command::new(&setup.java);
+                command
+                    .arg("-Xmx4096m")
+                    .arg("-Djava.awt.headless=true")
+                    .arg("-cp")
+                    .arg(format!("{}{sep}{}", setup.jar.display(), bridge.display()))
+                    .arg("commanderlab.bridge.Bridge")
+                    .arg("--assets")
+                    .arg(&setup.dir)
+                    .current_dir(&setup.dir)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0800_0000); // no console window
+                }
+                let mut child = command.spawn().with_context(|| format!("Couldn't start Java ({})", setup.java))?;
+                let stdout = child.stdout.take().unwrap();
+                let stderr = child.stderr.take();
+                *self.shared.stdin.lock().unwrap() = child.stdin.take().map(|s| Box::new(s) as Box<dyn Write + Send>);
+                *self.shared.child.lock().unwrap() = Some(child);
+                (Box::new(stdout), stderr)
+            }
+            EngineHost::InApp { assets } => {
+                let start = IN_APP_ENGINE.get().ok_or_else(|| anyhow!("This app can't run the game engine."))?;
+                let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+                start(&assets.display().to_string(), port).map_err(|e| anyhow!(e))?;
+                // The engine opens its port once it's up.
+                let deadline = Instant::now() + Duration::from_secs(20);
+                let stream = loop {
+                    match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                        Ok(s) => break s,
+                        Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(150)),
+                        Err(e) => bail!("The game engine didn't start: {e}"),
+                    }
+                };
+                *self.shared.stdin.lock().unwrap() = Some(Box::new(stream.try_clone()?));
+                (Box::new(stream), None)
+            }
+        };
 
         let start = json!({ "cmd": "start", "format": "Commander", "seats": seat_json, "stops": stops });
         let shared = self.shared.clone();
         std::thread::Builder::new().name("table-bridge".into()).spawn(move || {
-            for line in BufReader::new(stdout).lines() {
+            for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
                 let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
                 on_bridge(&shared, msg, &start);
@@ -255,6 +300,7 @@ impl Table {
             }
             bump(&shared, &mut st);
         })?;
+        let Some(stderr) = stderr else { return Ok(()) };
         let shared = self.shared.clone();
         std::thread::Builder::new().name("table-bridge-log".into()).spawn(move || {
             for line in BufReader::new(stderr).lines() {
@@ -293,6 +339,7 @@ impl Table {
 
     pub fn stop(&self) {
         let _ = send(&self.shared, &json!({ "cmd": "quit" }));
+        self.shared.stdin.lock().unwrap().take();
         if let Some(mut child) = self.shared.child.lock().unwrap().take() {
             std::thread::sleep(Duration::from_millis(200));
             let _ = child.kill();
@@ -499,6 +546,58 @@ fn guest_loop(shared: Arc<Shared>) {
             }
         }
     }
+}
+
+/// Where the phone keeps Forge's data (res/), downloaded once.
+pub fn mobile_assets() -> PathBuf {
+    std::env::current_dir().unwrap_or_default().join("data").join("forge-mobile")
+}
+
+pub const MOBILE_RES_URL: &str = "https://github.com/Ari1re/CommanderlabsPy/releases/latest/download/forge-res-mobile.zip";
+
+/// Whether the phone has Forge's data unpacked.
+pub fn mobile_assets_ready() -> bool {
+    mobile_assets().join("res").join("cardsfolder").is_dir() && mobile_assets().join(".complete").is_file()
+}
+
+/// Download and unpack Forge's data for the in-app engine (Android).
+pub fn install_mobile_assets(mut progress: impl FnMut(u16, &str, String)) -> Result<()> {
+    use std::io::Read;
+    let dir = mobile_assets();
+    std::fs::create_dir_all(&dir)?;
+    let zip_path = dir.join("forge-res-mobile.zip");
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(None)
+        .user_agent("CommanderLab")
+        .build()?;
+    let mut resp = client.get(MOBILE_RES_URL).send()?.error_for_status().context("Couldn't download Forge's card data")?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(&zip_path)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    let (mut done, mut last) = (0u64, Instant::now());
+    loop {
+        let n = resp.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])?;
+        done += n as u64;
+        if last.elapsed() > Duration::from_millis(300) {
+            last = Instant::now();
+            let pct = if total > 0 { (done * 80 / total) as u16 } else { 0 };
+            progress(pct, "Getting the game engine ready", format!("Downloading Forge's card data: {} of {} MB", done / 1_048_576, total / 1_048_576));
+        }
+    }
+    drop(file);
+    progress(82, "Getting the game engine ready", "Unpacking".into());
+    let _ = std::fs::remove_dir_all(dir.join("res"));
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip_path)?)?;
+    archive.extract(&dir).context("Couldn't unpack Forge's card data")?;
+    let _ = std::fs::remove_file(&zip_path);
+    std::fs::write(dir.join(".complete"), b"1")?;
+    progress(100, "Ready", "The game engine is ready".into());
+    Ok(())
 }
 
 /// The bridge jar: Settings' path, else downloaded once into the data folder.

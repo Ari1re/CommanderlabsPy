@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-forge-engine"
+version.workspace = true
+edition = "2021"
+description = "Runs Commander Lab's Forge bridge (Forge's rules engine) inside the Android app, so phones can host games."
+links = "tauri-plugin-forge-engine"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

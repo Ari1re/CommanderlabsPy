@@ -50,6 +50,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Android updates: hands the downloaded APK to the package installer.
         .plugin(tauri_plugin_apk_installer::init())
+        // Android: Forge's rules engine in the app, so phones can host games.
+        .plugin(tauri_plugin_forge_engine::init())
         // Scanning a share QR with the phone camera opens
         // commanderlab://deck/CLD2.… here (see core/src/share.rs).
         .plugin(tauri_plugin_deep_link::init())
@@ -69,6 +71,11 @@ pub fn run() {
             // both see the same decks; Android uses the app's private storage.
             let data = if cfg!(mobile) { app.path().app_data_dir()? } else { default_data_dir() };
             let engine = Engine::new(data, platform).map_err(|e| e.to_string())?;
+            #[cfg(target_os = "android")]
+            {
+                let handle = app.handle().clone();
+                commander_lab_core::table::set_in_app_engine(move |assets, port| tauri_plugin_forge_engine::start(&handle, assets, port));
+            }
             app.manage(engine);
             Ok(())
         })

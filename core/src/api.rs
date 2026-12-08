@@ -618,11 +618,20 @@ impl Engine {
             "table_generate" => Ok(json!({ "job": self.start_table_generate(opt(a, "bracket").unwrap_or(3), opt(a, "index"))? })),
             "table_online" => self.current_table()?.open_online(),
             "table_start" => {
+                let table = self.current_table()?;
+                if crate::table::has_in_app_engine() {
+                    if !crate::table::mobile_assets_ready() {
+                        bail!("The game engine isn't set up yet.");
+                    }
+                    table.start(crate::table::EngineHost::InApp { assets: crate::table::mobile_assets() }, args.get("stops").cloned())?;
+                    return Ok(json!({ "ok": true, "warning": Value::Null }));
+                }
                 let setup = self.forge_ready()?;
                 let settings = read_settings();
                 let bridge = crate::table::bridge_jar(settings.get("forge_bridge").and_then(Value::as_str))?;
-                self.current_table()?.start(&setup, bridge, args.get("stops").cloned())?;
-                Ok(json!({ "ok": true, "warning": crate::table::version_warning(&setup) }))
+                let warning = crate::table::version_warning(&setup);
+                table.start(crate::table::EngineHost::Process { setup, bridge }, args.get("stops").cloned())?;
+                Ok(json!({ "ok": true, "warning": warning }))
             }
             "table_view" => {
                 let table = self.table.lock().unwrap().clone();
@@ -1970,10 +1979,17 @@ impl Engine {
 
     /// Download and unpack whatever Forge needs that's missing (Java, Forge), then save where they are.
     fn start_forge_install(self: &Arc<Self>) -> Result<u64> {
-        if self.platform == "android" {
-            bail!("Forge games run in the desktop app.");
-        }
         let engine = self.clone();
+        if crate::table::has_in_app_engine() {
+            // Phones: the engine is in the app; only Forge's card data is downloaded.
+            return Ok(self.jobs.spawn("forge_install", "Forge", move |job| {
+                crate::table::install_mobile_assets(|p, step, detail| job.progress(p, step, detail))?;
+                to_value(engine.forge_status())
+            }));
+        }
+        if self.platform == "android" {
+            bail!("This build of Commander Lab can't host games.");
+        }
         Ok(self.jobs.spawn("forge_install", "Forge", move |job| {
             let settings = read_settings();
             let installed = crate::forge::install(
@@ -1996,6 +2012,19 @@ impl Engine {
     }
 
     fn forge_status(&self) -> crate::forge::ForgeStatus {
+        if crate::table::has_in_app_engine() {
+            let ready = crate::table::mobile_assets_ready();
+            return crate::forge::ForgeStatus {
+                ready,
+                jar: None,
+                java: None,
+                java_version: Some(17),
+                user_dir: crate::table::mobile_assets().display().to_string(),
+                message: if ready { "The game engine is ready.".into() } else { "The game engine downloads Forge's card data (about 60 MB) before the first game.".into() },
+                download_url: crate::forge::DOWNLOAD_URL,
+                java_url: crate::forge::JAVA_URL,
+            };
+        }
         let settings = read_settings();
         crate::forge::status(settings.get("forge_path").and_then(Value::as_str), settings.get("forge_java").and_then(Value::as_str))
     }

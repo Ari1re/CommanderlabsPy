@@ -5,7 +5,7 @@ a deck's Play & test tab.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, openExternal } from '../lib/api';
+  import { api, openExternal, runtime } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
   import { ensureForge, type ForgeStatus } from '../lib/forge';
@@ -62,8 +62,7 @@ a deck's Play & test tab.
     {#if !status.ready}
       <p class="small dim">
         Games use <b>Forge</b>, a free, open-source Magic program with a full rules engine and AI players, as the rules
-        engine. Commander Lab installs it (and Java, if this computer doesn't have it) when you start your first game, about
-        350 MB. Already have Forge? Put its folder below.
+        engine. {runtime.isAndroid ? 'Its engine is built into the app; its card data downloads when you start your first game.' : "Commander Lab installs it (and Java, if this computer doesn't have it) when you start your first game, about 350 MB. Already have Forge? Put its folder below."}
       </p>
       {#if job}
         <div class="row"><b class="small">{job.step}</b><span class="spacer"></span><span class="small num">{job.percent}%</span></div>
@@ -76,6 +75,7 @@ a deck's Play & test tab.
         </div>
       {/if}
     {/if}
+    {#if !runtime.isAndroid}
     <details open={!status.ready}>
       <summary class="small">Forge folder and Java</summary>
       <label class="field">Forge folder <input class="input" bind:value={forgePath} placeholder="e.g. ~/forge or C:\Forge" /></label>
@@ -85,6 +85,7 @@ a deck's Play & test tab.
         {#if status.jar}<span class="small muted">{status.jar}</span>{/if}
       </div>
     </details>
+    {/if}
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}

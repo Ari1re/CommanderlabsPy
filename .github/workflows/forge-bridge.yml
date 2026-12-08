@@ -35,15 +35,33 @@ jobs:
           ls forge-gui-desktop/target/*.jar
       - name: Build the bridge
         run: cd forge-bridge && mvn -B package -DskipTests
+      - name: Forge's engine libraries for the Android app
+        run: |
+          cd forge-bridge
+          mvn -B -q dependency:copy-dependencies -DincludeScope=provided -DoutputDirectory=target/android-libs
+          cp target/commanderlab-forge-bridge.jar target/android-libs/
+          du -sh target/android-libs; ls target/android-libs | head -80
+      - name: Slim Forge data for phones (the release's res/ without art, sound and music)
+        run: |
+          V=$(sed -n 's:.*<forge.version>\(.*\)</forge.version>.*:\1:p' forge-bridge/pom.xml)
+          curl -sL -o /tmp/forge.tar.bz2 "https://github.com/Card-Forge/forge/releases/download/forge-$V/forge-installer-$V.tar.bz2"
+          mkdir -p /tmp/forge-release && tar -xjf /tmp/forge.tar.bz2 -C /tmp/forge-release
+          cd /tmp/forge-release
+          du -sh res/* | sort -h | tail -25
+          rm -rf res/skins res/sound res/music res/adventure res/images res/fonts
+          zip -qr9 "$GITHUB_WORKSPACE/forge-bridge/target/forge-res-mobile.zip" res
+          ls -la "$GITHUB_WORKSPACE/forge-bridge/target/forge-res-mobile.zip"
+          mkdir -p /tmp/slim && cd /tmp/slim && unzip -q "$GITHUB_WORKSPACE/forge-bridge/target/forge-res-mobile.zip"
       - name: Play a test game through the bridge
         timeout-minutes: 12
         # A flaky test game must not hold back an app release.
         continue-on-error: ${{ github.ref == 'refs/heads/main' }}
         run: |
-          cd ../forge/forge-gui
-          JAR=$(ls ../forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)
+          # Runs against the slim phone data, from another folder, the way the Android app will.
+          JAR=$(ls "$GITHUB_WORKSPACE"/../forge/forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)
+          cd /tmp
           python3 "$GITHUB_WORKSPACE/forge-bridge/test/drive.py" \
-            java -Xmx3g -cp "$JAR:$GITHUB_WORKSPACE/forge-bridge/target/commanderlab-forge-bridge.jar" commanderlab.bridge.Bridge
+            java -Xmx3g -cp "$JAR:$GITHUB_WORKSPACE/forge-bridge/target/commanderlab-forge-bridge.jar" commanderlab.bridge.Bridge --assets /tmp/slim --mobile
       - name: Check what the app downloads to install Forge and Java
         continue-on-error: ${{ github.ref == 'refs/heads/main' }}
         run: |
@@ -60,4 +78,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: forge-bridge
-          path: forge-bridge/target/commanderlab-forge-bridge.jar
+          path: |
+            forge-bridge/target/commanderlab-forge-bridge.jar
+            forge-bridge/target/forge-res-mobile.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-android-libs
+          path: forge-bridge/target/android-libs/*.jar

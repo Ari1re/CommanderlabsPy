@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "web", "desktop/src-tauri", "desktop/plugins/apk-installer"]
+members = ["core", "web", "desktop/src-tauri", "desktop/plugins/apk-installer", "desktop/plugins/forge-engine"]
 default-members = ["core", "web"]
 
 [workspace.package]

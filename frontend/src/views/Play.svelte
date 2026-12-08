@@ -210,7 +210,7 @@ someone else is hosting.
               <p class="small muted">{installJob.detail || 'Getting Forge (the rules engine) ready. Only the first game needs this.'}</p>
             </div>
           {:else if status && !status.ready}
-            <p class="small muted">Starting the game installs Forge (the rules engine){status.java_version && status.java_version >= 17 ? '' : ' and Java'} first, about 350 MB, once.</p>
+            <p class="small muted">{runtime.isAndroid ? 'Starting the game downloads Forge’s card data for the game engine first, once.' : `Starting the game installs Forge (the rules engine)${status.java_version && status.java_version >= 17 ? '' : ' and Java'} first, about 350 MB, once.`}</p>
           {/if}
         {:else if !host && view.phase === 'lobby'}
           <p class="small muted">Waiting for the host to start the game.</p>
@@ -227,7 +227,7 @@ someone else is hosting.
         {/if}
       </div>
     {:else}
-      {#if !runtime.isAndroid}<ForgeSetup bind:status compact />{/if}
+      <ForgeSetup bind:status compact />
 
       <div class="tabs-s">
         <button class:on={mode === 'host'} onclick={() => (mode = 'host')}>Start a table</button>
@@ -235,8 +235,8 @@ someone else is hosting.
       </div>
 
       {#if mode === 'host'}
-        {#if runtime.isAndroid}
-          <div class="panel"><p class="dim">Hosting runs Forge, which needs a computer. On a phone, join a table hosted on Commander Lab for desktop.</p></div>
+        {#if false}
+          <!-- every device can host -->
         {:else}
           <div class="panel form">
             <label class="field">Your deck
