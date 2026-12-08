@@ -596,7 +596,14 @@ impl Engine {
             "analyze" => self.analyze(&arg::<String>(a, "name")?),
             // Forge (forge.rs): real games with a full rules engine.
             "forge_status" => to_value(self.forge_status()),
-            "forge_install" => Ok(json!({ "job": self.start_forge_install()? })),
+            "forge_install" => Ok(json!({ "job": self.start_forge_install(opt(a, "update").unwrap_or(false))? })),
+            "forge_update_check" => {
+                if self.platform == "android" {
+                    return Ok(Value::Null);
+                }
+                let settings = read_settings();
+                to_value(crate::forge::update_info(settings.get("forge_path").and_then(Value::as_str)))
+            }
             "forge_test" => Ok(json!({ "job": self.start_forge_test(
                 arg(a, "name")?,
                 opt(a, "opponents").unwrap_or_default(),
@@ -1977,7 +1984,7 @@ impl Engine {
     }
 
     /// Download and unpack whatever Forge needs that's missing (Java, Forge), then save where they are.
-    fn start_forge_install(self: &Arc<Self>) -> Result<u64> {
+    fn start_forge_install(self: &Arc<Self>, update: bool) -> Result<u64> {
         if self.platform == "android" {
             bail!("Forge games run in the desktop app.");
         }
@@ -1987,6 +1994,7 @@ impl Engine {
             let installed = crate::forge::install(
                 settings.get("forge_path").and_then(Value::as_str),
                 settings.get("forge_java").and_then(Value::as_str),
+                update,
                 |p, step, detail| job.progress(p, step, detail),
             )?;
             let mut changes = serde_json::Map::new();

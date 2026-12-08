@@ -23,8 +23,6 @@ use crate::forge::ForgeSetup;
 
 /// The bridge jar each release publishes (built by .github/workflows/forge-bridge.yml).
 pub const BRIDGE_URL: &str = "https://github.com/Ari1re/CommanderlabsPy/releases/latest/download/commanderlab-forge-bridge.jar";
-/// The Forge release the bridge is built against.
-pub const BRIDGE_FORGE_VERSION: &str = "2.0.16";
 const BRIDGE_FILE: &str = "commanderlab-forge-bridge.jar";
 /// Most players at one table.
 pub const MAX_SEATS: usize = 6;
@@ -539,12 +537,13 @@ pub fn bridge_jar(custom: Option<&str>) -> Result<PathBuf> {
 
 /// A warning when the installed Forge isn't the release the bridge was built for.
 pub fn version_warning(setup: &ForgeSetup) -> Option<String> {
-    let name = setup.jar.file_name()?.to_string_lossy().to_string();
-    if name.contains(BRIDGE_FORGE_VERSION) || !name.chars().any(|c| c.is_ascii_digit()) {
+    let installed = crate::forge::installed_version(&setup.jar)?;
+    let supported = crate::forge::supported_version();
+    if installed == supported {
         return None;
     }
     Some(format!(
-        "Commander Lab's table is built for Forge {BRIDGE_FORGE_VERSION}; you have {name}. If games misbehave, install Forge {BRIDGE_FORGE_VERSION}."
+        "Commander Lab's table is built for Forge {supported}; you have Forge {installed}. If games misbehave, use Update Forge on the Play page."
     ))
 }
 

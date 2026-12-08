@@ -8,7 +8,7 @@ a deck's Play & test tab.
   import { api, openExternal } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
-  import { ensureForge, type ForgeStatus } from '../lib/forge';
+  import { checkForgeUpdate, ensureForge, updateForge, type ForgeStatus, type ForgeUpdate } from '../lib/forge';
   import type { Job } from '../lib/api';
   export type { ForgeStatus };
 
@@ -18,6 +18,22 @@ a deck's Play & test tab.
   let javaPath = $state('');
   let error = $state<string | null>(null);
   let job = $state<Job | null>(null);
+  let update = $state<ForgeUpdate | null>(null);
+
+  /** Replace an older Forge with the release the table is built for. */
+  async function upgrade() {
+    error = null;
+    job = { id: 0, kind: 'forge_install', subject: 'Forge', status: 'running', percent: 0, step: 'Updating Forge', detail: '', log: [], result: null, error: null };
+    try {
+      status = await updateForge((j) => (job = j));
+      await refresh();
+      app.toast('Forge is up to date.', 'success');
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      job = null;
+    }
+  }
 
   /** Download whatever's missing (Java, Forge). */
   export async function install() {
@@ -41,6 +57,7 @@ a deck's Play & test tab.
       const s = await api<Record<string, any>>('settings_get');
       forgePath = s.forge_path ?? '';
       javaPath = s.forge_java ?? '';
+      if (!compact) checkForgeUpdate().then((u) => (update = u));
     } catch (err) {
       error = (err as Error).message;
     }
@@ -59,6 +76,19 @@ a deck's Play & test tab.
       <Icon name={status.ready ? 'check' : 'swords'} size={18} />
       <b>{status.message}</b>
     </div>
+    {#if !compact && update?.installed}
+      <p class="small dim">
+        Forge {update.installed}{update.update_available ? ` · Forge ${update.supported} is available` : update.ahead ? ` · the table is tested with ${update.supported}` : ' · up to date'}{update.newer_upstream ? ` · Forge ${update.latest} is out, supported after the next bridge update` : ''}.
+      </p>
+      {#if update.update_available && !job}
+        <button class="btn primary small" onclick={upgrade}><Icon name="download" size={14} /> Update Forge to {update.supported}</button>
+      {/if}
+      {#if job && status.ready}
+        <div class="row"><b class="small">{job.step}</b><span class="spacer"></span><span class="small num">{job.percent}%</span></div>
+        <div class="progress"><i style:width="{job.percent}%"></i></div>
+        <p class="small muted">{job.detail}</p>
+      {/if}
+    {/if}
     {#if !status.ready}
       <p class="small dim">
         Games use <b>Forge</b>, a free, open-source Magic program with a full rules engine and AI players, as the rules

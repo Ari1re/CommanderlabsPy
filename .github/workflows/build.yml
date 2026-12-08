@@ -304,7 +304,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: CHANGELOG.md
+          sparse-checkout: |
+            CHANGELOG.md
+            forge-bridge/pom.xml
           sparse-checkout-cone-mode: false
       - name: Release notes from the changelog
         run: |
@@ -333,6 +335,11 @@ jobs:
           cp dl/desktop-windows/* dl/linux-installer/* dl/android/* dist/
           cp dl/desktop-linux/*.AppImage dl/desktop-linux/*.deb dist/
           cp dl/forge-bridge/*.jar dist/
+          # Which Forge release this bridge is built and tested for: the app
+          # reads it to offer "Update Forge" without needing an app update.
+          V=$(sed -n 's:.*<forge.version>\(.*\)</forge.version>.*:\1:p' forge-bridge/pom.xml)
+          echo "{\"forge\": \"$V\"}" > dist/forge-bridge.json
+          cat dist/forge-bridge.json
           ls -la dist
       - uses: softprops/action-gh-release@v2
         with:

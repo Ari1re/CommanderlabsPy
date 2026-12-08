@@ -11,7 +11,7 @@ someone else is hosting.
   import { app, go } from '../lib/store.svelte';
   import { BRACKETS } from '../lib/util';
   import { isTableLink, table } from '../lib/table.svelte';
-  import { ensureForge, type ForgeStatus } from '../lib/forge';
+  import { checkForgeUpdate, ensureForge, updateForge, type ForgeStatus, type ForgeUpdate } from '../lib/forge';
   import Icon from '../components/Icon.svelte';
   import ForgeSetup from '../components/ForgeSetup.svelte';
   import QrScanner from '../components/QrScanner.svelte';
@@ -38,6 +38,44 @@ someone else is hosting.
   let joinDeck = $state('');
   let scanning = $state(false);
   let mode = $state<'host' | 'join'>(app.pendingTable ? 'join' : 'host');
+  /** Forge update check: a newer supported Forge, or a newer Forge upstream. */
+  let update = $state<ForgeUpdate | null>(null);
+  let installError = $state<string | null>(null);
+  /** The running install/update, so Start waits for it instead of starting another. */
+  let installing: Promise<void> | null = null;
+
+  /** Install Forge (and Java) if missing, or update it; one at a time. */
+  function prepareForge(upgrade = false): Promise<void> {
+    if (runtime.isAndroid) return Promise.resolve();
+    if (installing) return installing;
+    installError = null;
+    installJob = {
+      id: 0, kind: 'forge_install', subject: 'Forge', status: 'running', percent: 0,
+      step: upgrade ? 'Updating Forge' : 'Installing Forge', detail: '', log: [], result: null, error: null,
+    };
+    installing = (async () => {
+      try {
+        status = upgrade ? await updateForge((j) => (installJob = j)) : await ensureForge((j) => (installJob = j));
+        if (upgrade) app.toast('Forge is up to date.', 'success');
+        update = await checkForgeUpdate();
+      } catch (err) {
+        installError = (err as Error).message;
+        throw err;
+      } finally {
+        installJob = null;
+        installing = null;
+      }
+    })();
+    return installing;
+  }
+
+  // Going to host a table gets Forge ready right away, so the download is
+  // done (or under way) by the time the table is set up.
+  $effect(() => {
+    if (mode === 'host' && !runtime.isAndroid && status && !status.ready && !installJob && !installing && !installError) {
+      prepareForge().catch(() => {});
+    }
+  });
 
   let view = $derived(table.view);
   let host = $derived(table.role === 'host');
@@ -54,6 +92,10 @@ someone else is hosting.
     }
     app.pendingTable = null;
     await table.resume();
+    if (!runtime.isAndroid) {
+      if (!status) status = await api<ForgeStatus>('forge_status').catch(() => null);
+      update = await checkForgeUpdate();
+    }
   });
 
   async function create() {
@@ -88,18 +130,14 @@ someone else is hosting.
     error = null;
     busy = true;
     try {
-      if (!status?.ready) {
-        installJob = { id: 0, kind: 'forge_install', subject: 'Forge', status: 'running', percent: 0, step: 'Installing Forge', detail: '', log: [], result: null, error: null };
-        status = await ensureForge((j) => (installJob = j));
-        installJob = null;
-      }
+      if (installing) await installing;
+      if (!status?.ready) await prepareForge();
       const r = await api<{ warning: string | null }>('table_start');
       if (r.warning) app.toast(r.warning, 'info', 9000);
     } catch (err) {
       error = (err as Error).message;
     } finally {
       busy = false;
-      installJob = null;
     }
   }
 
@@ -139,6 +177,29 @@ someone else is hosting.
 
   const KIND: Record<string, string> = { host: 'Host', ai: 'AI', guest: 'Friend', open: 'Open seat' };
 </script>
+
+{#snippet forgeNotes()}
+  {#if installJob}
+    <div class="panel install">
+      <div class="row"><b class="small">{installJob.step}</b><span class="spacer"></span><span class="small num">{installJob.percent}%</span></div>
+      <div class="progress"><i style:width="{installJob.percent}%"></i></div>
+      <p class="small muted">{installJob.detail || 'Getting Forge (the rules engine) ready for hosting. You can set up the table meanwhile.'}</p>
+    </div>
+  {:else if installError}
+    <div class="panel"><p class="error small">Couldn't install Forge: {installError}</p><button class="btn small" onclick={() => prepareForge().catch(() => {})}>Try again</button></div>
+  {:else if update?.update_available}
+    <div class="panel update row wrap">
+      <Icon name="download" size={18} />
+      <span class="grow"><b>Forge {update.supported} is available.</b> <span class="small muted">You have Forge {update.installed}; Commander Lab's table is built and tested for {update.supported}.{update.managed ? '' : ' Your own Forge folder is left alone; Commander Lab installs its copy beside it.'}</span></span>
+      <button class="btn primary" onclick={() => prepareForge(true).catch(() => {})}>Update Forge</button>
+    </div>
+  {:else if update?.newer_upstream}
+    <p class="small muted">Forge {update.latest} is out. The table moves to it once Commander Lab's bridge is updated for it; this page offers the update then.</p>
+  {/if}
+  {#if update?.ahead && !installJob}
+    <p class="small muted">You have Forge {update.installed}, newer than the {update.supported} the table is tested with. It usually works; if games misbehave, point Settings at a Forge {update.supported} folder.</p>
+  {/if}
+{/snippet}
 
 <div class="play">
   {#if view?.game && (view.phase === 'playing' || view.phase === 'over')}
@@ -203,13 +264,8 @@ someone else is hosting.
               <Icon name="play" size={15} /> Start game
             </button>
           </div>
-          {#if installJob}
-            <div class="install">
-              <div class="row"><b class="small">{installJob.step}</b><span class="spacer"></span><span class="small">{installJob.percent}%</span></div>
-              <div class="progress"><i style:width="{installJob.percent}%"></i></div>
-              <p class="small muted">{installJob.detail || 'Getting Forge (the rules engine) ready. Only the first game needs this.'}</p>
-            </div>
-          {:else if status && !status.ready}
+          {@render forgeNotes()}
+          {#if !installJob && status && !status.ready}
             <p class="small muted">Starting the game installs Forge (the rules engine){status.java_version && status.java_version >= 17 ? '' : ' and Java'} first, about 350 MB, once.</p>
           {/if}
         {:else if !host && view.phase === 'lobby'}
@@ -228,7 +284,10 @@ someone else is hosting.
         {/if}
       </div>
     {:else}
-      {#if !runtime.isAndroid}<ForgeSetup bind:status compact />{/if}
+      {#if !runtime.isAndroid}
+        {#if !installJob}<ForgeSetup bind:status compact />{/if}
+        {#if mode === 'host'}{@render forgeNotes()}{/if}
+      {/if}
 
       <div class="tabs-s">
         <button class:on={mode === 'host'} onclick={() => (mode = 'host')}>Start a table</button>
@@ -361,6 +420,9 @@ someone else is hosting.
     border-radius: 8px;
   }
   .seats li.me {
+    border-color: var(--brass);
+  }
+  .update {
     border-color: var(--brass);
   }
   .install {

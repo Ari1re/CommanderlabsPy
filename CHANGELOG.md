@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.54.0
+
+- **Forge downloads as soon as you go to host.** Opening **Play → Start a table** on a computer without Forge starts installing it (and Java, if needed) right away, with a progress bar, so it's ready, or nearly, by the time your table is set up. **Start game** waits for it instead of starting a second download. If the download fails, the page says why and offers **Try again**.
+- **Forge updates show up in the app.** The Play page (when hosting) and Settings check which Forge you have:
+  - **Forge X is available** with an **Update Forge** button when your Forge is older than the release Commander Lab's table is built and tested for. Updating downloads the new Forge into Commander Lab's folder, switches to it and removes the old copy Commander Lab installed (a Forge folder you set up yourself is left alone).
+  - A note when Forge has a newer release than the table supports yet, so you know it's coming.
+  - A note when your Forge is newer than the table is tested with.
+- Each release now publishes `forge-bridge.json` (the Forge version its bridge is built for) next to the bridge. The app reads it, so moving the table to a new Forge reaches everyone with the next release, and the matching bridge downloads automatically.
+
 ## 0.53.0
 
 - **The game table is 3D now, like Manafold's.** Every player's battlefield lies on a round felt table around you: creatures toward the middle, lands toward each player, the commander, library (as tall as it is) and graveyard beside them. Cards are real card faces that tap sideways, lift when you point at them and glide when they move. Drag to turn the view, scroll or pinch to zoom.

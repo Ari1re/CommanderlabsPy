@@ -571,11 +571,157 @@ Game Result: Game 3 ended in a Draw! Took 300000 ms.\n";
 // Lab's data folder when they're missing.
 // ---------------------------------------------------------------------------
 
-/// The Forge release Commander Lab installs (the bridge is built for it).
+/// The Forge release this build of Commander Lab was made for. A newer
+/// bridge (published with each Commander Lab release) can move this on
+/// without an app update: see [`supported_version`].
 pub const INSTALL_VERSION: &str = "2.0.16";
 
-fn forge_archive_url() -> String {
-    format!("https://github.com/Card-Forge/forge/releases/download/forge-{v}/forge-installer-{v}.tar.bz2", v = INSTALL_VERSION)
+fn forge_archive_url(version: &str) -> String {
+    format!("https://github.com/Card-Forge/forge/releases/download/forge-{version}/forge-installer-{version}.tar.bz2")
+}
+
+// ---------------------------------------------------------------------------
+// Versions and updates
+// ---------------------------------------------------------------------------
+
+/// Published with every Commander Lab release next to the bridge jar:
+/// `{"forge": "2.0.17"}`, the Forge release that bridge is built and tested for.
+pub const BRIDGE_INFO_URL: &str = "https://github.com/Ari1re/CommanderlabsPy/releases/latest/download/forge-bridge.json";
+/// Forge's newest release (for "Forge X is out").
+const FORGE_LATEST_API: &str = "https://api.github.com/repos/Card-Forge/forge/releases/latest";
+
+fn forge_root() -> PathBuf {
+    crate::api::default_data_dir().join("forge")
+}
+
+/// "forge-gui-desktop-2.0.16-jar-with-dependencies.jar" or a "forge-2.0.16"
+/// folder → "2.0.16".
+pub fn installed_version(jar: &Path) -> Option<String> {
+    let re = regex::Regex::new(r"(\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)?)").ok()?;
+    let name = jar.file_name()?.to_string_lossy().to_string();
+    if let Some(m) = re.find(&name) {
+        return Some(m.as_str().trim_end_matches("-jar").to_string());
+    }
+    let dir = jar.parent()?.file_name()?.to_string_lossy().to_string();
+    re.find(&dir).map(|m| m.as_str().to_string())
+}
+
+/// Compare dotted versions numerically ("2.0.10" > "2.0.9"); text after a
+/// dash (snapshots) sorts below the release.
+pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let parse = |v: &str| -> (Vec<u64>, bool) {
+        let (main, pre) = v.split_once('-').map(|(m, _)| (m, true)).unwrap_or((v, false));
+        (main.split('.').map(|p| p.parse().unwrap_or(0)).collect(), pre)
+    };
+    let (av, ap) = parse(a);
+    let (bv, bp) = parse(b);
+    av.cmp(&bv).then(bp.cmp(&ap))
+}
+
+/// The Forge release the table bridge is built for: from the latest
+/// release's forge-bridge.json (cached), else this build's own.
+pub fn supported_version() -> String {
+    std::fs::read_to_string(forge_root().join("forge-bridge.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["forge"].as_str().map(str::to_string))
+        .filter(|v| version_cmp(v, INSTALL_VERSION) != std::cmp::Ordering::Less)
+        .unwrap_or_else(|| INSTALL_VERSION.to_string())
+}
+
+fn http(timeout: u64) -> Result<reqwest::blocking::Client> {
+    Ok(reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(timeout))
+        .user_agent("CommanderLab")
+        .build()?)
+}
+
+/// Read the latest release's forge-bridge.json. When the supported Forge
+/// version moved, the cached bridge jar is dropped so the matching one is
+/// downloaded before the next game.
+pub fn refresh_supported() -> Option<String> {
+    let v: serde_json::Value = http(15).ok()?.get(BRIDGE_INFO_URL).send().ok()?.error_for_status().ok()?.json().ok()?;
+    let forge = v["forge"].as_str()?.to_string();
+    let root = forge_root();
+    let _ = std::fs::create_dir_all(&root);
+    if supported_version() != forge {
+        let _ = std::fs::remove_file(root.join("commanderlab-forge-bridge.jar"));
+    }
+    let _ = std::fs::write(root.join("forge-bridge.json"), serde_json::to_string(&v).ok()?);
+    Some(forge)
+}
+
+/// Forge's newest release on GitHub, checked at most every 12 hours.
+pub fn latest_forge() -> Option<String> {
+    let cache = forge_root().join("forge-latest.json");
+    let fresh = std::fs::metadata(&cache)
+        .and_then(|m| m.modified())
+        .map(|t| t.elapsed().map(|e| e.as_secs() < 12 * 3600).unwrap_or(false))
+        .unwrap_or(false);
+    let read = || {
+        std::fs::read_to_string(&cache)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["version"].as_str().map(str::to_string))
+    };
+    if fresh {
+        if let Some(v) = read() {
+            return Some(v);
+        }
+    }
+    let got = http(15)
+        .ok()
+        .and_then(|c| c.get(FORGE_LATEST_API).header("Accept", "application/vnd.github+json").send().ok())
+        .and_then(|r| r.error_for_status().ok())
+        .and_then(|r| r.json::<serde_json::Value>().ok())
+        .and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches("forge-").to_string()));
+    match got {
+        Some(v) => {
+            let _ = std::fs::create_dir_all(forge_root());
+            let _ = std::fs::write(&cache, serde_json::json!({ "version": v }).to_string());
+            Some(v)
+        }
+        None => read(),
+    }
+}
+
+/// What the Play page shows about Forge updates.
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInfo {
+    /// Installed Forge version, if Forge is installed.
+    pub installed: Option<String>,
+    /// The version Commander Lab's table is built for (what an update installs).
+    pub supported: String,
+    /// Forge's newest release, if GitHub could be reached.
+    pub latest: Option<String>,
+    /// The installed Forge is older than the supported one: offer "Update Forge".
+    pub update_available: bool,
+    /// Forge has a release newer than the table supports yet.
+    pub newer_upstream: bool,
+    /// Installed Forge is newer than the table is built for (may misbehave).
+    pub ahead: bool,
+    /// Forge lives in Commander Lab's own folder (installed by the app).
+    pub managed: bool,
+}
+
+/// Check for Forge updates (network; a few seconds at most).
+pub fn update_info(forge_path: Option<&str>) -> UpdateInfo {
+    use std::cmp::Ordering::*;
+    let supported = refresh_supported().unwrap_or_else(supported_version);
+    let latest = latest_forge();
+    let jar = find_jar(forge_path);
+    let installed = jar.as_deref().and_then(installed_version);
+    let managed = jar.as_deref().map(|j| j.starts_with(forge_root())).unwrap_or(false);
+    UpdateInfo {
+        update_available: installed.as_deref().map(|i| version_cmp(i, &supported) == Less).unwrap_or(false),
+        ahead: installed.as_deref().map(|i| version_cmp(i, &supported) == Greater).unwrap_or(false),
+        newer_upstream: latest.as_deref().map(|l| version_cmp(l, &supported) == Greater).unwrap_or(false),
+        installed,
+        supported,
+        latest,
+        managed,
+    }
 }
 
 /// Adoptium's latest Java 21 runtime for this computer.
@@ -602,8 +748,12 @@ pub struct Installed {
 
 /// Download and unpack whatever is missing: a Java 17+ runtime and Forge.
 /// `progress(percent, step, detail)`.
-pub fn install(forge_path: Option<&str>, java_path: Option<&str>, mut progress: impl FnMut(u16, &str, String)) -> Result<Installed> {
+/// With `update`, an installed Forge older than the supported release is
+/// replaced by it (the old copy in Commander Lab's folder is removed; a Forge
+/// you installed yourself is left alone and Commander Lab switches to its own).
+pub fn install(forge_path: Option<&str>, java_path: Option<&str>, update: bool, mut progress: impl FnMut(u16, &str, String)) -> Result<Installed> {
     let root = crate::api::default_data_dir().join("forge");
+    let version = refresh_supported().unwrap_or_else(supported_version);
     std::fs::create_dir_all(&root)?;
     let mut installed = Installed { forge_dir: None, java: None };
 
@@ -633,19 +783,36 @@ pub fn install(forge_path: Option<&str>, java_path: Option<&str>, mut progress: 
         installed.java = Some(java);
     }
 
-    if jar.is_none() {
+    let outdated = update
+        && jar
+            .as_deref()
+            .and_then(installed_version)
+            .map(|v| version_cmp(&v, &version) == std::cmp::Ordering::Less)
+            .unwrap_or(false);
+    if jar.is_none() || outdated {
+        let step = if outdated { "Updating Forge" } else { "Installing Forge" };
         let archive = root.join("forge-download.tar.bz2");
-        download(&forge_archive_url(), &archive, |done, total| {
-            progress(pct(done, total, 18, 85), "Installing Forge", format!("Downloading Forge {INSTALL_VERSION}: {}", sizes(done, total)))
+        download(&forge_archive_url(&version), &archive, |done, total| {
+            progress(pct(done, total, 18, 85), step, format!("Downloading Forge {version}: {}", sizes(done, total)))
         })
         .context("Couldn't download Forge")?;
-        progress(86, "Installing Forge", "Unpacking (this takes a minute)".into());
-        let dir = root.join(format!("forge-{INSTALL_VERSION}"));
+        progress(86, step, "Unpacking (this takes a minute)".into());
+        let dir = root.join(format!("forge-{version}"));
         let _ = std::fs::remove_dir_all(&dir);
         unpack(&archive, &dir).context("Couldn't unpack Forge")?;
         let _ = std::fs::remove_file(&archive);
         let jar = find_file(&dir, |p| is_forge_jar(p), 3).ok_or_else(|| anyhow!("The Forge download didn't contain Forge"))?;
         installed.forge_dir = jar.parent().map(Path::to_path_buf);
+        // An older Forge that Commander Lab installed itself is no longer needed.
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for e in entries.flatten() {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                if p.is_dir() && p != dir && name.starts_with("forge-") && name.chars().nth(6).is_some_and(|c| c.is_ascii_digit()) {
+                    let _ = std::fs::remove_dir_all(&p);
+                }
+            }
+        }
     }
     progress(100, "Ready", "Forge and Java are installed".into());
     Ok(installed)
@@ -759,6 +926,11 @@ mod install_tests {
         let found = find_file(&out, |p| p.file_name().map(|n| n == "java").unwrap_or(false) && p.parent().map(|d| d.ends_with("bin")).unwrap_or(false), 5);
         assert!(found.unwrap().ends_with("jdk-21-jre/bin/java"));
         assert!(is_forge_jar(Path::new("/x/forge-gui-desktop-2.0.16-jar-with-dependencies.jar")));
+        assert_eq!(installed_version(Path::new("/x/forge-gui-desktop-2.0.16-jar-with-dependencies.jar")).as_deref(), Some("2.0.16"));
+        assert_eq!(installed_version(Path::new("/x/forge-2.0.17/forge.jar")).as_deref(), Some("2.0.17"));
+        assert_eq!(version_cmp("2.0.10", "2.0.9"), std::cmp::Ordering::Greater);
+        assert_eq!(version_cmp("2.0.17-SNAPSHOT", "2.0.17"), std::cmp::Ordering::Less);
+        assert_eq!(version_cmp("2.0.16", "2.0.16"), std::cmp::Ordering::Equal);
         assert!(!is_forge_jar(Path::new("/x/commanderlab-forge-bridge.jar")));
         assert_eq!(pct(50, 100, 18, 85), 51);
         let _ = std::fs::remove_dir_all(&tmp);
