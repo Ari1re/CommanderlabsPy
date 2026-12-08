@@ -17,7 +17,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import forge.GuiDesktop;
 import forge.deck.Deck;
 import forge.deck.io.DeckSerializer;
 import forge.game.GameRules;
@@ -49,6 +48,7 @@ public final class Bridge {
     static final Gson GSON = new Gson();
     private static PrintStream out;
     static final Map<Integer, JsonGui> SEATS = new HashMap<>();
+    private static boolean initialized;
 
     private Bridge() {}
 
@@ -65,21 +65,59 @@ public final class Bridge {
         send(o);
     }
 
+    /**
+     * Arguments: {@code --assets DIR} (Forge's folder with res/; default the working directory),
+     * {@code --port N} (talk over a local TCP connection instead of stdin/stdout, as the Android app does),
+     * {@code --mobile} (Forge's phone settings).
+     */
     public static void main(final String[] args) throws Exception {
-        // Forge prints its own logging to stdout; keep stdout for our protocol only.
-        out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, StandardCharsets.UTF_8);
-        System.setOut(System.err);
+        String assets = "";
+        int port = -1;
+        boolean mobile = false;
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case "--assets" -> assets = args[++i];
+                case "--port" -> port = Integer.parseInt(args[++i]);
+                case "--mobile" -> mobile = true;
+                default -> { }
+            }
+        }
+        run(assets, port, mobile);
+    }
+
+    /** Entry point for an app that hosts the bridge in-process (Android): serve on 127.0.0.1:port. */
+    public static void run(final String assets, final int port, final boolean mobile) throws Exception {
+        final java.io.InputStream input;
+        if (port > 0) {
+            final java.net.ServerSocket server = new java.net.ServerSocket(port, 1, java.net.InetAddress.getLoopbackAddress());
+            final java.net.Socket socket = server.accept();
+            server.close();
+            input = socket.getInputStream();
+            out = new PrintStream(socket.getOutputStream(), true, StandardCharsets.UTF_8);
+        } else {
+            // Forge prints its own logging to stdout; keep stdout for our protocol only.
+            out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, StandardCharsets.UTF_8);
+            System.setOut(System.err);
+            input = System.in;
+        }
         System.setProperty("java.awt.headless", "true");
 
-        GuiBase.setInterface(new GuiDesktop());
-        FModel.initialize(null, null);
+        // In-process (Android) the bridge runs once per game: load Forge's card data only once.
+        synchronized (Bridge.class) {
+            if (!initialized) {
+                GuiBase.setInterface(new HeadlessGui(assets, !mobile));
+                FModel.initialize(null, null);
+                initialized = true;
+            }
+        }
+        SEATS.clear();
 
         final JsonObject ready = new JsonObject();
         ready.addProperty("type", "ready");
         ready.addProperty("protocol", 1);
         send(ready);
 
-        final BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        final BufferedReader in = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
         String line;
         while ((line = in.readLine()) != null) {
             line = line.trim();
@@ -96,7 +134,7 @@ public final class Bridge {
                     case "stops" -> seat(cmd).setStops(cmd);
                     case "resync" -> seat(cmd).sendState();
                     case "quit" -> {
-                        System.exit(0);
+                        finish(port);
                         return;
                     }
                     default -> error("Unknown command " + name);
@@ -106,7 +144,24 @@ public final class Bridge {
                 error(t.toString());
             }
         }
-        System.exit(0);
+        finish(port);
+    }
+
+    /** A separate process exits; in-process (Android), end this game and return. */
+    private static void finish(final int port) {
+        if (port <= 0) {
+            System.exit(0);
+        }
+        final HostedMatch match = JsonGui.MATCH;
+        if (match != null && match.getGame() != null && !match.getGame().isGameOver()) {
+            try {
+                match.getGame().setGameOver(forge.game.GameEndReason.AllOpponentsLost);
+            } catch (final Throwable ignored) {
+                // best effort
+            }
+        }
+        JsonGui.MATCH = null;
+        out.close();
     }
 
     private static JsonGui seat(final JsonObject cmd) {

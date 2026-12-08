@@ -5,6 +5,8 @@ Commander Lab in JSON lines over stdin/stdout. Built against Forge's own
 modules (GPL-3), so this module is GPL-3 too; see LICENSE in this folder.
 At run time it uses the player's Forge install for every Forge class:
   java -cp forge-gui-desktop-…-jar-with-dependencies.jar:commanderlab-forge-bridge.jar commanderlab.bridge.Bridge
+It only uses Forge's engine modules (forge-gui and below, no Swing), so the
+Android app can run it in-process (Bridge.run with a local port).
 with Forge's folder as the working directory (for res/).
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -20,7 +22,7 @@ with Forge's folder as the working directory (for res/).
   <dependencies>
     <dependency>
       <groupId>forge</groupId>
-      <artifactId>forge-gui-desktop</artifactId>
+      <artifactId>forge-gui</artifactId>
       <version>${forge.version}</version>
       <scope>provided</scope>
     </dependency>
