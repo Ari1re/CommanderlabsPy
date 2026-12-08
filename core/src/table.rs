@@ -100,6 +100,8 @@ struct Shared {
 /// A table on this device (the host side).
 pub struct Table {
     shared: Arc<Shared>,
+    /// Set to stop announcing the table nearby.
+    announcing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Drop for Table {
@@ -120,7 +122,7 @@ impl Table {
             child: Mutex::new(None),
             host: Mutex::new(None),
         });
-        Ok(Table { shared })
+        Ok(Table { shared, announcing: Arc::default() })
     }
 
     fn bump(&self, state: &mut State) {
@@ -142,6 +144,28 @@ impl Table {
         if started {
             let shared = self.shared.clone();
             std::thread::Builder::new().name("table-guests".into()).spawn(move || guest_loop(shared))?;
+            // Friends on the same Wi-Fi see this table under "Nearby".
+            let shared = self.shared.clone();
+            let stop = self.announcing.clone();
+            crate::lan::announce(
+                move || {
+                    let st = shared.state.lock().ok()?;
+                    if st.phase != "lobby" {
+                        return None;
+                    }
+                    let host = shared.host.lock().ok()?;
+                    let info = with_web_link(host.as_ref()?.info_for("table/join"));
+                    Some(json!({
+                        "host": st.seats.first().map(|s| s.name.clone()),
+                        "commander": st.seats.first().and_then(|s| s.commander.clone()),
+                        "open": st.seats.iter().filter(|s| s.kind == "open").count(),
+                        "players": st.seats.len(),
+                        "link": info["link"],
+                        "web": info["web"],
+                    }))
+                },
+                stop,
+            );
             let mut st = self.shared.state.lock().unwrap();
             bump(&self.shared, &mut st);
         }
@@ -356,6 +380,7 @@ impl Table {
             let _ = child.kill();
             let _ = child.wait();
         }
+        self.announcing.store(true, std::sync::atomic::Ordering::Relaxed);
         self.shared.host.lock().unwrap().take();
     }
 

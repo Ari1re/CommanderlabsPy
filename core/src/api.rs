@@ -668,6 +668,40 @@ impl Engine {
                 Ok(json!({ "ok": true }))
             }
             "table_log" => to_value(self.current_table()?.log()),
+            "tables_nearby" => Ok(json!(crate::lan::tables_nearby())),
+            // Friends (saved on this device): people you've played with.
+            "friends" => Ok(read_settings().get("friends").cloned().unwrap_or_else(|| json!([]))),
+            "friend_seen" => {
+                let name: String = arg(a, "name")?;
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Ok(json!({ "ok": false }));
+                }
+                let mut list: Vec<Value> = read_settings().get("friends").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                match list.iter_mut().find(|f| f["name"].as_str().map(|n| n.eq_ignore_ascii_case(&name)).unwrap_or(false)) {
+                    Some(f) => {
+                        f["last_played"] = json!(now);
+                        f["games"] = json!(f["games"].as_u64().unwrap_or(0) + 1);
+                    }
+                    None => list.push(json!({ "name": name, "last_played": now, "games": 1 })),
+                }
+                list.sort_by(|a, b| b["last_played"].as_u64().cmp(&a["last_played"].as_u64()));
+                self.settings_set(&json!({ "settings": { "friends": list } }))?;
+                Ok(json!({ "ok": true }))
+            }
+            "friend_remove" => {
+                let name: String = arg(a, "name")?;
+                let list: Vec<Value> = read_settings()
+                    .get("friends")
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|f| !f["name"].as_str().map(|n| n.eq_ignore_ascii_case(&name)).unwrap_or(false))
+                    .collect();
+                self.settings_set(&json!({ "settings": { "friends": list } }))?;
+                Ok(json!({ "ok": true }))
+            }
             "table_close" => {
                 if let Some(t) = self.table.lock().unwrap().take() {
                     t.stop();

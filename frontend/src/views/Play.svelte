@@ -40,6 +40,64 @@ someone else is hosting.
   let mode = $state<'host' | 'join'>(app.pendingTable ? 'join' : 'host');
 
   let view = $derived(table.view);
+
+  // Friends: people you've played with (saved on this device), and tables
+  // being hosted on this Wi-Fi right now.
+  let friends = $state<{ name: string; last_played: number; games: number }[]>([]);
+  let nearby = $state<{ host: string | null; commander: string | null; open: number; players: number; link: string; web?: string }[]>([]);
+  let recorded = '';
+  async function loadFriends() {
+    try {
+      friends = await api('friends');
+    } catch {
+      /* none yet */
+    }
+  }
+  $effect(() => {
+    if (view) return;
+    let stop = false;
+    const poll = async () => {
+      while (!stop) {
+        try {
+          nearby = await api('tables_nearby');
+        } catch {
+          /* no network */
+        }
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    };
+    poll();
+    return () => (stop = true);
+  });
+  // When a game starts, remember the other people at the table.
+  $effect(() => {
+    const v = view;
+    if (!v || v.phase !== 'playing') return;
+    const key = v.seats.map((s) => s.name).join('|');
+    if (recorded === key) return;
+    recorded = key;
+    for (const [i, s] of v.seats.entries()) {
+      if (i !== v.seat && (s.kind === 'guest' || s.kind === 'host')) api('friend_seen', { name: s.name }).catch(() => {});
+    }
+  });
+  function joinNearby(t: { link: string }) {
+    joinLink = t.link;
+    mode = 'join';
+  }
+  async function shareInvite() {
+    const url = view?.online?.web ?? view?.online?.link;
+    if (!url) return;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Join my Commander game', url });
+      else await copyText(url);
+    } catch {
+      /* cancelled */
+    }
+  }
+  function ago(ms: number) {
+    const d = Math.round((Date.now() - ms) / 86400000);
+    return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+  }
   let host = $derived(table.role === 'host');
 
   onMount(async () => {
@@ -54,6 +112,7 @@ someone else is hosting.
     }
     app.pendingTable = null;
     await table.resume();
+    loadFriends();
   });
 
   async function create() {
@@ -197,7 +256,8 @@ someone else is hosting.
           <div class="row wrap">
             <button class="btn" disabled={view.seats.length >= 6} onclick={() => api('table_add', { kind: 'open' }).then(invite).catch((e) => (error = e.message))}>+ Open seat</button>
             <button class="btn" disabled={view.seats.length >= 6 || building > 0} onclick={() => { building++; runJob('table_generate', { bracket }, () => {}, 1500).catch((e) => (error = e.message)).finally(() => building--); }}>+ AI (generated)</button>
-            {#if !view.online}<button class="btn" onclick={invite}><Icon name="link" size={15} /> Invite friends</button>{/if}
+            {#if !view.online}<button class="btn" onclick={invite}><Icon name="link" size={15} /> Invite friends</button>
+            {:else}<button class="btn" onclick={shareInvite}><Icon name="link" size={15} /> Share invite</button>{/if}
             <span class="spacer"></span>
             <button class="btn primary" disabled={busy || building > 0 || view.seats.some((s) => s.kind === 'open')} onclick={start}>
               <Icon name="play" size={15} /> Start game
@@ -291,6 +351,43 @@ someone else is hosting.
           <button class="btn primary" disabled={busy || !joinLink || !joinDeck} onclick={join}>Join the table</button>
         </div>
       {/if}
+
+      {#if nearby.length}
+        <div class="panel">
+          <h3>Tables nearby</h3>
+          <ul class="flist">
+            {#each nearby as t (t.link)}
+              <li>
+                <b>{t.host ?? 'Someone'}</b> <span class="small muted">{t.commander ?? ''} · {t.players} players{t.open ? ` · ${t.open} open seat${t.open > 1 ? 's' : ''}` : ''}</span>
+                <span class="spacer"></span>
+                <button class="btn small primary" disabled={!t.open} onclick={() => joinNearby(t)}>Join</button>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+
+      <div class="panel">
+        <h3>Friends</h3>
+        {#if friends.length}
+          <ul class="flist">
+            {#each friends as f (f.name)}
+              {@const hosting = nearby.find((t) => t.host?.toLowerCase() === f.name.toLowerCase())}
+              <li>
+                <span class="avatar">{f.name.slice(0, 1).toUpperCase()}</span>
+                <b>{f.name}</b>
+                {#if hosting}<span class="badge brass">Hosting nearby</span>{/if}
+                <span class="small muted">{f.games} game{f.games === 1 ? '' : 's'} · {ago(f.last_played)}</span>
+                <span class="spacer"></span>
+                {#if hosting}<button class="btn small primary" onclick={() => joinNearby(hosting)}>Join</button>{/if}
+                <button class="btn ghost small" aria-label="Remove {f.name}" onclick={() => api('friend_remove', { name: f.name }).then(loadFriends)}><Icon name="close" size={13} /></button>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="small muted">People you play with show up here. When a friend hosts on the same Wi-Fi, their table appears with a Join button.</p>
+        {/if}
+      </div>
     {/if}
   {/if}
 </div>
@@ -365,6 +462,31 @@ someone else is hosting.
   }
   .seats li.me {
     border-color: var(--brass);
+  }
+  .flist {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .flist li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--brass);
+    color: var(--brass-ink);
+    font-weight: 700;
   }
   .install {
     margin-top: 10px;

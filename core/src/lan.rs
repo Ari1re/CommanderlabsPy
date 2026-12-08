@@ -508,3 +508,57 @@ mod tests {
         assert!(fetch(&addr, "nope", "g1", 0).is_err());
     }
 }
+
+// ---------------------------------------------------------------------------
+// Tables nearby: a hosting device announces its open table on the local
+// network (UDP broadcast) so friends on the same Wi-Fi see it and join with
+// one tap. Best effort: some networks block broadcasts; links still work.
+// ---------------------------------------------------------------------------
+
+/// UDP port for table announcements.
+pub const ANNOUNCE_PORT: u16 = 47640;
+
+/// Announce `info` (host name, links, open seats) every 2 s until `stop` is set.
+pub fn announce(info: impl Fn() -> Option<Value> + Send + 'static, stop: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new().name("table-announce".into()).spawn(move || {
+        let Ok(socket) = std::net::UdpSocket::bind("0.0.0.0:0") else { return };
+        let _ = socket.set_broadcast(true);
+        while !stop.load(Ordering::Relaxed) {
+            if let Some(v) = info() {
+                let msg = json!({ "app": "commander-lab", "kind": "table", "table": v }).to_string();
+                let _ = socket.send_to(msg.as_bytes(), ("255.255.255.255", ANNOUNCE_PORT));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
+/// Tables announced nearby in the last 8 s (a listener starts on first use).
+pub fn tables_nearby() -> Vec<Value> {
+    static SEEN: std::sync::OnceLock<Arc<Mutex<HashMap<String, (Value, Instant)>>>> = std::sync::OnceLock::new();
+    let seen = SEEN
+        .get_or_init(|| {
+            let seen: Arc<Mutex<HashMap<String, (Value, Instant)>>> = Arc::default();
+            let store = seen.clone();
+            let _ = std::thread::Builder::new().name("table-listen".into()).spawn(move || {
+                let Ok(socket) = std::net::UdpSocket::bind(("0.0.0.0", ANNOUNCE_PORT)) else { return };
+                let mut buf = [0u8; 8192];
+                loop {
+                    let Ok((n, _)) = socket.recv_from(&mut buf) else { continue };
+                    let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) else { continue };
+                    if v["app"] != "commander-lab" || v["kind"] != "table" {
+                        continue;
+                    }
+                    let key = v["table"]["link"].as_str().unwrap_or_default().to_string();
+                    if !key.is_empty() {
+                        store.lock().unwrap().insert(key, (v["table"].clone(), Instant::now()));
+                    }
+                }
+            });
+            seen
+        })
+        .clone();
+    let mut map = seen.lock().unwrap();
+    map.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(8));
+    map.values().map(|(v, _)| v.clone()).collect()
+}
