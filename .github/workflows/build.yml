@@ -195,6 +195,8 @@ jobs:
       # Forge's rules engine inside the app, so phones can host games.
       - uses: actions/download-artifact@v4
         with: { name: forge-android-libs, path: desktop/plugins/forge-engine/android/libs }
+      - name: Drop engine libraries AndroidX already brings
+        run: rm -f desktop/plugins/forge-engine/android/libs/error_prone_annotations-*.jar
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v5
@@ -251,6 +253,11 @@ jobs:
             sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\n    <application#' "$MANIFEST"
           # Forge's libraries carry overlapping META-INF files; keep the first.
           cat >> src-tauri/gen/android/app/build.gradle.kts <<'GRADLE'
+
+          // Forge's full Guava already has ListenableFuture.
+          configurations.all {
+              exclude(group = "com.google.guava", module = "listenablefuture")
+          }
 
           android {
               packaging {

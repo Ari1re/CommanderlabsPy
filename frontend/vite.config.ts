@@ -16,5 +16,7 @@ export default defineConfig({
     target: ['es2021', 'chrome100', 'safari15'],
     outDir: 'dist',
     emptyOutDir: true,
+    // guest.html: the table page friends open from a link in any browser.
+    rollupOptions: { input: { main: 'index.html', guest: 'guest.html' } },
   },
 });

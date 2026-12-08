@@ -63,6 +63,11 @@ Things to work on:
       chat = state.chat ?? [];
       agent = state.agent;
       brief = state.brief ?? '';
+      // The Deck Wizard's goals, ready to send (the player reviews them first).
+      if (app.pendingAgentBrief) {
+        message = app.pendingAgentBrief;
+        app.pendingAgentBrief = null;
+      }
       if (agent?.target_bracket) target = agent.target_bracket;
     } catch (err) {
       app.error(err);

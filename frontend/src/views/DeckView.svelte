@@ -10,7 +10,7 @@ Things to work on:
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { api, copyText, download, openExternal, runtime } from '../lib/api';
+  import { api, copyText, download, openExternal, runJob, runtime } from '../lib/api';
   import { app, go } from '../lib/store.svelte';
   import type { Analysis, CardView, Deck } from '../lib/types';
   import { artCrop, FORMATS, hasBrackets, money, price } from '../lib/util';
@@ -31,7 +31,7 @@ Things to work on:
   import ShareDialog from '../components/ShareDialog.svelte';
   import CardLookup from './deck/CardLookup.svelte';
   import DeckForge from './deck/DeckForge.svelte';
-  import DeckSummary from './deck/DeckSummary.svelte';
+  import DeckSummary, { type WizardGoal } from './deck/DeckSummary.svelte';
 
   let { name }: { name: string } = $props();
 
@@ -199,6 +199,18 @@ Things to work on:
     { id: 'forge', label: 'Play & test', icon: 'swords' },
   ];
   let tab = $derived(app.route.page === 'deck' ? app.route.tab : 'cards');
+
+  // Deck Wizard (Manafold-style): synergy per card and role goals, loaded with the Cards tab.
+  let wizard = $state<{ synergy: Record<string, { synergy: number; inclusion: number }>; goals: WizardGoal[]; edhrec: boolean } | null>(null);
+  let wizardFor = '';
+  $effect(() => {
+    const key = `${name}#${version}`;
+    if (tab !== 'cards' || !deck || wizardFor === key) return;
+    wizardFor = key;
+    runJob<typeof wizard>('deck_wizard', { name }, () => {}, 1200)
+      .then((w) => (wizard = w))
+      .catch(() => {});
+  });
 
   async function load() {
     try {
@@ -399,12 +411,12 @@ Things to work on:
       {@const splitOn = editing && wide && panelOpen}
       {@const summaryOn = wide && !splitOn && fmt !== 'canlander'}
       <div class="workbench" class:on={splitOn} class:with-summary={summaryOn} style:--panel-w="{panelWidth}px">
-        {#if summaryOn}<DeckSummary {deck} {analysis} {count} {total} {fmt} />{/if}
+        {#if summaryOn}<DeckSummary {deck} {analysis} {count} {total} {fmt} goals={wizard?.goals ?? null} />{/if}
         <div class="deck-pane">
           {#if editing && wide && !panelOpen}
             <button class="btn small open-panel" onclick={() => setPanelOpen(true)}><Icon name="search" size={14} /> Show the search panel</button>
           {/if}
-          <DeckCards {deck} onchange={updated} bind:editing split={splitOn} />
+          <DeckCards {deck} onchange={updated} bind:editing split={splitOn} synergy={wizard?.synergy ?? {}} />
         </div>
         {#if splitOn}
           <button

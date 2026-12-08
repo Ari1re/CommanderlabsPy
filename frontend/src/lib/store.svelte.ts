@@ -108,6 +108,8 @@ class AppState {
   pendingForge = $state<string | null>(null);
   /** A table link (commanderlab://table/join?…) waiting for the Play page. */
   pendingTable = $state<string | null>(null);
+  /** A brief for the AI Agent tab (from the Deck Wizard's goals). */
+  pendingAgentBrief = $state<string | null>(null);
   /** A collection sync code from a scanned QR link, waiting for the Collection tab. */
   pendingSync = $state<string | null>(null);
   /** Latest release info from GitHub (null until checked). */

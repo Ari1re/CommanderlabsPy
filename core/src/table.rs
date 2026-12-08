@@ -35,6 +35,15 @@ pub fn has_in_app_engine() -> bool {
     IN_APP_ENGINE.get().is_some()
 }
 
+/// Turns a pasted decklist into (commander, Forge .dck) for a friend joining
+/// from a browser (they have no saved decks here). Set by the engine.
+type DeckFromText = Box<dyn Fn(&str, &str) -> Result<(Option<String>, String)> + Send + Sync>;
+static DECK_FROM_TEXT: std::sync::OnceLock<DeckFromText> = std::sync::OnceLock::new();
+
+pub fn set_deck_from_text(convert: impl Fn(&str, &str) -> Result<(Option<String>, String)> + Send + Sync + 'static) {
+    let _ = DECK_FROM_TEXT.set(Box::new(convert));
+}
+
 /// How the table runs Forge: a Java process with the bridge (desktop), or
 /// the engine inside the app with its Forge data folder (Android).
 pub enum EngineHost {
@@ -137,7 +146,7 @@ impl Table {
             bump(&self.shared, &mut st);
         }
         let host = self.shared.host.lock().unwrap();
-        Ok(host.as_ref().map(|h| h.info_for("table/join")).unwrap_or(Value::Null))
+        Ok(host.as_ref().map(|h| with_web_link(h.info_for("table/join"))).unwrap_or(Value::Null))
     }
 
     /// The table as `seat` sees it; waits up to `wait` for something newer than `since`.
@@ -153,9 +162,11 @@ impl Table {
         }
         let mut v = seat_view(&st, seat);
         if let Some(host) = self.shared.host.lock().unwrap().as_ref() {
-            let info = host.info_for("table/join");
+            let info = with_web_link(host.info_for("table/join"));
             v["online"] = json!({
                 "link": info["link"],
+                "web": info["web"],
+                "web_qr": crate::share::qr_svg(info["web"].as_str().unwrap_or_default()).ok(),
                 "addresses": info["addrs"],
                 "port": info["port"],
                 "qr": crate::share::qr_svg(info["link"].as_str().unwrap_or_default()).ok(),
@@ -450,6 +461,15 @@ fn seat_view(st: &State, seat: usize) -> Value {
     })
 }
 
+/// Adds the browser link (http://host:port/play?t=…) to a link info.
+fn with_web_link(mut info: Value) -> Value {
+    let addr = info["addrs"].as_array().and_then(|a| a.first()).and_then(Value::as_str).unwrap_or("").to_string();
+    if !addr.is_empty() {
+        info["web"] = json!(format!("http://{addr}:{}/play?t={}", info["port"], info["token"].as_str().unwrap_or("")));
+    }
+    info
+}
+
 /// Seat names must differ (the bridge and the table match players by name).
 fn unique_names(seats: Vec<Seat>) -> Vec<Seat> {
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -492,15 +512,33 @@ fn guest_loop(shared: Arc<Shared>) {
                         continue;
                     }
                     let name = msg["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("Friend").to_string();
+                    // From a browser: a pasted decklist instead of a Forge deck.
+                    let mut commander = msg["commander"].as_str().map(str::to_string);
+                    let mut dck = msg["dck"].as_str().map(str::to_string);
+                    let mut join_error = None;
+                    if dck.is_none() {
+                        if let (Some(text), Some(convert)) = (msg["decklist"].as_str(), DECK_FROM_TEXT.get()) {
+                            match convert(&name, text) {
+                                Ok((c, d)) => {
+                                    commander = c;
+                                    dck = Some(d);
+                                }
+                                Err(e) => join_error = Some(e.to_string()),
+                            }
+                        }
+                    }
                     if st.phase == "lobby" {
                         st.seats[index] = Seat {
                             name,
                             kind: "guest".into(),
-                            deck: msg["deck"].as_str().map(str::to_string),
-                            commander: msg["commander"].as_str().map(str::to_string),
-                            dck: msg["dck"].as_str().map(str::to_string),
+                            deck: msg["deck"].as_str().map(str::to_string).or_else(|| dck.as_ref().map(|_| "Pasted decklist".to_string())),
+                            commander,
+                            dck,
                             guest: Some(guest.clone()),
                         };
+                        if let Some(e) = join_error {
+                            st.notes.entry(index).or_default().push(format!("Couldn't read that decklist: {e}"));
+                        }
                         let seats = std::mem::take(&mut st.seats);
                         st.seats = unique_names(seats);
                     }

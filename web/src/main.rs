@@ -100,6 +100,8 @@ async fn static_files(uri: Uri) -> Response {
 async fn main() -> anyhow::Result<()> {
     let opts = parse_args();
     let engine = Engine::new(&opts.data, "web")?;
+    // Friends joining a table from a browser load the guest page from here.
+    commander_lab_core::lan::set_asset_provider(|path| Assets::get(path).map(|f| f.data.into_owned()));
     println!("Commander Lab {} — data in {}", commander_lab_core::VERSION, engine.root().display());
 
     let app = Router::new()

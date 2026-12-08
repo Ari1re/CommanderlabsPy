@@ -135,7 +135,7 @@ export interface TableView {
   notes: string[];
   result: { winner: string | null; draw: boolean; turns: number } | null;
   error: string | null;
-  online?: { link: string; addresses: string[]; port: number; qr: string | null };
+  online?: { link: string; web?: string; web_qr?: string | null; addresses: string[]; port: number; qr: string | null };
   closed?: boolean;
 }
 
@@ -161,7 +161,8 @@ export function isTableLink(text: string) {
 }
 
 class TableStore {
-  role = $state<'host' | 'guest' | null>(null);
+  /** host: runs the game here; guest: at a friend's table in the app; web: in a browser from a link. */
+  role = $state<'host' | 'guest' | 'web' | null>(null);
   view = $state<TableView | null>(null);
   error = $state<string | null>(null);
   /** Card images by name, filled as cards appear. */
@@ -203,6 +204,24 @@ class TableStore {
     this.loop(++this.gen);
   }
 
+  /** A browser that opened the table's link (guest.html): talks to the host directly. */
+  async joinWeb(token: string, name: string, decklist: string) {
+    this.error = null;
+    this.guest = { addr: '', token, id: deviceId() };
+    await this.webSend({ type: 'join', name, decklist });
+    this.role = 'web';
+    this.loop(++this.gen);
+  }
+
+  private webUrl(path: string, extra = '') {
+    return `${path}?t=${encodeURIComponent(this.guest.token)}&g=${encodeURIComponent(this.guest.id)}${extra}`;
+  }
+
+  private async webSend(msg: Record<string, unknown>) {
+    const r = await fetch(this.webUrl('/cl/msg'), { method: 'POST', body: JSON.stringify(msg) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? `The table answered ${r.status}`);
+  }
+
   async leave() {
     const role = this.role;
     this.gen++;
@@ -211,6 +230,7 @@ class TableStore {
     try {
       if (role === 'host') await api('table_close');
       else if (role === 'guest') await this.guestSend({ type: 'leave' });
+      else if (role === 'web') await this.webSend({ type: 'leave' });
     } catch {
       /* gone already */
     }
@@ -229,6 +249,17 @@ class TableStore {
         let v: TableView | null;
         if (this.role === 'host') {
           v = await api<TableView | null>('table_view', { since, wait: 12000 });
+        } else if (this.role === 'web') {
+          const res = await fetch(this.webUrl('/cl/state', `&since=${since}`));
+          const r = (await res.json()) as { version: number; state: TableView | null; closed?: boolean; error?: string };
+          if (!res.ok) throw new Error(r.error ?? `The table answered ${res.status}`);
+          v = r.state ? { ...r.state, version: r.version } : null;
+          if (r.closed) {
+            this.error = 'The host closed the table.';
+            this.role = null;
+            this.view = null;
+            return;
+          }
         } else {
           const r = await api<{ version: number; state: TableView | null; closed?: boolean }>('lan_fetch', {
             ...this.guest,
@@ -267,6 +298,7 @@ class TableStore {
   }
 
   private guestSend(msg: Record<string, unknown>) {
+    if (this.role === 'web') return this.webSend(msg);
     return api('lan_send', { ...this.guest, guest: this.guest.id, msg });
   }
 
@@ -308,6 +340,13 @@ class TableStore {
     }
     const list = [...names];
     list.forEach((n) => this.asked.add(n));
+    if (this.role === 'web') {
+      // In a browser there's no card database: Scryfall serves images by name.
+      const found: Record<string, string> = {};
+      for (const n of list) found[n] = `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(n)}&format=image&version=normal`;
+      this.images = { ...this.images, ...found };
+      return;
+    }
     try {
       const found = await api<Record<string, string>>('card_images', { names: list });
       this.images = { ...this.images, ...found };

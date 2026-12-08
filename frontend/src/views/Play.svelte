@@ -218,10 +218,14 @@ someone else is hosting.
 
         {#if host && view.online}
           <div class="invite">
-            {#if view.online.qr}<div class="qr">{@html view.online.qr}</div>{/if}
-            <div>
-              <p class="small">Friends with Commander Lab scan this or open the link, then pick their deck. Same Wi-Fi works right away; over the internet, forward port {view.online.port} on your router and give them your public address.</p>
-              <div class="row"><code class="link">{view.online.link}</code><button class="btn tiny" onclick={() => copyText(view.online!.link)}><Icon name="copy" size={13} /></button></div>
+            {#if view.online.web_qr ?? view.online.qr}<div class="qr">{@html view.online.web_qr ?? view.online.qr}</div>{/if}
+            <div class="inv-text">
+              <p class="small">Friends scan this with their phone camera, or open the link in any browser, and paste their decklist. No install needed. Friends with Commander Lab can use the app link and pick a saved deck.</p>
+              {#if view.online.web}
+                <div class="row"><span class="small muted">Browser</span><code class="link">{view.online.web}</code><button class="btn tiny" aria-label="Copy browser link" onclick={() => copyText(view.online!.web!)}><Icon name="copy" size={13} /></button></div>
+              {/if}
+              <div class="row"><span class="small muted">App</span><code class="link">{view.online.link}</code><button class="btn tiny" aria-label="Copy app link" onclick={() => copyText(view.online!.link)}><Icon name="copy" size={13} /></button></div>
+              <p class="small muted">Same Wi-Fi works right away. Over the internet, forward port {view.online.port} on your router and swap in your public address.</p>
             </div>
           </div>
         {/if}
@@ -383,6 +387,11 @@ someone else is hosting.
   .qr :global(svg) {
     width: 100%;
     height: auto;
+  }
+  .inv-text {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
   }
   .link {
     word-break: break-all;

@@ -317,6 +317,19 @@ impl Engine {
     /// Create the engine with `root` as the data directory (decks, card
     /// database, exports, settings).
     pub fn new(root: impl Into<PathBuf>, platform: &str) -> Result<Arc<Self>> {
+        // Friends joining a table from a browser paste a decklist.
+        crate::table::set_deck_from_text(|player, text| {
+            let deck = crate::deck::parse_deck_text(player, text)?;
+            let cards: u32 = deck.main.iter().chain(deck.commanders.iter()).map(|e| e.quantity).sum();
+            if cards < 40 {
+                bail!("that list has only {cards} cards");
+            }
+            if deck.commanders.is_empty() {
+                bail!("no commander found: put it first under a \"Commander\" line, or mark it *CMDR*");
+            }
+            let db = CardDb::open(DB_PATH)?;
+            Ok((deck.commanders.first().map(|c| c.name.clone()), crate::forge::to_dck(&deck, player, &db)))
+        });
         let root = root.into();
         fs::create_dir_all(&root).with_context(|| format!("Could not create {}", root.display()))?;
         std::env::set_current_dir(&root)
@@ -588,6 +601,8 @@ impl Engine {
             "analyze" => self.analyze(&arg::<String>(a, "name")?),
             // Forge (forge.rs): real games with a full rules engine.
             "forge_status" => to_value(self.forge_status()),
+            // Deck Wizard (Manafold-style): EDHREC synergy per card and goal ranges for the deck's roles.
+            "deck_wizard" => Ok(json!({ "job": self.start_deck_wizard(arg(a, "name")?) })),
             "forge_install" => Ok(json!({ "job": self.start_forge_install()? })),
             "forge_test" => Ok(json!({ "job": self.start_forge_test(
                 arg(a, "name")?,
@@ -3507,6 +3522,67 @@ impl Engine {
         let mut value = to_value(guide)?;
         value["has_combos"] = json!(combos.is_some());
         Ok(value)
+    }
+
+    /// Deck Wizard: each card's EDHREC synergy with the commander (for the
+    /// "+N syn" badges and the Synergy sort) and the deck's goals: how many
+    /// cards it has for synergy, its main play style, ramp, card draw,
+    /// removal and board wipes, with a typical range for its bracket.
+    fn start_deck_wizard(self: &Arc<Self>, name: String) -> u64 {
+        if let Some(id) = self.jobs.running("deck_wizard", &name) {
+            return id;
+        }
+        let engine = self.clone();
+        self.jobs.spawn("deck_wizard", &name.clone(), move |job| {
+            let deck = engine.load(&name)?;
+            let db = CardDb::open(DB_PATH)?;
+            let analysis = analyze_deck(&deck, &db)?;
+            let commanders: Vec<Card> = deck.commanders.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+            job.progress(20, "Reading EDHREC for your commander", "");
+            let plan = engine.cached_plan(&name);
+            let theme = plan.as_ref().and_then(|p| p.primary_tags.first().cloned()).unwrap_or_default();
+            let signals = if commanders.is_empty() || deck.format == Format::Pdh {
+                Vec::new()
+            } else {
+                let _research = crate::storage::ResearchScope::new();
+                commander_build_cards(&commanders, &theme, 400)
+            };
+            let by_name: HashMap<String, &crate::edhrec::EdhrecCardSignal> = signals.iter().map(|s| (s.name.to_lowercase(), s)).collect();
+            let mut synergy = serde_json::Map::new();
+            let mut positive = 0;
+            for e in deck.main.iter().chain(deck.commanders.iter()) {
+                let key = e.name.to_lowercase();
+                let front = key.split(" // ").next().unwrap_or(&key).to_string();
+                if let Some(s) = by_name.get(&key).or_else(|| by_name.get(&front)) {
+                    let syn = (s.synergy * 100.0).round() as i64;
+                    if syn > 0 {
+                        positive += 1;
+                    }
+                    synergy.insert(e.name.clone(), json!({ "synergy": syn, "inclusion": (s.inclusion_pct() * 100.0).round() as i64 }));
+                }
+            }
+            let bracket = analysis.bracket.bracket;
+            let r = &analysis.roles;
+            let role = |k: &str| match k {
+                "ramp" => r.ramp,
+                "draw" => r.draw,
+                "removal" => r.removal + r.counters,
+                "wipes" => r.wipes,
+                _ => 0,
+            };
+            let style_count = analysis.tags.iter().find(|t| t.name.eq_ignore_ascii_case(&theme)).map(|t| t.matched_cards).unwrap_or(0);
+            let high = bracket >= 4;
+            let mut goals = vec![json!({ "id": "synergy", "label": "Synergy", "value": positive, "low": 20, "high": 45, "max": 70, "hint": "Cards EDHREC rates above average with your commander" })];
+            if !theme.is_empty() {
+                goals.push(json!({ "id": "style", "label": theme, "value": style_count, "low": 12, "high": 30, "max": 50, "hint": "Cards that fit the deck's main play style" }));
+            }
+            goals.push(json!({ "id": "ramp", "label": "Ramp", "value": role("ramp"), "low": if high { 12 } else { 10 }, "high": if high { 16 } else { 14 }, "max": 30 }));
+            goals.push(json!({ "id": "draw", "label": "Card draw", "value": role("draw"), "low": 8, "high": 12, "max": 30 }));
+            goals.push(json!({ "id": "removal", "label": "Removal", "value": role("removal"), "low": if high { 8 } else { 6 }, "high": if high { 12 } else { 10 }, "max": 25 }));
+            goals.push(json!({ "id": "wipes", "label": "Board wipes", "value": role("wipes"), "low": if high { 1 } else { 2 }, "high": if high { 3 } else { 4 }, "max": 10 }));
+            job.progress(100, "Done", "");
+            Ok(json!({ "synergy": synergy, "goals": goals, "edhrec": !signals.is_empty() }))
+        })
     }
 
     /// Suggestions tab, in a job: cards to add from several sources, each

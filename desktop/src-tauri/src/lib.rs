@@ -71,6 +71,9 @@ pub fn run() {
             // both see the same decks; Android uses the app's private storage.
             let data = if cfg!(mobile) { app.path().app_data_dir()? } else { default_data_dir() };
             let engine = Engine::new(data, platform).map_err(|e| e.to_string())?;
+            // Friends joining a table from a browser load the guest page from the app's files.
+            let assets = app.handle().clone();
+            commander_lab_core::lan::set_asset_provider(move |path| assets.asset_resolver().get(path.to_string()).map(|a| a.bytes));
             #[cfg(target_os = "android")]
             {
                 let handle = app.handle().clone();

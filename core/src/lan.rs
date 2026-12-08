@@ -294,10 +294,63 @@ fn respond(mut stream: &TcpStream, status: &str, body: &Value) -> Result<()> {
     Ok(())
 }
 
+/// The app's web files (the built frontend), so browsers can open the
+/// guest page (`/play`, `guest.html`) straight from the host: path → bytes.
+type AssetProvider = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+static ASSETS: std::sync::OnceLock<AssetProvider> = std::sync::OnceLock::new();
+
+/// Set by the app at start-up (desktop/Android: its bundled files; browser edition: the dist folder).
+pub fn set_asset_provider(provider: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) {
+    let _ = ASSETS.set(Box::new(provider));
+}
+
+fn mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript",
+        "css" => "text/css",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "json" => "application/json",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+fn respond_bytes(mut stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(body)?;
+    stream.flush()?;
+    Ok(())
+}
+
 fn handle(stream: TcpStream, shared: &Shared) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let req = read_request(&stream)?;
+    // Browsers joining a table: the guest page and its files need no token
+    // (the page reads it from its own address and sends it with every call).
+    if req.method == "GET" && !req.path.starts_with("/cl/") {
+        let path = match req.path.as_str() {
+            "/" | "/play" | "/play/" => "guest.html",
+            p => p.trim_start_matches('/'),
+        };
+        if path.contains("..") {
+            return respond(&stream, "404 Not Found", &json!({ "error": "Not found" }));
+        }
+        return match ASSETS.get().and_then(|a| a(path)) {
+            Some(bytes) => respond_bytes(&stream, "200 OK", mime(path), &bytes),
+            None => respond(&stream, "404 Not Found", &json!({ "error": "Not found" })),
+        };
+    }
     if req.query.get("t").map(String::as_str) != Some(shared.token.as_str()) {
         return respond(&stream, "403 Forbidden", &json!({ "error": "This game code has expired. Scan the table's QR code again." }));
     }

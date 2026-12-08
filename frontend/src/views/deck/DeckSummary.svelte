@@ -4,13 +4,48 @@ Manafold's deck page): the commander's card, the play styles, bracket,
 price, card count, cards per type and the mana curve. Read-only; every
 number comes from the deck and its analysis, nothing here changes the deck.
 -->
+<script lang="ts" module>
+  export interface WizardGoal {
+    id: string;
+    label: string;
+    value: number;
+    low: number;
+    high: number;
+    max: number;
+    hint?: string;
+  }
+</script>
+
 <script lang="ts">
-  import { app } from '../../lib/store.svelte';
+  import { app, go } from '../../lib/store.svelte';
   import type { Analysis, Deck } from '../../lib/types';
   import { entryImage, money } from '../../lib/util';
   import Identity from '../../components/Identity.svelte';
 
-  let { deck, analysis, count, total, fmt }: { deck: Deck; analysis: Analysis | null; count: number; total: number; fmt: string } = $props();
+
+  let {
+    deck,
+    analysis,
+    count,
+    total,
+    fmt,
+    goals = null,
+  }: { deck: Deck; analysis: Analysis | null; count: number; total: number; fmt: string; goals?: WizardGoal[] | null } = $props();
+
+  /** Goals the player moved (id → target); the deck doesn't change until they tune it. */
+  let targets = $state<Record<string, number>>({});
+  let moved = $derived(Object.keys(targets).length > 0);
+  const COLORS: Record<string, string> = { synergy: '#b48cf0', style: '#d8b45c', ramp: '#5fcf7a', draw: '#5fa8f0', removal: '#ef8a4f', wipes: '#ef6b4f' };
+
+  function tune() {
+    if (!goals) return;
+    const parts = goals
+      .filter((g) => targets[g.id] !== undefined && targets[g.id] !== g.value)
+      .map((g) => `${g.id === 'synergy' ? 'cards with high synergy with the commander' : g.id === 'style' ? `${g.label} cards` : g.label.toLowerCase()}: ${targets[g.id] > g.value ? 'more' : 'fewer'}, about ${targets[g.id]} (now ${g.value})`);
+    app.pendingAgentBrief = `Tune the deck to these goals, keeping the commander, play styles and bracket: ${parts.join('; ')}.`;
+    targets = {};
+    go({ page: 'deck', name: deck.name, tab: 'agent' });
+  }
 
   let commanders = $derived(deck.entries.filter((e) => e.zone === 'commander'));
   let lead = $derived(commanders[0]);
@@ -68,6 +103,35 @@ number comes from the deck and its analysis, nothing here changes the deck.
         <li class:zero={n === 0}><span>{t}</span><span class="num">{n}</span></li>
       {/each}
     </ul>
+
+    {#if goals?.length}
+      <div class="block wizard">
+        <div class="row"><b class="small">Deck Wizard</b><span class="spacer"></span><span class="small muted">goals · typical range</span></div>
+        {#each goals as g (g.id)}
+          {@const t = targets[g.id] ?? g.value}
+          <div class="goal" style:--c={COLORS[g.id] ?? 'var(--brass)'} title={g.hint ?? ''}>
+            <div class="row small">
+              <span class="gdot"></span><span class="glabel">{g.label}</span><span class="spacer"></span>
+              <b class="num" class:off={g.value < g.low || g.value > g.high}>{g.value}</b>
+              {#if targets[g.id] !== undefined && targets[g.id] !== g.value}<span class="num arrow">→ {targets[g.id]}</span>{/if}
+              <span class="muted num range">{g.low}–{g.high}</span>
+            </div>
+            <div class="track">
+              <span class="band" style:left="{(g.low / g.max) * 100}%" style:width="{((g.high - g.low) / g.max) * 100}%"></span>
+              <input type="range" min="0" max={g.max} value={t} aria-label="{g.label} goal" oninput={(e) => (targets = { ...targets, [g.id]: Number((e.target as HTMLInputElement).value) })} />
+            </div>
+          </div>
+        {/each}
+        {#if moved}
+          <div class="row">
+            <button class="btn ghost small" onclick={() => (targets = {})}>Reset</button>
+            <span class="spacer"></span>
+            <button class="btn primary small" onclick={tune}>Tune with the AI Agent</button>
+          </div>
+          <p class="small muted">Moving a goal doesn't change the deck; Tune writes the goals into the AI Agent's chat for you to send; it shows its changes before saving.</p>
+        {/if}
+      </div>
+    {/if}
 
     {#if curve.length}
       <div class="block">
@@ -227,5 +291,53 @@ number comes from the deck and its analysis, nothing here changes the deck.
   }
   .n {
     color: var(--muted);
+  }
+  .wizard {
+    display: grid;
+    gap: 0.55rem;
+  }
+  .goal {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .gdot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .glabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .off {
+    color: var(--brass-strong);
+  }
+  .arrow {
+    color: var(--c);
+  }
+  .range {
+    min-width: 3.2rem;
+    text-align: right;
+  }
+  .track {
+    position: relative;
+    height: 16px;
+  }
+  .band {
+    position: absolute;
+    top: 6px;
+    height: 4px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--c) 35%, transparent);
+  }
+  .track input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--c);
+    background: transparent;
   }
 </style>

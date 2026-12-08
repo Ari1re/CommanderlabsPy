@@ -34,6 +34,7 @@ Also like Moxfield:
     onchange,
     editing = $bindable(readEditing()),
     split = false,
+    synergy = {},
   }: {
     deck: Deck;
     onchange: (d: Deck) => void;
@@ -41,6 +42,8 @@ Also like Moxfield:
     editing?: boolean;
     /** Side by side with the search panel: no preview column of its own. */
     split?: boolean;
+    /** EDHREC synergy per card name (Deck Wizard), for "+N syn" and the Synergy sort. */
+    synergy?: Record<string, { synergy: number; inclusion: number }>;
   } = $props();
 
   // Cards (images, the default, like Manafold) or List; remembered, with Glow.
@@ -88,7 +91,10 @@ Also like Moxfield:
     if (id.length === 1) return GLOW[id[0]];
     return '#d8b45c';
   }
-  let sort = $state<'cmc' | 'name'>('cmc');
+  let sort = $state<'cmc' | 'name' | 'synergy'>('cmc');
+  function syn(e: Entry): number | undefined {
+    return synergy[e.name]?.synergy;
+  }
   let groupBy = $state<'type' | 'tag' | 'cmc' | 'color'>('type');
   /** Show only cards with this tag. */
   let tagFilter = $state<string | null>(null);
@@ -387,9 +393,11 @@ Also like Moxfield:
 
   function sorted(list: Entry[]) {
     return [...list].sort((a, b) =>
-      sort === 'cmc'
-        ? (a.card?.cmc ?? 99) - (b.card?.cmc ?? 99) || a.name.localeCompare(b.name)
-        : a.name.localeCompare(b.name),
+      sort === 'synergy'
+        ? (syn(b) ?? -999) - (syn(a) ?? -999) || a.name.localeCompare(b.name)
+        : sort === 'cmc'
+          ? (a.card?.cmc ?? 99) - (b.card?.cmc ?? 99) || a.name.localeCompare(b.name)
+          : a.name.localeCompare(b.name),
     );
   }
 
@@ -500,6 +508,7 @@ Also like Moxfield:
   <div class="segmented" role="group" aria-label="Sort">
     <button aria-pressed={sort === 'cmc'} onclick={() => (sort = 'cmc')}>Mana value</button>
     <button aria-pressed={sort === 'name'} onclick={() => (sort = 'name')}>Name</button>
+    {#if Object.keys(synergy).length}<button aria-pressed={sort === 'synergy'} onclick={() => (sort = 'synergy')}>Synergy</button>{/if}
   </div>
   <label class="group-by small">Group by
     <select class="input" bind:value={groupBy}>
@@ -667,6 +676,7 @@ Also like Moxfield:
                 </button>
                 <div class="tile-meta">
                   <span class="tile-name">{e.name}{#if e.card?.game_changer}<span class="gc" title="Game Changer"> ◆</span>{/if}</span>
+                  {#if syn(e) !== undefined}<span class="syn" class:neg={syn(e)! < 0} title="EDHREC synergy with your commander · in {synergy[e.name].inclusion}% of its decks">{syn(e)! > 0 ? '+' : ''}{syn(e)} syn</span>{/if}
                   {#if e.card && price(e.card, app.currency)}<span class="small muted num">{money(price(e.card, app.currency), app.currency)}</span>{/if}
                 </div>
                 {#if editing}
@@ -1071,6 +1081,19 @@ Also like Moxfield:
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .syn {
+    flex: none;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0 0.4rem;
+    border-radius: 99px;
+    color: #d9c6ff;
+    background: color-mix(in srgb, #a47fc9 30%, transparent);
+  }
+  .syn.neg {
+    color: var(--muted);
+    background: var(--line-soft);
   }
   .glow-toggle {
     display: inline-flex;
