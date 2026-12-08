@@ -3,30 +3,35 @@ Forge status and setup (core/src/forge.rs): where Forge and Java are, with
 Get Forge / Get Java buttons when it isn't found. Used by the Play page and
 a deck's Play & test tab.
 -->
-<script lang="ts" module>
-  export interface ForgeStatus {
-    ready: boolean;
-    jar: string | null;
-    java: string | null;
-    java_version: number | null;
-    user_dir: string;
-    message: string;
-    download_url: string;
-    java_url: string;
-  }
-</script>
-
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, openExternal } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
+  import { ensureForge, type ForgeStatus } from '../lib/forge';
+  import type { Job } from '../lib/api';
+  export type { ForgeStatus };
 
 
   let { status = $bindable(null), compact = false }: { status?: ForgeStatus | null; compact?: boolean } = $props();
   let forgePath = $state('');
   let javaPath = $state('');
   let error = $state<string | null>(null);
+  let job = $state<Job | null>(null);
+
+  /** Download whatever's missing (Java, Forge). */
+  export async function install() {
+    error = null;
+    job = { id: 0, kind: 'forge_install', subject: 'Forge', status: 'running', percent: 0, step: 'Starting', detail: '', log: [], result: null, error: null };
+    try {
+      status = await ensureForge((j) => (job = j));
+      await refresh();
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      job = null;
+    }
+  }
 
   onMount(refresh);
 
@@ -57,12 +62,19 @@ a deck's Play & test tab.
     {#if !status.ready}
       <p class="small dim">
         Games use <b>Forge</b>, a free, open-source Magic program with a full rules engine and AI players, as the rules
-        engine. Download Forge, unpack it, then put its folder below. Forge needs Java 17 or newer.
+        engine. Commander Lab installs it (and Java, if this computer doesn't have it) when you start your first game, about
+        350 MB. Already have Forge? Put its folder below.
       </p>
-      <div class="row">
-        <button class="btn primary" onclick={() => openExternal(status!.download_url)}><Icon name="external" size={15} /> Get Forge</button>
-        <button class="btn" onclick={() => openExternal(status!.java_url)}><Icon name="external" size={15} /> Get Java</button>
-      </div>
+      {#if job}
+        <div class="row"><b class="small">{job.step}</b><span class="spacer"></span><span class="small num">{job.percent}%</span></div>
+        <div class="progress"><i style:width="{job.percent}%"></i></div>
+        <p class="small muted">{job.detail}</p>
+      {:else}
+        <div class="row">
+          <button class="btn primary" onclick={install}><Icon name="download" size={15} /> Install now</button>
+          <button class="btn ghost small" onclick={() => openExternal(status!.download_url)}><Icon name="external" size={14} /> Forge's site</button>
+        </div>
+      {/if}
     {/if}
     <details open={!status.ready}>
       <summary class="small">Forge folder and Java</summary>
@@ -86,6 +98,9 @@ a deck's Play & test tab.
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .spacer {
+    flex: 1;
   }
   .field {
     display: grid;

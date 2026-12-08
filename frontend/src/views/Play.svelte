@@ -7,12 +7,13 @@ someone else is hosting.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, copyText, runJob, runtime } from '../lib/api';
+  import { api, copyText, runJob, runtime, type Job } from '../lib/api';
   import { app, go } from '../lib/store.svelte';
   import { BRACKETS } from '../lib/util';
   import { isTableLink, table } from '../lib/table.svelte';
+  import { ensureForge, type ForgeStatus } from '../lib/forge';
   import Icon from '../components/Icon.svelte';
-  import ForgeSetup, { type ForgeStatus } from '../components/ForgeSetup.svelte';
+  import ForgeSetup from '../components/ForgeSetup.svelte';
   import QrScanner from '../components/QrScanner.svelte';
   import TableView from './table/TableView.svelte';
 
@@ -30,6 +31,8 @@ someone else is hosting.
   let busy = $state(false);
   let building = $state(0);
   let error = $state<string | null>(null);
+  /** Forge/Java being installed before the first game. */
+  let installJob = $state<Job | null>(null);
   let joinLink = $state(app.pendingTable ?? '');
   let joinName = $state('');
   let joinDeck = $state('');
@@ -85,12 +88,18 @@ someone else is hosting.
     error = null;
     busy = true;
     try {
+      if (!status?.ready) {
+        installJob = { id: 0, kind: 'forge_install', subject: 'Forge', status: 'running', percent: 0, step: 'Installing Forge', detail: '', log: [], result: null, error: null };
+        status = await ensureForge((j) => (installJob = j));
+        installJob = null;
+      }
       const r = await api<{ warning: string | null }>('table_start');
       if (r.warning) app.toast(r.warning, 'info', 9000);
     } catch (err) {
       error = (err as Error).message;
     } finally {
       busy = false;
+      installJob = null;
     }
   }
 
@@ -190,10 +199,19 @@ someone else is hosting.
             <button class="btn" disabled={view.seats.length >= 6 || building > 0} onclick={() => { building++; runJob('table_generate', { bracket }, () => {}, 1500).catch((e) => (error = e.message)).finally(() => building--); }}>+ AI (generated)</button>
             {#if !view.online}<button class="btn" onclick={invite}><Icon name="link" size={15} /> Invite friends</button>{/if}
             <span class="spacer"></span>
-            <button class="btn primary" disabled={busy || building > 0 || !status?.ready || view.seats.some((s) => s.kind === 'open')} onclick={start}>
+            <button class="btn primary" disabled={busy || building > 0 || view.seats.some((s) => s.kind === 'open')} onclick={start}>
               <Icon name="play" size={15} /> Start game
             </button>
           </div>
+          {#if installJob}
+            <div class="install">
+              <div class="row"><b class="small">{installJob.step}</b><span class="spacer"></span><span class="small">{installJob.percent}%</span></div>
+              <div class="progress"><i style:width="{installJob.percent}%"></i></div>
+              <p class="small muted">{installJob.detail || 'Getting Forge (the rules engine) ready. Only the first game needs this.'}</p>
+            </div>
+          {:else if status && !status.ready}
+            <p class="small muted">Starting the game installs Forge (the rules engine){status.java_version && status.java_version >= 17 ? '' : ' and Java'} first, about 350 MB, once.</p>
+          {/if}
         {:else if !host && view.phase === 'lobby'}
           <p class="small muted">Waiting for the host to start the game.</p>
         {/if}
@@ -250,7 +268,7 @@ someone else is hosting.
                 </label>
               </div>
             </div>
-            <button class="btn primary" disabled={busy || !myDeck || !status?.ready} onclick={create}><Icon name="swords" size={15} /> Set up the table</button>
+            <button class="btn primary" disabled={busy || !myDeck} onclick={create}><Icon name="swords" size={15} /> Set up the table</button>
           </div>
         {/if}
       {:else}
@@ -343,6 +361,11 @@ someone else is hosting.
   }
   .seats li.me {
     border-color: var(--brass);
+  }
+  .install {
+    margin-top: 10px;
+    display: grid;
+    gap: 6px;
   }
   .invite {
     display: flex;

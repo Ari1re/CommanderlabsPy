@@ -565,3 +565,202 @@ Game Result: Game 3 ended in a Draw! Took 300000 ms.\n";
         assert_eq!(file_name("Yawgmoth: Prison / v2"), "Yawgmoth_ Prison _ v2.dck");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Automatic install: Forge and a Java runtime, downloaded into Commander
+// Lab's data folder when they're missing.
+// ---------------------------------------------------------------------------
+
+/// The Forge release Commander Lab installs (the bridge is built for it).
+pub const INSTALL_VERSION: &str = "2.0.16";
+
+fn forge_archive_url() -> String {
+    format!("https://github.com/Card-Forge/forge/releases/download/forge-{v}/forge-installer-{v}.tar.bz2", v = INSTALL_VERSION)
+}
+
+/// Adoptium's latest Java 21 runtime for this computer.
+fn java_archive_url() -> Option<String> {
+    let os = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        return None;
+    };
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else if cfg!(target_arch = "x86_64") { "x64" } else { return None };
+    Some(format!("https://api.adoptium.net/v3/binary/latest/21/ga/{os}/{arch}/jre/hotspot/normal/eclipse"))
+}
+
+/// What `install` set up: the Forge folder and Java to save in Settings
+/// (None = the existing one is fine).
+pub struct Installed {
+    pub forge_dir: Option<PathBuf>,
+    pub java: Option<String>,
+}
+
+/// Download and unpack whatever is missing: a Java 17+ runtime and Forge.
+/// `progress(percent, step, detail)`.
+pub fn install(forge_path: Option<&str>, java_path: Option<&str>, mut progress: impl FnMut(u16, &str, String)) -> Result<Installed> {
+    let root = crate::api::default_data_dir().join("forge");
+    std::fs::create_dir_all(&root)?;
+    let mut installed = Installed { forge_dir: None, java: None };
+
+    let jar = find_jar(forge_path);
+    let forge_dir = jar.as_ref().and_then(|j| j.parent().map(Path::to_path_buf));
+    let have_java = find_java(java_path, forge_dir.as_deref()).filter(|(_, v)| *v >= 17).is_some();
+
+    if !have_java {
+        let url = java_archive_url().ok_or_else(|| anyhow!("Commander Lab can't install Java on this kind of computer. Install Java 17 or newer yourself."))?;
+        let archive = root.join(if cfg!(windows) { "java-download.zip" } else { "java-download.tar.gz" });
+        download(&url, &archive, |done, total| {
+            progress(pct(done, total, 0, 15), "Installing Java", format!("Downloading Java 21: {}", sizes(done, total)))
+        })
+        .context("Couldn't download Java")?;
+        progress(15, "Installing Java", "Unpacking".into());
+        let dir = root.join("java");
+        let _ = std::fs::remove_dir_all(&dir);
+        unpack(&archive, &dir).context("Couldn't unpack Java")?;
+        let _ = std::fs::remove_file(&archive);
+        let exe = if cfg!(windows) { "java.exe" } else { "java" };
+        let java = find_file(&dir, |p| p.file_name().map(|n| n == exe).unwrap_or(false) && p.parent().map(|d| d.ends_with("bin")).unwrap_or(false), 5)
+            .ok_or_else(|| anyhow!("The Java download didn't contain java"))?;
+        let java = java.display().to_string();
+        if java_version(&java).map(|v| v < 17).unwrap_or(true) {
+            bail!("The downloaded Java doesn't run on this computer. Install Java 17 or newer yourself.");
+        }
+        installed.java = Some(java);
+    }
+
+    if jar.is_none() {
+        let archive = root.join("forge-download.tar.bz2");
+        download(&forge_archive_url(), &archive, |done, total| {
+            progress(pct(done, total, 18, 85), "Installing Forge", format!("Downloading Forge {INSTALL_VERSION}: {}", sizes(done, total)))
+        })
+        .context("Couldn't download Forge")?;
+        progress(86, "Installing Forge", "Unpacking (this takes a minute)".into());
+        let dir = root.join(format!("forge-{INSTALL_VERSION}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        unpack(&archive, &dir).context("Couldn't unpack Forge")?;
+        let _ = std::fs::remove_file(&archive);
+        let jar = find_file(&dir, |p| is_forge_jar(p), 3).ok_or_else(|| anyhow!("The Forge download didn't contain Forge"))?;
+        installed.forge_dir = jar.parent().map(Path::to_path_buf);
+    }
+    progress(100, "Ready", "Forge and Java are installed".into());
+    Ok(installed)
+}
+
+fn is_forge_jar(p: &Path) -> bool {
+    let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name.ends_with(".jar") && (name.starts_with("forge-gui-desktop") || name == "forge.jar")
+}
+
+fn pct(done: u64, total: u64, from: u16, to: u16) -> u16 {
+    if total == 0 {
+        return from;
+    }
+    from + ((done.min(total) as f64 / total as f64) * (to - from) as f64) as u16
+}
+
+fn sizes(done: u64, total: u64) -> String {
+    let mb = |b: u64| b as f64 / 1_048_576.0;
+    if total > 0 {
+        format!("{:.0} of {:.0} MB", mb(done), mb(total))
+    } else {
+        format!("{:.0} MB", mb(done))
+    }
+}
+
+/// Stream a download to `path` (via a .part file).
+fn download(url: &str, path: &Path, mut on: impl FnMut(u64, u64)) -> Result<()> {
+    use std::io::Read;
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .timeout(None)
+        .user_agent("CommanderLab")
+        .build()?;
+    let mut resp = client.get(url).send()?.error_for_status()?;
+    let total = resp.content_length().unwrap_or(0);
+    let part = path.with_extension("part");
+    let mut file = std::fs::File::create(&part)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut done = 0u64;
+    let mut last = std::time::Instant::now();
+    loop {
+        let n = resp.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut file, &buf[..n])?;
+        done += n as u64;
+        if last.elapsed().as_millis() > 300 {
+            last = std::time::Instant::now();
+            on(done, total);
+        }
+    }
+    drop(file);
+    if total > 0 && done < total {
+        bail!("The download stopped early ({}).", sizes(done, total));
+    }
+    std::fs::rename(&part, path)?;
+    on(done, total);
+    Ok(())
+}
+
+/// Unpack a .tar.gz/.tar.bz2/.zip with the system's tar (Windows 10+, macOS
+/// and Linux all have one that reads these).
+fn unpack(archive: &Path, into: &Path) -> Result<()> {
+    std::fs::create_dir_all(into)?;
+    let mut cmd = Command::new("tar");
+    cmd.arg("-xf").arg(archive).arg("-C").arg(into).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().context("Couldn't run tar")?;
+    if !out.status.success() {
+        bail!("tar: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
+/// The first file under `dir` (up to `depth` folders down) that matches.
+fn find_file(dir: &Path, matches: impl Fn(&Path) -> bool + Copy, depth: u32) -> Option<PathBuf> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in &entries {
+        if p.is_file() && matches(p) {
+            return Some(p.clone());
+        }
+    }
+    if depth == 0 {
+        return None;
+    }
+    entries.iter().filter(|p| p.is_dir()).find_map(|p| find_file(p, matches, depth - 1))
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+
+    #[test]
+    fn unpacks_and_finds_files() {
+        let tmp = std::env::temp_dir().join(format!("cl-forge-{}", std::process::id()));
+        let src = tmp.join("src/jdk-21-jre/bin");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("java"), "x").unwrap();
+        let archive = tmp.join("a.tar.gz");
+        let ok = Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(tmp.join("src")).arg(".").status().unwrap();
+        assert!(ok.success());
+        let out = tmp.join("out");
+        unpack(&archive, &out).unwrap();
+        let found = find_file(&out, |p| p.file_name().map(|n| n == "java").unwrap_or(false) && p.parent().map(|d| d.ends_with("bin")).unwrap_or(false), 5);
+        assert!(found.unwrap().ends_with("jdk-21-jre/bin/java"));
+        assert!(is_forge_jar(Path::new("/x/forge-gui-desktop-2.0.16-jar-with-dependencies.jar")));
+        assert!(!is_forge_jar(Path::new("/x/commanderlab-forge-bridge.jar")));
+        assert_eq!(pct(50, 100, 18, 85), 51);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

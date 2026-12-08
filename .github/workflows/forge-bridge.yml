@@ -44,6 +44,19 @@ jobs:
           JAR=$(ls ../forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar | head -1)
           python3 "$GITHUB_WORKSPACE/forge-bridge/test/drive.py" \
             java -Xmx3g -cp "$JAR:$GITHUB_WORKSPACE/forge-bridge/target/commanderlab-forge-bridge.jar" commanderlab.bridge.Bridge
+      - name: Check what the app downloads to install Forge and Java
+        continue-on-error: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          V=$(sed -n 's:.*<forge.version>\(.*\)</forge.version>.*:\1:p' forge-bridge/pom.xml)
+          # Same addresses as core/src/forge.rs (install).
+          for os in linux windows mac; do for arch in x64 aarch64; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -L -r 0-0 "https://api.adoptium.net/v3/binary/latest/21/ga/$os/$arch/jre/hotspot/normal/eclipse")
+            echo "Java 21 $os/$arch: $code"; [ "$code" = 200 ] || [ "$code" = 206 ] || [ "$os/$arch" = "windows/aarch64" ] || exit 1
+          done; done
+          curl -sL -o /tmp/forge.tar.bz2 "https://github.com/Card-Forge/forge/releases/download/forge-$V/forge-installer-$V.tar.bz2"
+          ls -la /tmp/forge.tar.bz2
+          tar -tf /tmp/forge.tar.bz2 | grep -E "forge-gui-desktop.*\.jar$|^[^/]*/?res/$" | head
+          tar -tf /tmp/forge.tar.bz2 | grep -qE "forge-gui-desktop.*jar-with-dependencies\.jar$"
       - uses: actions/upload-artifact@v4
         with:
           name: forge-bridge

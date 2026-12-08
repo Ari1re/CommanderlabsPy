@@ -16,8 +16,9 @@ Forge needs a computer with Java, so none of this runs on Android.
   import { api, copyText, openExternal, runJob, runtime, type Job } from '../../lib/api';
   import { app, go } from '../../lib/store.svelte';
   import { BRACKETS } from '../../lib/util';
+  import { ensureForge, type ForgeStatus } from '../../lib/forge';
   import Icon from '../../components/Icon.svelte';
-  import ForgeSetup, { type ForgeStatus } from '../../components/ForgeSetup.svelte';
+  import ForgeSetup from '../../components/ForgeSetup.svelte';
 
   let { name, bracket }: { name: string; bracket: number } = $props();
 
@@ -67,6 +68,7 @@ Forge needs a computer with Java, so none of this runs on Android.
     error = null;
     job = { id: 0, kind: 'forge_test', subject: name, status: 'running', percent: 0, step: 'Starting', detail: '', log: [], result: null, error: null };
     try {
+      if (!status?.ready) status = await ensureForge((j) => (job = j));
       const run = await runJob<Run>('forge_test', { name, opponents, generate, bracket: level, games }, (j) => (job = j), 1000);
       runs = [run, ...runs].slice(0, 10);
       if (run.generated.length) decks = [...decks, ...run.generated];
@@ -80,6 +82,9 @@ Forge needs a computer with Java, so none of this runs on Android.
   async function play() {
     error = null;
     try {
+      if (!status?.ready) {
+        status = await ensureForge((j) => (job = j)).finally(() => (job = null));
+      }
       played = await api('forge_play', { name, opponents });
     } catch (err) {
       error = (err as Error).message;
@@ -89,6 +94,9 @@ Forge needs a computer with Java, so none of this runs on Android.
   async function host() {
     error = null;
     try {
+      if (!status?.ready) {
+        status = await ensureForge((j) => (job = j)).finally(() => (job = null));
+      }
       lobby = await api('forge_lobby', { name, host: true });
     } catch (err) {
       error = (err as Error).message;
@@ -164,14 +172,14 @@ Forge needs a computer with Java, so none of this runs on Android.
             <select class="input" bind:value={games}>{#each [1, 3, 5, 10, 20] as n (n)}<option value={n}>{n}</option>{/each}</select>
           </label>
           <span class="spacer"></span>
-          <button class="btn primary" disabled={!status.ready || !!job || seats === 0} onclick={runTest}><Icon name="play" size={15} /> Run games</button>
+          <button class="btn primary" disabled={!!job || seats === 0} onclick={runTest}><Icon name="play" size={15} /> Run games</button>
         </div>
         <p class="small muted">A Commander game takes Forge a few minutes.</p>
       </div>
       <div class="panel">
         <h3>Play vs AI</h3>
         <p class="small dim">Puts this deck{opponents.length ? ' and the picked opponents' : ''} in Forge and opens it. Start a Commander game there and pick the decks named “CL - …” and “CL AI - …”.</p>
-        <button class="btn" disabled={!status.ready} onclick={play}><Icon name="swords" size={15} /> Open in Forge</button>
+        <button class="btn" disabled={!!job} onclick={play}><Icon name="swords" size={15} /> Open in Forge</button>
         {#if played}
           <p class="small ok-text">Added “{played.your_deck}”{played.opponents.length ? ` and ${played.opponents.length} opponents` : ''}. In Forge: Constructed → Commander, choose the decks, Start.</p>
         {/if}
@@ -180,7 +188,7 @@ Forge needs a computer with Java, so none of this runs on Android.
         <h3>Play online</h3>
         <p class="small dim">Forge's own lobby, on the same Wi-Fi or over the internet (the host forwards port 36743, or the router allows UPnP).</p>
         <div class="row wrap">
-          <button class="btn" disabled={!status.ready} onclick={host}>Host</button>
+          <button class="btn" disabled={!!job} onclick={host}>Host</button>
           <input class="input grow" bind:value={joinAddress} placeholder="Host address, e.g. 192.168.1.20:36743" />
           <button class="btn" disabled={!status.ready || !joinAddress.trim()} onclick={join}>Join</button>
         </div>

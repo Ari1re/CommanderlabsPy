@@ -588,6 +588,7 @@ impl Engine {
             "analyze" => self.analyze(&arg::<String>(a, "name")?),
             // Forge (forge.rs): real games with a full rules engine.
             "forge_status" => to_value(self.forge_status()),
+            "forge_install" => Ok(json!({ "job": self.start_forge_install()? })),
             "forge_test" => Ok(json!({ "job": self.start_forge_test(
                 arg(a, "name")?,
                 opt(a, "opponents").unwrap_or_default(),
@@ -1965,6 +1966,33 @@ impl Engine {
             settings.get("forge_path").and_then(Value::as_str),
             settings.get("forge_java").and_then(Value::as_str),
         )
+    }
+
+    /// Download and unpack whatever Forge needs that's missing (Java, Forge), then save where they are.
+    fn start_forge_install(self: &Arc<Self>) -> Result<u64> {
+        if self.platform == "android" {
+            bail!("Forge games run in the desktop app.");
+        }
+        let engine = self.clone();
+        Ok(self.jobs.spawn("forge_install", "Forge", move |job| {
+            let settings = read_settings();
+            let installed = crate::forge::install(
+                settings.get("forge_path").and_then(Value::as_str),
+                settings.get("forge_java").and_then(Value::as_str),
+                |p, step, detail| job.progress(p, step, detail),
+            )?;
+            let mut changes = serde_json::Map::new();
+            if let Some(dir) = &installed.forge_dir {
+                changes.insert("forge_path".into(), json!(dir.display().to_string()));
+            }
+            if let Some(java) = &installed.java {
+                changes.insert("forge_java".into(), json!(java));
+            }
+            if !changes.is_empty() {
+                engine.settings_set(&json!({ "settings": Value::Object(changes) }))?;
+            }
+            to_value(engine.forge_status())
+        }))
     }
 
     fn forge_status(&self) -> crate::forge::ForgeStatus {
