@@ -58,12 +58,50 @@ pub struct Host {
     shared: Arc<Shared>,
     port: u16,
     addrs: Vec<String>,
+    /// The router port opened with UPnP (removed again on drop).
+    upnp: Option<Upnp>,
+}
+
+/// A port the router opened for us.
+struct Upnp {
+    gateway: igd_next::Gateway,
+    port: u16,
+    external_ip: String,
+}
+
+/// Ask the router (UPnP) to forward `port` to this device, so players
+/// outside the home network can join without setting up port forwarding.
+/// Best effort: many routers have UPnP on, some don't, and mobile networks
+/// never do; then the link still works on the same Wi-Fi.
+fn open_router_port(port: u16, addrs: &[String]) -> Option<Upnp> {
+    use igd_next::{search_gateway, PortMappingProtocol, SearchOptions};
+    let local: std::net::Ipv4Addr = addrs.iter().find_map(|a| a.parse().ok())?;
+    let gateway = search_gateway(SearchOptions { timeout: Some(Duration::from_secs(3)), ..Default::default() }).ok()?;
+    let external_ip = gateway.get_external_ip().ok()?.to_string();
+    let internal = SocketAddr::new(IpAddr::V4(local), port);
+    // Two-hour lease, renewed by hosting again; removed when the table closes.
+    gateway.add_port(PortMappingProtocol::TCP, port, internal, 7200, "Commander Lab table").ok()?;
+    Some(Upnp { gateway, port, external_ip })
 }
 
 impl Host {
     /// Open the listener on the first free port and start answering.
     pub fn start() -> Result<Host> {
-        Self::start_on(local_addresses())
+        let mut host = Self::start_on(local_addresses())?;
+        if let Some(u) = open_router_port(host.port, &host.addrs) {
+            // Same-Wi-Fi addresses first (fastest), the internet address last.
+            if !host.addrs.contains(&u.external_ip) {
+                host.addrs.push(u.external_ip.clone());
+            }
+            host.upnp = Some(u);
+        }
+        Ok(host)
+    }
+
+    /// Whether friends outside this network can reach the table (the router
+    /// opened the port).
+    pub fn reachable_online(&self) -> bool {
+        self.upnp.is_some()
     }
 
     /// Start with the given addresses in the join link (tests use loopback).
@@ -98,7 +136,7 @@ impl Host {
                 }
             })
             .context("Could not start the table link")?;
-        Ok(Host { shared, port, addrs })
+        Ok(Host { shared, port, addrs, upnp: None })
     }
 
     /// What the host UI shows: the join link (for the QR code) and addresses.
@@ -111,6 +149,7 @@ impl Host {
         json!({
             "port": self.port,
             "addrs": self.addrs,
+            "internet": self.upnp.as_ref().map(|u| u.external_ip.clone()),
             "token": self.shared.token,
             "link": link_for(path, &self.addrs, self.port, &self.shared.token),
         })
@@ -169,6 +208,9 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
+        if let Some(u) = self.upnp.take() {
+            let _ = u.gateway.remove_port(igd_next::PortMappingProtocol::TCP, u.port);
+        }
         self.shared.stop.store(true, Ordering::Relaxed);
         self.shared.changed.notify_all();
         // Wake the accept loop so it sees `stop`.
@@ -375,17 +417,28 @@ fn read_reply(resp: reqwest::blocking::Response) -> Result<Value> {
 /// Find which of the link's addresses answers; returns "ip:port".
 pub fn connect(link: &str) -> Result<(String, String)> {
     let (hosts, port, token) = parse_link(link)?;
-    let http = client(Duration::from_secs(4))?;
+    // Try every address at once (same-Wi-Fi ones and, when the host's router
+    // opened the port, its internet address); the first that answers wins.
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
     for host in &hosts {
         let addr = format!("{host}:{port}");
-        if let Ok(resp) = http.get(url(&addr, "/cl/hello", &token, "")).send() {
-            if read_reply(resp).is_ok() {
-                return Ok((addr, token));
+        let token = token.clone();
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let Ok(http) = client(Duration::from_secs(5)) else { return };
+            if let Ok(resp) = http.get(url(&addr, "/cl/hello", &token, "")).send() {
+                if read_reply(resp).is_ok() {
+                    let _ = tx.send(addr);
+                }
             }
-        }
+        });
+    }
+    drop(tx);
+    if let Ok(addr) = rx.recv_timeout(Duration::from_secs(7)) {
+        return Ok((addr, token));
     }
     bail!(
-        "Couldn't reach the table's phone ({}). Both devices need to be on the same Wi-Fi (or this one on the table phone's hotspot), and the table must still be sharing.",
+        "Couldn't reach the table ({}). On the same Wi-Fi it works right away; over the internet the host's router has to allow it (UPnP), or the host forwards port {port}. The table must still be sharing.",
         hosts.join(", ")
     )
 }

@@ -37,10 +37,10 @@ Still different:
 
 | | Manafold | Commander Lab |
 |---|---|---|
-| Table | 3D, in the browser | 2D, in the app |
+| Table | 3D, in the browser | 3D since 0.53 (three.js), with a 2D option |
 | Rules engine | Manafold's own | Forge 2.0.16 running hidden (installed automatically on first game) |
 | Opponents | Bots fill seats | Forge AI, playing saved decks or freshly generated ones you can open afterwards |
-| Multiplayer | Lobby links over Manafold's servers, friends list, voice chat | Link / QR to the host's computer: same Wi-Fi works, internet needs a forwarded port; no friends list or voice |
+| Multiplayer | Lobby links over Manafold's servers, friends list, voice chat | Link / QR to the host's computer, no server: same Wi-Fi works, and since 0.53 the internet works too when the host's router allows UPnP (port opened automatically); otherwise forward the port. No friends list or voice |
 | Undo | Yes | Yes (Forge's undo) |
 | Who can host | Anyone in a browser | The desktop app (Forge needs Java); phones join |
 | Draft | Commander Draft (beta) | — |

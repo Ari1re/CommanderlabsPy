@@ -135,7 +135,7 @@ export interface TableView {
   notes: string[];
   result: { winner: string | null; draw: boolean; turns: number } | null;
   error: string | null;
-  online?: { link: string; addresses: string[]; port: number; qr: string | null };
+  online?: { link: string; addresses: string[]; port: number; qr: string | null; internet?: string | null };
   closed?: boolean;
 }
 

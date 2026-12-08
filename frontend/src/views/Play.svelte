@@ -220,7 +220,8 @@ someone else is hosting.
           <div class="invite">
             {#if view.online.qr}<div class="qr">{@html view.online.qr}</div>{/if}
             <div>
-              <p class="small">Friends with Commander Lab scan this or open the link, then pick their deck. Same Wi-Fi works right away; over the internet, forward port {view.online.port} on your router and give them your public address.</p>
+              <p class="small">Friends with Commander Lab scan this or open the link, then pick their deck.
+                {#if view.online.internet}<b>Friends anywhere can join with this link:</b> your router opened the table to the internet ({view.online.internet}) and closes it again when you close the table.{:else}Same Wi-Fi works right away. Your router didn't open the table to the internet (UPnP is off or not supported), so for friends elsewhere turn on UPnP in the router, or forward port {view.online.port} to this computer.{/if}</p>
               <div class="row"><code class="link">{view.online.link}</code><button class="btn tiny" onclick={() => copyText(view.online!.link)}><Icon name="copy" size={13} /></button></div>
             </div>
           </div>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.53.0
+
+- **The game table is 3D now, like Manafold's.** Every player's battlefield lies on a round felt table around you: creatures toward the middle, lands toward each player, the commander, library (as tall as it is) and graveyard beside them. Cards are real card faces that tap sideways, lift when you point at them and glide when they move. Drag to turn the view, scroll or pinch to zoom.
+  - It plays exactly like the 2D table, with Forge still running every rule: click a card to play, activate or target it, click a player's nameplate to target them, right-click or long-press to read a card. Selectable cards glow gold, targets red, attackers red, chosen cards green.
+  - Each nameplate shows life, poison, commander damage, hand and library counts, and opens the graveyard and exile. Power/toughness, counters and damage sit on the cards.
+  - Your hand is fanned along the bottom and cards rise as you point at them. The phase bar and the stack float above the table.
+  - **3D / 2D** switch at the top right; the choice is remembered. Devices without 3D graphics keep the 2D table.
+- **Friends anywhere can join, without port forwarding.** When you share a table, Commander Lab asks your router to open the table's port (UPnP) and puts your internet address in the link and QR code, then closes the port again when the table closes. Joining tries every address at once, so friends on your Wi-Fi and friends elsewhere both connect. If the router has UPnP off, the page says so and same-Wi-Fi play works as before.
+
 ## 0.52.0
 
 - **Deck Wizard: Manafold-style goal sliders.** Six sliders (Synergy, Theme, Ramp, Card draw, Removal, Board wipes) in the deck's summary column, on its own **Deck Wizard** tab, and in the editor's side panel. Move one and every card is re-scored and the wizard lists swaps, each with the reason ("more ramp (13/15), synergy +40 vs +2"). Tick the ones you want and **Apply**: they're saved as one version (History undoes it), and cut cards go to the sideboard.

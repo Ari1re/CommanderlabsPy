@@ -137,6 +137,7 @@ impl Table {
                 "link": info["link"],
                 "addresses": info["addrs"],
                 "port": info["port"],
+                "internet": info["internet"],
                 "qr": crate::share::qr_svg(info["link"].as_str().unwrap_or_default()).ok(),
             });
         }
