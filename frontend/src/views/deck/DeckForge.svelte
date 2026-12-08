@@ -9,7 +9,7 @@ open-source MTG program with a full rules engine and AI players.
 - Play vs AI: puts this deck and the opponents in Forge's deck folder and
   opens Forge to play them yourself.
 - Online: Forge's own lobby (host or join, Wi-Fi or internet).
-Forge needs a computer with Java, so none of this runs on Android.
+Forge needs a computer with Java, so none of this runs on phones (Android, iPhone).
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -49,7 +49,7 @@ Forge needs a computer with Java, so none of this runs on Android.
 
   onMount(async () => {
     level = bracket;
-    if (runtime.isAndroid) return;
+    if (runtime.isMobile) return;
     try {
       decks = (await api<{ name: string }[]>('list_decks')).map((d) => d.name).filter((n) => n !== name);
       runs = await api<Run[]>('forge_tests', { name });
@@ -124,7 +124,7 @@ Forge needs a computer with Java, so none of this runs on Android.
 </script>
 
 <div class="forge">
-  {#if runtime.isAndroid}
+  {#if runtime.isMobile}
     <div class="panel">
       <h3>Play and test in Forge</h3>
       <p class="dim">
@@ -135,7 +135,7 @@ Forge needs a computer with Java, so none of this runs on Android.
   {:else}
     <ForgeSetup bind:status />
   {/if}
-  {#if !runtime.isAndroid && status}
+  {#if !runtime.isMobile && status}
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="panel">

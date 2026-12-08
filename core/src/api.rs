@@ -316,6 +316,12 @@ pub fn card_kind(type_line: &str) -> &'static str {
 impl Engine {
     /// Create the engine with `root` as the data directory (decks, card
     /// database, exports, settings).
+    /// Phones (Android and iPhone): no Forge/Java, no MPC Autofill browser,
+    /// decks kept in the app's own storage.
+    pub fn is_mobile(&self) -> bool {
+        matches!(self.platform.as_str(), "android" | "ios")
+    }
+
     pub fn new(root: impl Into<PathBuf>, platform: &str) -> Result<Arc<Self>> {
         let root = root.into();
         fs::create_dir_all(&root).with_context(|| format!("Could not create {}", root.display()))?;
@@ -598,7 +604,7 @@ impl Engine {
             "forge_status" => to_value(self.forge_status()),
             "forge_install" => Ok(json!({ "job": self.start_forge_install(opt(a, "update").unwrap_or(false))? })),
             "forge_update_check" => {
-                if self.platform == "android" {
+                if self.is_mobile() {
                     return Ok(Value::Null);
                 }
                 let settings = read_settings();
@@ -772,7 +778,7 @@ impl Engine {
             "mpc_select" => self.mpc_select(&arg::<String>(a, "name")?, arg(a, "index")?, opt(a, "back").unwrap_or(false), arg(a, "selected")?),
             "mpc_export" => Ok(json!({ "job": self.start_mpc_export(arg(a, "name")?) })),
             "mpc_autofill_status" => Ok(json!({
-                "supported": crate::mpc_autofill::supported() && self.platform != "android",
+                "supported": crate::mpc_autofill::supported() && !self.is_mobile(),
                 "installed": crate::mpc_autofill::installed_executable().is_some(),
                 "version": crate::mpc_autofill::TOOL_VERSION,
                 "sites": crate::mpc_autofill::SITES,
@@ -1991,7 +1997,7 @@ impl Engine {
 
     /// Download and unpack whatever Forge needs that's missing (Java, Forge), then save where they are.
     fn start_forge_install(self: &Arc<Self>, update: bool) -> Result<u64> {
-        if self.platform == "android" {
+        if self.is_mobile() {
             bail!("Forge games run in the desktop app.");
         }
         let engine = self.clone();
@@ -2023,7 +2029,7 @@ impl Engine {
     }
 
     fn forge_ready(&self) -> Result<crate::forge::ForgeSetup> {
-        if self.platform == "android" {
+        if self.is_mobile() {
             bail!("Forge games run in the desktop app (Forge needs Java, which phones don't have).");
         }
         self.forge_setup().map_err(|s| anyhow!(s.message))
@@ -2629,7 +2635,7 @@ impl Engine {
         let file = format!("{}.json", safe_deck_filename(name));
         let path = PathBuf::from(EXPORTS_DIR).join(format!("{}.tts.json", safe_deck_filename(name)));
         fs::write(&path, &text)?;
-        let installed = if self.platform == "android" {
+        let installed = if self.is_mobile() {
             None
         } else {
             crate::tts::saved_objects_dir().and_then(|dir| {
@@ -2902,7 +2908,7 @@ impl Engine {
     fn start_mpc_autofill(self: &Arc<Self>, name: String) -> u64 {
         let engine = self.clone();
         self.jobs.spawn("mpc_autofill", &name.clone(), move |job| {
-            if engine.platform == "android" || !crate::mpc_autofill::supported() {
+            if engine.is_mobile() || !crate::mpc_autofill::supported() {
                 bail!("MPC Autofill runs on Windows, Linux and macOS. Export the order here and run it on a computer.");
             }
             job.progress(5, "Preparing the order", "");
@@ -3009,7 +3015,7 @@ impl Engine {
             "loaded": crate::local_llm::loaded_model(),
             // Android has no llama.cpp or Ollama server; it needs the engine
             // compiled into the app (or an online API).
-            "available": built_in || self.platform != "android",
+            "available": built_in || !self.is_mobile(),
             "built_in": built_in,
             "uses_built_in": config.uses_built_in(),
             "models": models,
@@ -3072,7 +3078,7 @@ impl Engine {
         }
         let engine = self.clone();
         self.jobs.spawn("ai_start", "", move |job| {
-            if engine.platform == "android" && !crate::local_llm::available() {
+            if engine.is_mobile() && !crate::local_llm::available() {
                 bail!("The local AI model isn't available on Android.");
             }
             job.progress(10, "Starting AI backend", "Loading the model into memory.");
@@ -3267,7 +3273,7 @@ impl Engine {
                     };
                     let how = if crate::local_llm::available() {
                         "download and start an AI model in Settings → AI model"
-                    } else if engine.platform == "android" {
+                    } else if engine.is_mobile() {
                         "add an online AI key in Settings → AI model"
                     } else {
                         "start an AI model in Settings → AI model"

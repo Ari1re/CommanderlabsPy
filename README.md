@@ -8,13 +8,14 @@ Commander Lab is an all-in-one app for Magic: The Gathering **Commander** decks,
 
 Then edit it, choose printings, see what to add, find combos, learn how to pilot it, and go back to any earlier version.
 
-It runs on Windows, Linux (NixOS included) and Android. Your decks stay on your own device.
+It runs on Windows, Linux (NixOS included), Android and iPhone. Your decks stay on your own device.
 
 - [Install and run](#install-and-run)
   - [Windows](#windows)
   - [Linux](#linux)
   - [NixOS](#nixos)
   - [Android](#android)
+  - [iPhone](#iphone)
   - [Build from source](#build-from-source)
 - [First launch](#first-launch)
 - [What you can do](#what-you-can-do)
@@ -33,6 +34,7 @@ Download the latest build from the [Releases](../../releases) page. Every update
 | Linux, any distro | `CommanderLab-linux-x86_64.sh` |
 | NixOS | `CommanderLab-linux-x86_64.sh` (see [NixOS](#nixos)) |
 | Android 7+ | `CommanderLab-android.apk` |
+| iPhone (iOS 14+) | `CommanderLab-ios-unsigned.ipa` (see [iPhone](#iphone)) |
 
 ### Windows
 
@@ -84,6 +86,18 @@ The browser edition and the desktop app share the same decks. If the window come
 2. Allow installs from this source if Android asks, then tap **Install**.
 
 New builds install over the old one without losing your decks. Everything works on Android except running a local AI model (the AI Agent's simulations still run).
+
+### iPhone
+
+Commander Lab isn't on the App Store, so you install the `.ipa` yourself with a sideloading app and your Apple ID:
+
+1. Install **AltStore** or **SideStore** on your iPhone (or use **Sideloadly** on a Windows or Mac computer with the iPhone plugged in), following its own setup.
+2. Download `CommanderLab-ios-unsigned.ipa` from the Releases page and open it with that app (AltStore/SideStore: **My Apps → +**).
+3. Turn on **Developer Mode** if iOS asks (Settings → Privacy & Security), then open Commander Lab.
+
+With a free Apple ID the install lasts 7 days; AltStore and SideStore refresh it for you in the background, and you can have up to 3 sideloaded apps. Your decks are kept when you refresh or update.
+
+On iPhone you can build, edit, analyze and share decks, scan QR codes and cards, track life, and join game tables hosted on a computer. Hosting a game and deck test games need Forge, which runs on a computer, and the built-in AI model isn't available (connect an online AI under **Settings → AI model**).
 
 ### Build from source
 
@@ -357,6 +371,7 @@ When a new build is published, Commander Lab shows an **Update** button (in the 
 - **Linux** `.sh` install (NixOS included), AppImage, or the browser-edition binary: replaces itself and restarts.
 - **Linux `.deb`**: downloads the new package and installs it (your system asks for your password), then restarts.
 - **Built from source** with `./run-linux.sh`: compares your checkout with GitHub, then **Update and rebuild** pulls the new code, rebuilds (a few minutes, with progress shown) and restarts.
+- **iPhone**: the update button downloads the new `.ipa`; install it with the same sideloading app you used before (your decks are kept).
 - **Android**: downloads the new APK inside the app and opens Android's installer. Tap **Install**; Android updates the app in place and keeps your decks. The first time, Android asks you to allow Commander Lab to install apps; turn it on and come back, and the installer opens.
 
 ### Settings
@@ -383,6 +398,7 @@ Pick a **theme**: Dark, Light, Match system, **Vaporwave**, or one of the ten **
 | Windows | `%APPDATA%\CommanderLab` |
 | Linux / NixOS | `~/.local/share/commander-lab` |
 | Android | the app's private storage |
+| iPhone | the app's private storage (exported files show in the Files app under Commander Lab) |
 
 Inside it are:
 - `decks/`: your decklists as plain `.txt` files, plus each deck's version history in `decks/.versions`

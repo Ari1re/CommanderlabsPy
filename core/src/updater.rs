@@ -215,6 +215,7 @@ fn detect(platform: &str) -> Install {
 fn asset_for(platform: &str, install: &Install) -> &'static str {
     match (platform, install) {
         ("android", _) => "CommanderLab-android.apk",
+        ("ios", _) => "CommanderLab-ios-unsigned.ipa",
         (_, Install::WindowsInstaller) => "CommanderLab-windows-x86_64-setup.exe",
         (_, Install::WindowsPortable(_)) => "CommanderLab-windows-x86_64-portable.exe",
         (_, Install::LinuxScript { .. }) => "CommanderLab-linux-x86_64.sh",
@@ -288,6 +289,10 @@ fn check_release(platform: &str, install: &Install) -> Result<UpdateInfo> {
         Install::LinuxAppImage(_) => ("auto", "Replaces this AppImage with the new version and reopens it."),
         Install::LinuxBinary(_) => ("auto", "Replaces this program with the new version and restarts it."),
         Install::Deb(_) => ("auto", "Downloads the new package and installs it (your system asks for your password), then reopens Commander Lab."),
+        Install::Manual if platform == "ios" => (
+            "download",
+            "Downloads the new .ipa. Install it with the same app you sideloaded Commander Lab with (AltStore, SideStore or Sideloadly); your decks are kept.",
+        ),
         Install::Source { .. } | Install::Manual => ("download", "Downloads the new version for you to install (this copy can't replace itself)."),
     };
 
@@ -785,6 +790,7 @@ mod tests {
     #[test]
     fn android_downloads_the_apk() {
         assert_eq!(asset_for("android", &Install::Manual), "CommanderLab-android.apk");
+        assert_eq!(asset_for("ios", &Install::Manual), "CommanderLab-ios-unsigned.ipa");
         assert_eq!(asset_for("desktop", &Install::WindowsInstaller), "CommanderLab-windows-x86_64-setup.exe");
         assert_eq!(
             asset_for("web", &Install::LinuxScript { app_dir: PathBuf::new(), web: true }),

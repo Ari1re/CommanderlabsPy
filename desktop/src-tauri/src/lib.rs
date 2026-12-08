@@ -32,9 +32,17 @@ fn take_deep_links(links: State<'_, PendingLinks>) -> Vec<String> {
 /// Android: open the system installer for a downloaded update APK.
 #[tauri::command]
 async fn install_apk(app: tauri::AppHandle, path: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || tauri_plugin_apk_installer::install(&app, &path))
-        .await
-        .map_err(|e| e.to_string())?
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(move || tauri_plugin_apk_installer::install(&app, &path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path);
+        Err("Installing an APK only works on Android.".into())
+    }
 }
 
 /// App start-up (desktop `main` and the Android entry point). It registers
@@ -45,11 +53,13 @@ async fn install_apk(app: tauri::AppHandle, path: String) -> Result<Value, Strin
 pub fn run() {
     #[cfg(target_os = "linux")]
     linux_graphics();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Opens web links and update downloads in the system browser / installer.
-        .plugin(tauri_plugin_opener::init())
-        // Android updates: hands the downloaded APK to the package installer.
-        .plugin(tauri_plugin_apk_installer::init())
+        .plugin(tauri_plugin_opener::init());
+    // Android updates: hands the downloaded APK to the package installer.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_apk_installer::init());
+    builder
         // Scanning a share QR with the phone camera opens
         // commanderlab://deck/CLD2.… here (see core/src/share.rs).
         .plugin(tauri_plugin_deep_link::init())
@@ -64,9 +74,15 @@ pub fn run() {
                 handle.state::<PendingLinks>().0.lock().unwrap().extend(event.urls().iter().map(|u| u.to_string()));
                 let _ = handle.emit("deep-link", ());
             });
-            let platform = if cfg!(target_os = "android") { "android" } else { "desktop" };
+            let platform = if cfg!(target_os = "android") {
+                "android"
+            } else if cfg!(target_os = "ios") {
+                "ios"
+            } else {
+                "desktop"
+            };
             // Desktop keeps using the same folder as the browser edition so
-            // both see the same decks; Android uses the app's private storage.
+            // both see the same decks; phones use the app's private storage.
             let data = if cfg!(mobile) { app.path().app_data_dir()? } else { default_data_dir() };
             let engine = Engine::new(data, platform).map_err(|e| e.to_string())?;
             app.manage(engine);

@@ -2,7 +2,7 @@
 name = "commander-lab"
 version.workspace = true
 edition = "2021"
-description = "Commander Lab desktop and Android app"
+description = "Commander Lab desktop, Android and iPhone app"
 
 [lib]
 name = "commander_lab_app"
@@ -16,10 +16,19 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-commander-lab-core = { path = "../../core", features = ["local-llm"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 # Opens commanderlab:// links (share QR codes) in the app.
 tauri-plugin-deep-link = "2"
-tauri-plugin-apk-installer = { path = "../plugins/apk-installer" }
 serde_json = "1"
+
+# The built-in AI engine (llama.cpp) everywhere but iPhone, where it isn't
+# built (an iPhone uses an AI model on your network or none).
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+commander-lab-core = { path = "../../core", features = ["local-llm"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+commander-lab-core = { path = "../../core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-apk-installer = { path = "../plugins/apk-installer" }

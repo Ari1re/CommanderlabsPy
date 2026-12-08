@@ -1,6 +1,6 @@
 name: Build Commander Lab
 
-# Every push builds Windows, Linux and Android and publishes a GitHub release
+# Every push builds Windows, Linux, Android and iPhone and publishes a GitHub release
 # (pushes to main and version tags). Pull requests build and test only.
 on:
   push:
@@ -297,9 +297,94 @@ jobs:
   forge-bridge:
     uses: ./.github/workflows/forge-bridge.yml
 
+  # iPhone: an unsigned .ipa for sideloading (AltStore, SideStore or
+  # Sideloadly sign it with the user's own free Apple ID). Built on a Mac
+  # runner with Xcode; signing is switched off because there is no paid
+  # Apple Developer account. A failed iPhone build doesn't hold up the
+  # release for the other platforms.
+  ios:
+    needs: [meta, frontend, test]
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: frontend-dist, path: frontend/dist }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with: { key: ios }
+      - name: Set app version
+        run: |
+          node -e "const f='desktop/src-tauri/tauri.conf.json';const c=require('./'+f);c.version='${{ needs.meta.outputs.app_version }}';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+      - run: npm ci
+        working-directory: desktop
+      - name: Generate the Xcode project
+        working-directory: desktop
+        run: npm run tauri -- ios init --ci
+      - name: iPhone permissions
+        working-directory: desktop/src-tauri/gen/apple
+        run: |
+          PLIST=$(ls */Info.plist | grep -i ios | head -1)
+          echo "Info.plist: $PLIST"
+          pb() { /usr/libexec/PlistBuddy -c "$1" "$PLIST"; }
+          # Camera: scanning deck QR codes and cards.
+          pb "Delete :NSCameraUsageDescription" 2>/dev/null || true
+          pb "Add :NSCameraUsageDescription string Commander Lab uses the camera to scan deck QR codes and cards."
+          # Local network: joining game tables hosted on your Wi-Fi.
+          pb "Delete :NSLocalNetworkUsageDescription" 2>/dev/null || true
+          pb "Add :NSLocalNetworkUsageDescription string Commander Lab connects to game tables hosted on your network."
+          # Tables are reached over plain http at the host's address (LAN or,
+          # with UPnP, the internet); the table itself checks a secret token.
+          pb "Delete :NSAppTransportSecurity" 2>/dev/null || true
+          pb "Add :NSAppTransportSecurity dict"
+          pb "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
+          pb "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true"
+          # Exported decks show up in the Files app.
+          pb "Delete :UIFileSharingEnabled" 2>/dev/null || true
+          pb "Add :UIFileSharingEnabled bool true"
+          pb "Delete :LSSupportsOpeningDocumentsInPlace" 2>/dev/null || true
+          pb "Add :LSSupportsOpeningDocumentsInPlace bool true"
+          plutil -lint "$PLIST"
+      - name: Build the app (unsigned)
+        working-directory: desktop/src-tauri/gen/apple
+        run: |
+          PROJ=$(ls -d *.xcodeproj | head -1)
+          SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c "import json,sys;print([s for s in json.load(sys.stdin)['project']['schemes'] if s.endswith('_iOS')][0])")
+          echo "Project $PROJ, scheme $SCHEME"
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | tail -n 60
+          grep -q "BUILD SUCCEEDED" build.log || { echo "::error title=iPhone build failed::$(grep -E 'error' build.log | tail -n 30 | tr '\n' '|' | cut -c1-3500)"; exit 1; }
+      - name: Package the .ipa
+        working-directory: desktop/src-tauri/gen/apple
+        run: |
+          APP=$(find build/Build/Products -maxdepth 2 -name '*.app' -type d | head -1)
+          echo "App: $APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          zip -qry "$GITHUB_WORKSPACE/dist/CommanderLab-ios-unsigned.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ios
+          path: dist/CommanderLab-ios-unsigned.ipa
+          if-no-files-found: error
+
   release:
-    if: needs.meta.outputs.release == 'true'
-    needs: [meta, desktop, linux-installer, android, forge-bridge]
+    # Releases even when the iPhone build failed; every other build must pass.
+    if: >-
+      !cancelled() && needs.meta.outputs.release == 'true' &&
+      needs.desktop.result == 'success' && needs.linux-installer.result == 'success' &&
+      needs.android.result == 'success' && needs.forge-bridge.result == 'success'
+    needs: [meta, desktop, linux-installer, android, ios, forge-bridge]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -321,6 +406,7 @@ jobs:
           | Linux desktop app, any distro incl. NixOS | `CommanderLab-linux-x86_64.sh` → `sh CommanderLab-linux-x86_64.sh` |
           | Linux packages | `.AppImage`, `.deb`, or `CommanderLab-web-linux-x86_64` (browser edition) |
           | Android 7+ | `CommanderLab-android.apk` |
+          | iPhone (iOS 14+) | `CommanderLab-ios-unsigned.ipa`: install with AltStore, SideStore or Sideloadly and your Apple ID (free Apple IDs re-sign every 7 days) |
 
           Already installed? Commander Lab shows an update button when a new build is out.
           EOF
@@ -335,6 +421,8 @@ jobs:
           cp dl/desktop-windows/* dl/linux-installer/* dl/android/* dist/
           cp dl/desktop-linux/*.AppImage dl/desktop-linux/*.deb dist/
           cp dl/forge-bridge/*.jar dist/
+          # The iPhone build may have failed (it doesn't block the release).
+          cp dl/ios/*.ipa dist/ 2>/dev/null || echo "No iPhone build this time."
           # Which Forge release this bridge is built and tested for: the app
           # reads it to offer "Update Forge" without needing an app update.
           V=$(sed -n 's:.*<forge.version>\(.*\)</forge.version>.*:\1:p' forge-bridge/pom.xml)

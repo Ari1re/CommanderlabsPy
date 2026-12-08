@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.56.0
+
+- **iPhone build.** Every release now includes `CommanderLab-ios-unsigned.ipa`. Install it with AltStore, SideStore or Sideloadly and your Apple ID (free Apple IDs re-sign every 7 days; AltStore and SideStore do it in the background). See the README's iPhone section.
+  - It's the full app, like on Android: build, edit, analyze and share decks, scan QR codes and cards, track life, and join game tables hosted on a computer. Hosting and deck test games need Forge on a computer, and the built-in AI model isn't included (an online AI works).
+  - The update button downloads the new `.ipa` for your sideloading app to install; decks are kept.
+
 ## 0.55.0
 
 - **The Build screen gets Manafold's Deck Wizard.**

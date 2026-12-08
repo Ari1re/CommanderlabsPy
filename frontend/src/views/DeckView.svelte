@@ -583,7 +583,7 @@ Things to work on:
     </div>
     {#snippet footer()}
       {#if exportTarget === 'tts'}
-        {#if tts && (!runtime.isTauri || runtime.isAndroid)}
+        {#if tts && (!runtime.isTauri || runtime.isMobile)}
           <button class="btn primary" onclick={() => download(tts!.file_name, tts!.json, 'application/json')}><Icon name="download" size={16} /> Download {tts.file_name}</button>
         {/if}
       {:else}

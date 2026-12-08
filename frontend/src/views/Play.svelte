@@ -46,7 +46,7 @@ someone else is hosting.
 
   /** Install Forge (and Java) if missing, or update it; one at a time. */
   function prepareForge(upgrade = false): Promise<void> {
-    if (runtime.isAndroid) return Promise.resolve();
+    if (runtime.isMobile) return Promise.resolve();
     if (installing) return installing;
     installError = null;
     installJob = {
@@ -72,7 +72,7 @@ someone else is hosting.
   // Going to host a table gets Forge ready right away, so the download is
   // done (or under way) by the time the table is set up.
   $effect(() => {
-    if (mode === 'host' && !runtime.isAndroid && status && !status.ready && !installJob && !installing && !installError) {
+    if (mode === 'host' && !runtime.isMobile && status && !status.ready && !installJob && !installing && !installError) {
       prepareForge().catch(() => {});
     }
   });
@@ -92,7 +92,7 @@ someone else is hosting.
     }
     app.pendingTable = null;
     await table.resume();
-    if (!runtime.isAndroid) {
+    if (!runtime.isMobile) {
       if (!status) status = await api<ForgeStatus>('forge_status').catch(() => null);
       update = await checkForgeUpdate();
     }
@@ -284,7 +284,7 @@ someone else is hosting.
         {/if}
       </div>
     {:else}
-      {#if !runtime.isAndroid}
+      {#if !runtime.isMobile}
         {#if !installJob}<ForgeSetup bind:status compact />{/if}
         {#if mode === 'host'}{@render forgeNotes()}{/if}
       {/if}
@@ -295,7 +295,7 @@ someone else is hosting.
       </div>
 
       {#if mode === 'host'}
-        {#if runtime.isAndroid}
+        {#if runtime.isMobile}
           <div class="panel"><p class="dim">Hosting runs Forge, which needs a computer. On a phone, join a table hosted on Commander Lab for desktop.</p></div>
         {:else}
           <div class="panel form">

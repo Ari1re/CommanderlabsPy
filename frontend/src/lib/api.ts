@@ -19,9 +19,16 @@ async function getInvoke(): Promise<Invoke | null> {
   return tauriInvoke;
 }
 
+const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+const isAndroid = /android/i.test(ua);
+const isIOS = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+
 export const runtime = {
   isTauri,
-  isAndroid: typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent),
+  isAndroid,
+  isIOS,
+  /** A phone app or phone browser: joins tables, can't host Forge. */
+  isMobile: isAndroid || isIOS,
 };
 
 export class ApiError extends Error {}
