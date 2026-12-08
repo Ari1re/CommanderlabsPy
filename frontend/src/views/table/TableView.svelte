@@ -40,6 +40,28 @@ state and sends clicks: a card, a player, a stack item, OK/Cancel, Undo.
   let activeName = $derived(game.players.find((p) => p.id === game.active)?.name ?? '');
   let myTurn = $derived(game.active === me?.id);
 
+  // 3D table (like Manafold's) or the flat 2D one; remembered.
+  const MODE_KEY = 'cl.tableMode';
+  let mode = $state<'3d' | '2d'>(readMode());
+  function readMode(): '3d' | '2d' {
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      if (m === '2d' || m === '3d') return m;
+    } catch {
+      /* default */
+    }
+    return '3d';
+  }
+  function setMode(m: '3d' | '2d') {
+    mode = m;
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* this visit only */
+    }
+  }
+  const Table3D = import('./Table3D.svelte');
+
   const STOPS_KEY = 'cl.tableStops';
   let stops = $state<{ own: string[]; others: string[] }>(loadStops());
   function loadStops() {
@@ -161,10 +183,34 @@ state and sends clicks: a card, a player, a stack item, OK/Cancel, Undo.
   </section>
 {/snippet}
 
-<div class="table">
+<div class="table" class:three={mode === '3d'}>
+  <div class="mode segmented" role="group" aria-label="Table view">
+    <button aria-pressed={mode === '3d'} onclick={() => setMode('3d')}>3D</button>
+    <button aria-pressed={mode === '2d'} onclick={() => setMode('2d')}>2D</button>
+  </div>
+  {#if mode === '3d'}
+    <div class="stage">
+      {#await Table3D then mod}
+        <mod.default
+          {game}
+          {selectable}
+          {chosen}
+          {actionable}
+          {targets}
+          oncard={clickCard}
+          onplayer={(id: number) => table.act('player', id)}
+          oninspect={inspect}
+          onzone={(title: string, cards: TCard[]) => (zone = { title, cards })}
+        />
+      {:catch}
+        <p class="muted">The 3D table couldn't load. Use 2D.</p>
+      {/await}
+    </div>
+  {:else}
   <div class="opps" style:--n={opponents.length}>
     {#each opponents as p (p.id)}{@render mat(p, false)}{/each}
   </div>
+  {/if}
 
   <div class="middle">
     <div class="phases" title="{activeName}'s turn">
@@ -186,7 +232,7 @@ state and sends clicks: a card, a player, a stack item, OK/Cancel, Undo.
     {/if}
   </div>
 
-  {#if me}{@render mat(me, true)}{/if}
+  {#if me && mode === '2d'}{@render mat(me, true)}{/if}
 
   <div class="dock">
     <div class="prompt" class:waiting={!prompt.ok && !prompt.cancel}>
@@ -268,6 +314,44 @@ state and sends clicks: a card, a player, a stack item, OK/Cancel, Undo.
 </div>
 
 <style>
+  .mode {
+    align-self: flex-end;
+    z-index: 3;
+  }
+  .table.three {
+    position: relative;
+  }
+  .stage {
+    height: calc(100dvh - 260px);
+    min-height: 420px;
+  }
+  .table.three .middle {
+    position: absolute;
+    top: 44px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    pointer-events: none;
+    max-width: min(720px, 90%);
+  }
+  /* Manafold-style fanned hand: cards overlap and rise on hover. */
+  .table.three .hand {
+    padding-left: 34px;
+    overflow: visible;
+  }
+  .table.three .hand > :global(.tcard) {
+    margin-left: -30px;
+    transition: transform 0.15s ease, margin 0.15s ease;
+    box-shadow: -6px 0 14px rgba(0, 0, 0, 0.45);
+  }
+  .table.three .hand > :global(.tcard:hover) {
+    transform: translateY(-26px) scale(1.06);
+    margin-right: 22px;
+    z-index: 2;
+  }
+  .table.three .middle > :global(*) {
+    pointer-events: auto;
+  }
   .table {
     display: flex;
     flex-direction: column;
