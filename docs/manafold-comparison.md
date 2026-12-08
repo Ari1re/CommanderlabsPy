@@ -32,6 +32,7 @@ Still different:
 | Extra tools | — | Analysis, How to play, History, Proxies, Sources, AI Agent, Play & test (Forge win-rate tests), card scanner, collection |
 | Where it runs | Browser, account-based | Desktop, Android, browser edition; offline, no account |
 | Precons | 185 precons browsable with lists | Precon import |
+| Start a deck | Wizard: describe it ("Esper control B3 $150"), strategies with EDHREC counts, coverage, win plan, pace, table presence, bracket, budget tiers, mana base, Game Changers, Universes Beyond filter | Same since 0.55 on the Build screen (no Universes Beyond filter yet; no per-bracket share of the commander's decks), plus requests, AI help and a tuning pass by the Deck Wizard |
 
 ## Play (the table)
 

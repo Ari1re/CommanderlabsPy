@@ -86,6 +86,17 @@ no swap goes over it. Swaps apply as one version (History can undo them).
     }
   }
 
+  let added = $state<Set<string>>(new Set());
+  async function addCard(name: string, zone: 'main' | 'considering') {
+    try {
+      onchange(await api<Deck>('edit_deck', { name: deck.name, action: 'add', card: name, zone }));
+      added = new Set([...added, name]);
+      app.toast(zone === 'main' ? `Added ${name}.` : `Added ${name} to Considering.`, 'success');
+    } catch (err) {
+      app.error(err);
+    }
+  }
+
   function toggle(i: number) {
     const next = new Set(picked);
     next.has(i) ? next.delete(i) : next.add(i);
@@ -174,6 +185,27 @@ no swap goes over it. Swaps apply as one version (History can undo them).
       </button>
     {:else if !busy}
       <p class="small muted">The deck already fits these sliders. Move one to see swaps.</p>
+    {/if}
+
+    {#if result.suggestions?.length}
+      <details class="adds" open={!compact}>
+        <summary class="small"><b>Best adds for these sliders</b> <span class="muted">({result.suggestions.length})</span></summary>
+        <ul>
+          {#each result.suggestions as c (c.name)}
+            <li class:done={added.has(c.name)}>
+              <button class="link" onclick={() => result?.cards[c.name] && app.open(result.cards[c.name])}>{c.name}</button>
+              {#if c.synergy != null}<span class="syn">{c.synergy >= 0 ? '+' : ''}{c.synergy} syn</span>{/if}
+              {#if c.inclusion != null}<span class="small muted">{c.inclusion}% of decks</span>{/if}
+              <span class="spacer"></span>
+              <span class="small muted num">{c.score}</span>
+              {#if added.has(c.name)}<span class="small ok">Added</span>{:else}
+                <button class="btn ghost small" onclick={() => addCard(c.name, 'main')}>Add</button>
+                <button class="btn ghost small" title="Add to Considering" onclick={() => addCard(c.name, 'considering')}>Maybe</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </details>
     {/if}
   {:else if busy}
     <p class="small muted">Scoring every card for your commander…</p>
@@ -301,6 +333,25 @@ no swap goes over it. Swaps apply as one version (History can undo them).
   }
   .busy {
     font-style: italic;
+  }
+  .adds ul {
+    list-style: none;
+    padding: 0;
+    margin: 0.4rem 0 0;
+    display: grid;
+    gap: 0.25rem;
+  }
+  .adds li {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .adds li.done {
+    opacity: 0.55;
+  }
+  .ok {
+    color: var(--ok);
   }
   p {
     margin: 0;

@@ -175,6 +175,8 @@ pub struct WizardResult {
     pub scores: Vec<CardScore>,
     pub roles: Vec<RoleCount>,
     pub swaps: Vec<Swap>,
+    /// Best cards to add for these sliders that aren't already a swap.
+    pub suggestions: Vec<CardScore>,
     pub price_before: f64,
     pub price_after: f64,
     pub budget: Option<f64>,
@@ -446,6 +448,21 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
         .map(|(i, r)| RoleCount { role: *r, label: r.label(), current: current[i], target: targets[i], after: after[i] })
         .collect();
 
+    let suggestions: Vec<CardScore> = pool
+        .iter()
+        .filter(|c| !used.contains(&c.name))
+        .take(24)
+        .map(|c| {
+            let s = input.signals.get(&c.name.to_lowercase());
+            CardScore {
+                name: c.name.clone(),
+                score: base[&c.name].round() as u32,
+                synergy: s.map(|s| (s.synergy * 100.0).round() as i32),
+                inclusion: s.map(|s| (s.inclusion * 100.0).round() as u32),
+            }
+        })
+        .collect();
+
     let mut seen = HashSet::new();
     let scores = input
         .deck
@@ -471,6 +488,7 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
         deck_score_after: deck_score(&deck),
         deck_score_before,
         swaps,
+        suggestions,
         price_before: (price_before * 100.0).round() / 100.0,
         price_after: (price_now * 100.0).round() / 100.0,
         budget: input.budget,

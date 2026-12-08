@@ -727,8 +727,14 @@ impl Engine {
                     ),
                     requests: opt(a, "requests").unwrap_or_default(),
                     unique: opt(a, "unique").unwrap_or(false),
+                    land_price_cap: opt::<f64>(a, "land_price_cap").filter(|p| p.is_finite() && *p > 0.0),
                 },
                 opt(a, "colors").unwrap_or_default(),
+                WizardBuild {
+                    name: opt::<String>(a, "name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
+                    no_game_changers: opt(a, "no_game_changers").unwrap_or(false),
+                    tune: opt(a, "tune"),
+                },
             )? })),
             "set_format" => self.set_format(&arg::<String>(a, "name")?, &arg::<String>(a, "format")?),
 
@@ -2420,6 +2426,7 @@ impl Engine {
         bracket: u8,
         options: GenerationOptions,
         colors: String,
+        wizard: WizardBuild,
     ) -> Result<u64> {
         if !self.db.lock().unwrap().has_cards() {
             bail!("Download the card database first (Update card data).");
@@ -2440,7 +2447,7 @@ impl Engine {
                 generate_deck_with_options(
                     &commander,
                     &theme,
-                    GenerationBracket::new(bracket),
+                    GenerationBracket { no_game_changers: wizard.no_game_changers, ..GenerationBracket::new(bracket) },
                     options.clone(),
                     &db,
                     |p| job.progress(p.percent, p.step, p.detail),
@@ -2457,7 +2464,31 @@ impl Engine {
             } else {
                 format!("Generated at {power} ({theme}{deep})")
             };
+            let mut generated = generated;
+            if let Some(n) = &wizard.name {
+                generated.deck.name = n.clone();
+            }
             let name = engine.save_generated(generated, &message)?;
+            // Deck Wizard: tune the new deck to the sliders (one version, so
+            // History shows the build and the tuning separately).
+            if let Some(weights) = wizard.tune {
+                job.progress(97, "Tuning to your sliders", "");
+                let budget_total = options.budget.total;
+                match engine.wizard_result(&name, weights, budget_total, Some(bracket), 8, &|_, _, _| {}) {
+                    Ok(result) => {
+                        let swaps: Vec<(String, String)> = result["swaps"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|s| Some((s["cut"].as_str()?.to_string(), s["add"].as_str()?.to_string()))).collect())
+                            .unwrap_or_default();
+                        if !swaps.is_empty() {
+                            engine.apply_swaps(&name, &swaps)?;
+                        }
+                    }
+                    Err(e) => {
+                        crate::logging::record("wizard", format!("tuning skipped: {e:#}"));
+                    }
+                }
+            }
             Ok(json!({ "name": name }))
         }))
     }
@@ -3665,6 +3696,23 @@ impl Engine {
     ) -> u64 {
         let engine = self.clone();
         self.jobs.spawn("wizard", &name.clone(), move |job| {
+            engine.wizard_result(&name, weights, budget_limit, bracket, max_swaps, &|p, step, detail| job.progress(p, step, detail))
+        })
+    }
+
+    /// The Deck Wizard's scores and swaps for a saved deck (see start_wizard).
+    fn wizard_result(
+        &self,
+        name: &str,
+        weights: crate::wizard::Weights,
+        budget_limit: Option<f64>,
+        bracket: Option<u8>,
+        max_swaps: usize,
+        progress: &dyn Fn(u16, &str, String),
+    ) -> Result<Value> {
+        let engine = self;
+        let name = name.to_string();
+        {
             let deck = engine.load(&name)?;
             let db = CardDb::open(DB_PATH)?;
             let commanders: Vec<Card> = deck.commanders.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
@@ -3702,7 +3750,7 @@ impl Engine {
                 None => crate::bracket::estimate_bracket(&deck, &db).map(|b| b.bracket).unwrap_or(3),
             };
 
-            job.progress(15, if format == Format::Pdh { "Reading PDHREC for your commander" } else { "Reading EDHREC for your commander" }, "");
+            progress(15, if format == Format::Pdh { "Reading PDHREC for your commander" } else { "Reading EDHREC for your commander" }, String::new());
             let raw = if commanders.is_empty() {
                 Vec::new()
             } else if format == Format::Pdh {
@@ -3716,7 +3764,7 @@ impl Engine {
                 signals.insert(s.name.to_lowercase(), crate::wizard::Signal { synergy: s.synergy, inclusion: s.inclusion_pct() });
             }
 
-            job.progress(45, "Finding cards for your play styles", styles.join(" + "));
+            progress(45, "Finding cards for your play styles", styles.join(" + "));
             let fits = |card: &Card| {
                 format.card_allowed(card).is_ok()
                     && !card.is_basic
@@ -3762,7 +3810,7 @@ impl Engine {
                 }
             }
 
-            job.progress(75, "Scoring cards and picking swaps", format!("{} candidates", candidates.len()));
+            progress(75, "Scoring cards and picking swaps", format!("{} candidates", candidates.len()));
             let input = crate::wizard::WizardInput {
                 commanders: &commanders,
                 deck: &main,
@@ -3778,7 +3826,9 @@ impl Engine {
             let views: Map<String, Value> = result
                 .swaps
                 .iter()
-                .filter_map(|s| db.get_card(&s.add).ok().flatten())
+                .map(|s| s.add.as_str())
+                .chain(result.suggestions.iter().map(|s| s.name.as_str()))
+                .filter_map(|n| db.get_card(n).ok().flatten())
                 .map(|c| (c.name.clone(), to_value(engine.card_view(&db, c)).unwrap_or(Value::Null)))
                 .collect();
             let mut out = to_value(&result)?;
@@ -3786,7 +3836,7 @@ impl Engine {
             out["styles"] = json!(styles);
             out["bracket"] = json!(bracket);
             Ok(out)
-        })
+        }
     }
 
     /// Apply several cut/add swaps as one version (Deck Wizard). Cut cards
@@ -3861,6 +3911,17 @@ impl Engine {
             to_value(summary)
         })
     }
+}
+
+/// Deck Wizard choices for a new build (Build screen).
+#[derive(Default)]
+struct WizardBuild {
+    /// The deck's name ("Lonis Clues"); None = the usual commander name.
+    name: Option<String>,
+    /// No Game Changers at all, whatever the bracket allows.
+    no_game_changers: bool,
+    /// Tune the finished deck to these sliders.
+    tune: Option<crate::wizard::Weights>,
 }
 
 /// Image and deck status for every card named in a combo report, keyed by

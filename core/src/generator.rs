@@ -408,6 +408,8 @@ pub fn suggest_generation_themes(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenerationBracket {
     pub bracket: u8,
+    /// The player turned Game Changers off (Deck Wizard): none at any bracket.
+    pub no_game_changers: bool,
 }
 
 impl GenerationBracket {
@@ -415,6 +417,7 @@ impl GenerationBracket {
     pub fn new(bracket: u8) -> Self {
         Self {
             bracket: bracket.clamp(1, 5),
+            no_game_changers: false,
         }
     }
 
@@ -431,6 +434,9 @@ impl GenerationBracket {
 
     /// Most Game Changers allowed: none at 1–2, three at 3, eight at 4, any at 5.
     fn max_game_changers(self) -> usize {
+        if self.no_game_changers {
+            return 0;
+        }
         match self.bracket {
             1 | 2 => 0,
             3 => 3,
@@ -470,6 +476,9 @@ impl GenerationBracket {
 /// Fewest Game Changers a bracket "should" have; power_up_to_target adds
 /// them when a build comes in under this.
 fn minimum_game_changers(self) -> u32 {
+        if self.no_game_changers {
+            return 0;
+        }
         match self.bracket {
             1 | 2 => 0,
             3 => 1,
@@ -1087,6 +1096,8 @@ pub struct GenerationOptions {
     /// rules text and drafts the deck from rules text alone. Turns AI help
     /// on. Slower.
     pub unique: bool,
+    /// Most a nonbasic land may cost (Deck Wizard "Mana base"); None = any.
+    pub land_price_cap: Option<f64>,
 }
 
 /// Shortcut: Commander format, no budget, default engine (deep learning).
@@ -1248,6 +1259,7 @@ where
         ));
     }
     let budget = options.budget;
+    let land_price_cap = options.land_price_cap;
 
     progress(GenerationProgress::new(
         4,
@@ -3169,6 +3181,7 @@ for template in relevant_templates
                 && card.type_line.to_ascii_lowercase().contains("land")
                 && !card.is_basic
                 && !used.contains(&card.name.to_ascii_lowercase())
+                && land_price_cap.is_none_or(|cap| crate::budget::known_price(card).is_some_and(|p| p <= cap))
         })
         .collect::<Vec<_>>();
 

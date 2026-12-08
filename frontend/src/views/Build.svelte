@@ -18,6 +18,8 @@ Things to work on:
   import type { CardView } from '../lib/types';
   import { artCrop, BRACKETS, FORMATS, POWER_LEVELS, symbolUrl, type FormatId } from '../lib/util';
   import CommanderPicker from '../components/CommanderPicker.svelte';
+  import CommanderFinder from '../components/CommanderFinder.svelte';
+  import type { Brief } from '../lib/brief';
   import Identity from '../components/Identity.svelte';
   import Icon from '../components/Icon.svelte';
   import CardInput from '../components/CardInput.svelte';
@@ -77,7 +79,74 @@ Things to work on:
   const MAX_THEMES = 3;
   let bracket = $state(3);
   /** Budget: total for the deck ('' = no limit) and an optional per-card cap. */
-  const BUDGETS = [50, 100, 250, 500];
+  /** Budget tiers (named like Manafold's). */
+  const BUDGETS = [100, 300, 750, 2000];
+  const BUDGET_NAME: Record<number, string> = { 100: 'Budget', 300: 'Mid', 750: 'High', 2000: 'Collector' };
+
+  // --- Deck Wizard (Manafold-style brief) ----------------------------------
+  /** Theme words from the commander search ("control"), picked once themes load. */
+  let briefWords = $state('');
+  let deckName = $state('');
+  let nameEdited = $state(false);
+  /** How many cards fit the play styles: 0 light … 100 all-in. */
+  let coverage = $state(60);
+  let winPlan = $state<'combat' | 'combo' | 'control'>('combat');
+  /** 0 fast … 100 slow. */
+  let pace = $state(50);
+  let presence = $state<'straight' | 'political' | 'quiet'>('straight');
+  let manaBase = $state<'optimized' | 'good' | 'budget'>('optimized');
+  let gameChangers = $state<'bracket' | 'none'>('bracket');
+  let tune = $state(true);
+  const PACE_NAME = (p: number) => (p < 34 ? 'Fast' : p > 66 ? 'Slow' : 'Midrange');
+  const COVERAGE_NAME = (c: number) => (c < 34 ? 'Light' : c > 74 ? 'All-in' : 'Balanced');
+  const PRESENCE: Record<string, { label: string; blurb: string }> = {
+    straight: { label: 'Straight up', blurb: 'Flexible threats and answers. Play your own game.' },
+    political: { label: 'Political', blurb: 'Deals, goad and group effects. Make friends, then win.' },
+    quiet: { label: 'Under the radar', blurb: 'Stay small and unthreatening until the winning turn.' },
+  };
+  const WIN_PLAN: Record<string, string> = {
+    combat: 'Win in combat: creatures, pump and evasion.',
+    combo: 'Win with a combo: tutors, card draw and protection for the pieces.',
+    control: 'Win by control: answer everything, then close with a finisher.',
+  };
+  const MANA: Record<string, { label: string; blurb: string; cap: number | null }> = {
+    optimized: { label: 'Optimized', blurb: 'Fetches, shocks, triomes', cap: null },
+    good: { label: 'Good', blurb: 'Lands up to $10 each', cap: 10 },
+    budget: { label: 'Budget', blurb: 'Lands up to $2 each, more basics', cap: 2 },
+  };
+  let suggestedName = $derived(commanders.length ? `${commanders[0].name.split(/[ ,]/)[0]}${picked[0] ? ` ${picked[0]}` : ''}` : '');
+  $effect(() => {
+    if (!nameEdited) deckName = suggestedName;
+  });
+
+  /** The sliders the Deck Wizard tunes the finished deck to. */
+  let tuneWeights = $derived.by(() => {
+    const base = { synergy: 60, theme: coverage, ramp: 50, draw: 50, removal: 50, wipes: 35 };
+    if (winPlan === 'combo') Object.assign(base, { ramp: 60, draw: 75, removal: 40, wipes: 20 });
+    if (winPlan === 'control') Object.assign(base, { ramp: 55, draw: 65, removal: 80, wipes: 70 });
+    base.ramp = Math.max(0, Math.min(100, base.ramp + (pace > 66 ? 15 : pace < 34 ? -10 : 0)));
+    if (presence === 'political') base.wipes = Math.max(0, base.wipes - 10);
+    if (presence === 'quiet') base.removal = Math.max(0, base.removal - 10);
+    return base;
+  });
+  let playstyleText = $derived(
+    `Win plan: ${winPlan} (${WIN_PLAN[winPlan]}) Pace: ${PACE_NAME(pace).toLowerCase()}. Table presence: ${PRESENCE[presence].label.toLowerCase()} (${PRESENCE[presence].blurb})` +
+      ` Coverage of the play styles: ${COVERAGE_NAME(coverage).toLowerCase()}.`,
+  );
+
+  function readBrief(b: Brief) {
+    if (b.bracket) bracket = b.bracket;
+    if (b.budget) {
+      if (BUDGETS.includes(b.budget)) {
+        showCustom = false;
+        budgetTotal = b.budget;
+      } else {
+        showCustom = true;
+        customTotal = String(b.budget);
+      }
+    }
+    briefWords = b.words;
+  }
   let budgetTotal = $state<number | null>(null);
   let customTotal = $state('');
   let showCustom = $state(false);
@@ -186,6 +255,10 @@ Things to work on:
       const res = await api<{ themes: Theme[] }>('generation_themes', { commander: spec, format: buildFormat, ai: aiReady && aiAssist });
       themes = res.themes;
       picked = themes[0] && format !== 'canlander' ? [themes[0].name] : [];
+      // A theme named in the commander search ("Esper control") goes first.
+      const want = briefWords.split(' ').filter((w) => w.length > 2);
+      const match = themes.find((t) => want.some((w) => t.name.toLowerCase().includes(w.replace(/s$/, ''))));
+      if (match && format !== 'canlander') picked = [match.name];
     } catch (err) {
       app.error(err);
       themes = [];
@@ -235,7 +308,11 @@ Things to work on:
           colors: colorSpec,
           budget_total: arena ? null : total,
           budget_card: arena ? null : cardCap,
-          requests: { include, combos, exclude, instructions },
+          requests: { include, combos, exclude, instructions: format === 'canlander' ? instructions : [instructions.trim(), playstyleText].filter(Boolean).join('\n') },
+          name: format === 'canlander' ? undefined : deckName.trim() || undefined,
+          land_price_cap: format === 'canlander' ? undefined : MANA[manaBase].cap ?? undefined,
+          no_game_changers: format !== 'canlander' && gameChangers === 'none',
+          tune: format !== 'canlander' && tune ? tuneWeights : undefined,
         },
         format === 'canlander' ? 'a Canadian Highlander deck' : spec,
         commanders[0] ? artCrop(commanders[0].image_uri) : null,
@@ -316,6 +393,9 @@ Things to work on:
           placeholder={commanders.length ? 'Add a partner (optional)' : format === 'pdh' ? 'Murmuring Mystic' : 'Kefka, Court Mage'}
           onpick={pick}
         />
+        {#if !commanders.length}
+          <CommanderFinder format={buildFormat} onpick={pick} onread={readBrief} />
+        {/if}
       {/if}
       {#if commanders.length}
         <div class="chosen">
@@ -447,7 +527,7 @@ Things to work on:
         <div class="segmented wrap" role="group" aria-label="Deck budget">
           <button aria-pressed={!showCustom && budgetTotal === null} onclick={() => { showCustom = false; budgetTotal = null; }}>No limit</button>
           {#each BUDGETS as b (b)}
-            <button aria-pressed={!showCustom && budgetTotal === b} onclick={() => { showCustom = false; budgetTotal = b; }}>${b}</button>
+            <button aria-pressed={!showCustom && budgetTotal === b} onclick={() => { showCustom = false; budgetTotal = b; }}>{BUDGET_NAME[b]} · ${b.toLocaleString()}</button>
           {/each}
           <button aria-pressed={showCustom} onclick={() => (showCustom = true)}>Custom</button>
         </div>
@@ -471,6 +551,66 @@ Things to work on:
           </p>
         {/if}
       </div>
+      {/if}
+
+      {#if format !== 'canlander' && commanders.length}
+        <section class="wizard panel stack" aria-label="Deck Wizard">
+          <div class="label-row"><h2>Deck Wizard</h2><span class="small muted">Shapes the build, then tunes the finished deck with the Deck Wizard's sliders.</span></div>
+          <label class="field small">Deck name
+            <input class="input" bind:value={deckName} oninput={() => (nameEdited = true)} placeholder={suggestedName} />
+          </label>
+          <label class="field small">
+            <span class="row"><span>Coverage</span><span class="spacer"></span><b>{COVERAGE_NAME(coverage)}</b></span>
+            <input type="range" min="0" max="100" step="5" bind:value={coverage} aria-label="How many cards fit your play styles" />
+            <span class="ends muted"><span>Light: good cards first</span><span>All-in on {picked[0] ?? 'your play style'}</span></span>
+          </label>
+          <div class="field small">
+            <span>Win plan</span>
+            <div class="segmented" role="group" aria-label="Win plan">
+              {#each ['combat', 'combo', 'control'] as w (w)}
+                <button aria-pressed={winPlan === w} onclick={() => (winPlan = w as typeof winPlan)}>{w[0].toUpperCase() + w.slice(1)}</button>
+              {/each}
+            </div>
+            <span class="muted">{WIN_PLAN[winPlan]}</span>
+          </div>
+          <label class="field small">
+            <span class="row"><span>Pace</span><span class="spacer"></span><b>{PACE_NAME(pace)}</b></span>
+            <input type="range" min="0" max="100" step="5" bind:value={pace} aria-label="Pace" />
+            <span class="ends muted"><span>Fast: low curve</span><span>Slow: big late game, more ramp</span></span>
+          </label>
+          <div class="field small">
+            <span>Table presence</span>
+            <div class="segmented" role="group" aria-label="Table presence">
+              {#each Object.entries(PRESENCE) as [k, v] (k)}
+                <button aria-pressed={presence === k} onclick={() => (presence = k as typeof presence)}>{v.label}</button>
+              {/each}
+            </div>
+            <span class="muted">{PRESENCE[presence].blurb}</span>
+          </div>
+          {#if !arena}
+            <div class="field small">
+              <span>Mana base</span>
+              <div class="segmented" role="group" aria-label="Mana base">
+                {#each Object.entries(MANA) as [k, v] (k)}
+                  <button aria-pressed={manaBase === k} onclick={() => (manaBase = k as typeof manaBase)}>{v.label}</button>
+                {/each}
+              </div>
+              <span class="muted">{MANA[manaBase].blurb}.</span>
+            </div>
+          {/if}
+          <div class="field small">
+            <span>Game Changers</span>
+            <div class="segmented" role="group" aria-label="Game Changers">
+              <button aria-pressed={gameChangers === 'bracket'} onclick={() => (gameChangers = 'bracket')}>Allowed by the bracket</button>
+              <button aria-pressed={gameChangers === 'none'} onclick={() => (gameChangers = 'none')}>None</button>
+            </div>
+          </div>
+          <label class="row small">
+            <input type="checkbox" bind:checked={tune} />
+            <span>Tune the finished deck with the Deck Wizard (up to 8 swaps; play styles, combos, bracket and budget stay as set)</span>
+          </label>
+          <p class="summary small"><b>{[commanders[0]?.name.split(/[ ,]/)[0], picked[0], PACE_NAME(pace), `B${bracket}`, total ? (BUDGET_NAME[total] ?? `$${total}`) : 'No budget limit'].filter(Boolean).join(' · ')}</b></p>
+        </section>
       {/if}
 
       {#if app.generation === 'deep' && format !== 'canlander'}
@@ -617,6 +757,34 @@ Things to work on:
 {/if}
 
 <style>
+  .wizard {
+    padding: 1rem 1.1rem;
+  }
+  .wizard .field {
+    display: grid;
+    gap: 0.3rem;
+  }
+  .wizard input[type='range'] {
+    width: 100%;
+    accent-color: var(--brass);
+  }
+  .wizard .ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.7rem;
+  }
+  .wizard .row {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .wizard .spacer {
+    flex: 1;
+  }
+  .wizard .summary {
+    margin: 0;
+    color: var(--brass-strong);
+  }
   .requests {
     padding: 0.8rem 1rem;
   }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.55.0
+
+- **The Build screen gets Manafold's Deck Wizard.**
+  - **Find a commander by describing the deck:** type "Esper control B3 $150" (or "green elves B2 $100") and Commander Lab reads out the colours, bracket, budget and theme ("Reading this as: Esper · Bracket 3 · $150 budget"), fills in the bracket and budget, lists matching commanders, and picks the matching play style once you choose one. With nothing typed it shows the **Most played** and **Newest** commanders to browse.
+  - **Deck Wizard section:** a suggested deck name ("Lonis Clues", editable), **Coverage** (how hard the deck leans into its play styles), **Win plan** (Combat / Combo / Control), **Pace** (fast to slow), **Table presence** (Straight up / Political / Under the radar), **Mana base** (Optimized / Good: lands up to $10 / Budget: lands up to $2), **Game Changers** (allowed by the bracket, or none at all), and a one-line summary like "Lonis · Clues · Midrange · B3 · Collector".
+  - **Budget tiers** named like Manafold's: Budget $100, Mid $300, High $750, Collector $2,000, or custom.
+  - **Tuned after building:** the finished deck runs through the Deck Wizard with sliders that follow your choices (up to 8 swaps), saved as its own version so History shows the build and the tuning apart. Your play styles, combos, bracket and budget still hold.
+  - Win plan, pace and table presence also go to the AI model when "Let the AI model help" is on.
+- **Deck Wizard: best adds.** Under the swaps, the wizard lists the best cards to add for your sliders with "+syn", how many of the commander's decks run them, and **Add** / **Maybe** (Considering) buttons.
+
 ## 0.54.0
 
 - **Forge downloads as soon as you go to host.** Opening **Play → Start a table** on a computer without Forge starts installing it (and Java, if needed) right away, with a progress bar, so it's ready, or nearly, by the time your table is set up. **Start game** waits for it instead of starting a second download. If the download fails, the page says why and offers **Try again**.

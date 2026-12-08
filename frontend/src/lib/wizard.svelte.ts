@@ -44,6 +44,8 @@ export interface WizardResult {
   scores: WizardScore[];
   roles: WizardRole[];
   swaps: WizardSwap[];
+  /** Best cards to add for these sliders (not already a swap). */
+  suggestions: WizardScore[];
   price_before: number;
   price_after: number;
   budget: number | null;
