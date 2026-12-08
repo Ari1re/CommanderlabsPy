@@ -387,7 +387,7 @@ jobs:
             v=$(/usr/libexec/PlistBuddy -c "Print :$key" "$PLIST" 2>/dev/null) || { echo "::error title=iPhone Info.plist::$key is missing"; exit 1; }
             echo "$key = $v"
           done
-          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST" || echo "::warning title=iPhone links::No URL types (commanderlab:// links won't open the app)"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$PLIST" | grep -q commanderlab || echo "::warning title=iPhone links::commanderlab:// links won't open the app (no URL type)"
           file Payload/*.app/* | grep -i "mach-o" | head -3
       - uses: actions/upload-artifact@v4
         if: success()
