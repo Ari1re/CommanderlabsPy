@@ -468,6 +468,13 @@ impl Engine {
             // --- improvement --------------------------------------------------
             "guide" => self.guide(&arg::<String>(a, "name")?),
             "recommendations" => Ok(json!({ "job": self.start_recommendations(arg(a, "name")?) })),
+            "popular_commanders" => self.popular_commanders(
+                opt(a, "format").unwrap_or_default(),
+                opt(a, "period").unwrap_or_default(),
+                opt(a, "words").unwrap_or_default(),
+                opt(a, "colors").unwrap_or_default(),
+                opt(a, "exact").unwrap_or(false),
+            ),
             "wizard" => Ok(json!({ "job": self.start_wizard(
                 arg(a, "name")?,
                 opt(a, "weights").unwrap_or_default(),
@@ -3687,6 +3694,85 @@ impl Engine {
 
             Ok(json!({ "sections": sections, "theme": theme }))
         })
+    }
+
+    /// Most played commanders for the Build screen, from the source that
+    /// knows the format: EDHREC for Commander ("year" most played, "week"
+    /// trending), EDHREC filtered to Arena for Brawl, PDHREC for Pauper.
+    ///
+    /// With `words` ("voltron", "elves"), the commanders EDHREC lists for the
+    /// matching tag instead (Commander and Brawl). `colors` ("WUB") keeps
+    /// commanders with those colours: exactly those with `exact` (a guild or
+    /// shard name was typed), at least those otherwise.
+    fn popular_commanders(&self, format: String, period: String, words: String, colors: String, exact: bool) -> Result<Value> {
+        let format = Format::parse(&format);
+        let db = CardDb::open(DB_PATH)?;
+        let colors: String = colors.to_ascii_uppercase().chars().filter(|c| "WUBRGC".contains(*c)).collect();
+        let fits_colors = |cards: &[Card]| -> bool {
+            if colors.is_empty() {
+                return true;
+            }
+            let mut id = String::new();
+            for c in cards {
+                for ch in c.color_identity.chars() {
+                    if !id.contains(ch) {
+                        id.push(ch);
+                    }
+                }
+            }
+            if colors == "C" {
+                return id.is_empty();
+            }
+            let has_all = colors.chars().all(|c| id.contains(c));
+            if exact { has_all && id.chars().all(|c| colors.contains(c)) } else { has_all }
+        };
+        let words = words.trim().to_string();
+        let mut matched_tag: Option<String> = None;
+        let (list, keep): (crate::format_sources::PopularList, Box<dyn Fn(&Card) -> bool>) = if !words.is_empty() {
+            if format == Format::Pdh {
+                bail!("PDHREC doesn't sort commanders by theme");
+            }
+            let tag = crate::format_sources::match_edhrec_tag(&words).ok_or_else(|| anyhow!("EDHREC has no theme called \"{words}\""))?;
+            matched_tag = Some(tag.name.clone());
+            let mut l = crate::format_sources::edhrec_tag_commanders(&tag)?;
+            if format == Format::Brawl {
+                l.source = format!("{} · on MTG Arena", l.source);
+            }
+            (l, Box::new(move |c: &Card| format.card_allowed(c).is_ok()))
+        } else { match format {
+            Format::Pdh => (
+                crate::format_sources::pdhrec_top_commanders(&db, 4)?,
+                Box::new(|_: &Card| true),
+            ),
+            Format::Brawl => {
+                let mut l = crate::format_sources::edhrec_top_commanders(if period == "week" { "week" } else { "year" })?;
+                l.source = format!("{} · on MTG Arena", l.source);
+                (l, Box::new(|c: &Card| Format::Brawl.card_allowed(c).is_ok()))
+            }
+            _ => (
+                crate::format_sources::edhrec_top_commanders(if period == "week" { "week" } else { "year" })?,
+                Box::new(|c: &Card| Format::Commander.card_allowed(c).is_ok()),
+            ),
+        } };
+        let mut out = Vec::new();
+        for pc in list.commanders.iter() {
+            // "A // B" is either a double-faced card or a partner pair.
+            let names: Vec<String> = if pc.names.len() == 1 && pc.names[0].contains(" // ") && db.get_card(&pc.names[0]).ok().flatten().is_none() {
+                pc.names[0].split(" // ").map(str::to_string).collect()
+            } else {
+                pc.names.clone()
+            };
+            let cards: Vec<Card> = names.iter().filter_map(|n| db.get_card(n).ok().flatten()).collect();
+            if cards.len() != names.len() || !cards.iter().all(|c| keep(c)) || !fits_colors(&cards) {
+                continue;
+            }
+            let views: Vec<Value> = cards.into_iter().map(|c| to_value(self.card_view(&db, c)).unwrap_or(Value::Null)).collect();
+            out.push(json!({ "names": names, "decks": pc.decks, "cards": views }));
+            if out.len() >= 60 {
+                break;
+            }
+        }
+        Ok(json!({ "source": list.source, "url": list.url, "commanders": out, "tag": matched_tag }))
     }
 
     /// Deck Wizard (wizard.rs): Manafold-style goal sliders. Scores every

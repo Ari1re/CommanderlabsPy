@@ -3,8 +3,10 @@
 // words left over (theme or name), turned into a Scryfall commander search.
 
 export interface Brief {
-  /** Colour identity letters, e.g. "WUB". */
+  /** Colour identity letters, e.g. "WUB" ("C" for colourless). */
   colors: string;
+  /** A guild, shard or wedge name was typed: exactly those colours. */
+  exact: boolean;
   bracket: number | null;
   budget: number | null;
   /** Leftover words: a theme or a name. */
@@ -26,10 +28,20 @@ const WORD: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: '
 const ORDER = 'WUBRG';
 
 /** Play styles that don't show on the commander's card: kept as the theme only. */
-const STYLE_ONLY = new Set(['control', 'combo', 'aggro', 'midrange', 'stax', 'voltron', 'politic', 'group hug', 'value', 'tempo', 'cedh', 'casual', 'fun']);
+const STYLE_ONLY = new Set(['control', 'combo', 'aggro', 'midrange', 'politic', 'group hug', 'value', 'tempo', 'cedh', 'casual', 'fun']);
 /** Themes that do show on the card: what to look for in its rules text. */
 const HINTS: Record<string, string> = {
   token: '(o:token or o:create)',
+  voltron: '(o:equip or o:equipped or o:aura or o:enchanted or o:"double strike" or o:"commander damage")',
+  stax: '(o:"can\'t" or o:"don\'t untap" or o:"costs {1} more")',
+  equipment: '(o:equip or o:equipped)',
+  aura: '(o:aura or o:enchanted)',
+  wheel: 'o:"discard their hand"',
+  mill: 'o:mill',
+  storm: '(o:storm or o:"instant or sorcery")',
+  sacrifice: 'o:sacrifice',
+  treasure: 'o:treasure',
+  dragons: 't:dragon',
   artifact: 'o:artifact',
   enchantment: 'o:enchantment',
   counter: 'o:counter',
@@ -52,18 +64,22 @@ export function parseBrief(input: string): Brief {
   const read: string[] = [];
   let colors = '';
   let colorless = false;
+  let exact = false;
 
   for (const [name, c] of Object.entries(NAMED)) {
     const re = new RegExp(`\\b${name}\\b`);
     if (re.test(s)) {
       colors += c;
+      exact = true;
       read.push(name.replace(/\b\w/g, (m) => m.toUpperCase()));
       s = s.replace(re, ' ');
     }
   }
   for (const [word, c] of Object.entries(WORD)) {
     const re = new RegExp(`\\b(mono[- ]?)?${word}\\b`);
-    if (re.test(s)) {
+    const m = s.match(re);
+    if (m) {
+      if (m[1]) exact = true;
       colors += c;
       read.push(word[0].toUpperCase() + word.slice(1));
       s = s.replace(re, ' ');
@@ -104,5 +120,6 @@ export function parseBrief(input: string): Brief {
       parts.push(hint ?? `(o:${JSON.stringify(one)} or name:${JSON.stringify(w)} or t:${JSON.stringify(one)})`);
     }
   }
-  return { colors, bracket, budget, words, query: parts.join(' '), read };
+  if (colorless) colors = 'C';
+  return { colors, exact, bracket, budget, words, query: parts.join(' '), read };
 }

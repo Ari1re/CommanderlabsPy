@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.58.0
+
+- **"Most played" commanders come from the right source for each format.** The Build screen's commander list used Scryfall's ranking, which counts how often a card is played in any deck, not how often it leads one, so it was wrong for every format and especially for Pauper. Now:
+  - **Commander:** EDHREC's most played commanders of the past year, with deck counts, plus a **Trending** tab (EDHREC, past week).
+  - **Brawl:** the same EDHREC lists, keeping only commanders you can play on MTG Arena.
+  - **Pauper Commander:** PDHREC's commanders by deck count.
+  - Partner pairs show both cards and pick both. Each list says where it came from, with a link; if the site can't be reached, it says so and falls back to Scryfall.
+- **Describing a deck finds the right commanders.** Typing a theme ("voltron", "elves", "tokens", "green voltron", "Esper control") now shows the commanders EDHREC lists for that theme, most played first, in the colours you typed (a guild, shard or "mono-" name means exactly those colours). Before, play-style words like "voltron" were ignored and the list fell back to the newest commanders. Words that aren't an EDHREC theme, and Pauper Commander searches, look through the commanders' rules text instead (Voltron: equipment, auras, double strike).
+- Fixed: picking a list or typing a search no longer snaps back to the first list.
+
 ## 0.57.0
 
 - **23 more Magic themes**, each with its own symbol, colours, display font and backdrop:

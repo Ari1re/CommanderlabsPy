@@ -28,10 +28,10 @@ use anyhow::{anyhow, Result};
 use regex::Regex;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     cell::Cell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::OnceLock,
@@ -651,5 +651,275 @@ mod tests {
         assert_eq!(archetype_colors("Other - Control"), None);
         assert_eq!(archetype_colors("4c Blood"), None);
         assert!(subset("UR", "WUR") && !subset("BG", "WUR"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Most played commanders (Build screen's commander finder)
+// ---------------------------------------------------------------------------
+
+/// One commander (or partner pair) and how many decks play it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PopularCommander {
+    /// Card names; two for partners.
+    pub names: Vec<String>,
+    pub decks: u64,
+}
+
+/// Where a popularity list came from ("EDHREC · past year").
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PopularList {
+    pub source: String,
+    pub url: String,
+    pub commanders: Vec<PopularCommander>,
+}
+
+const POPULAR_TTL: Duration = Duration::from_secs(24 * 3600);
+
+/// EDHREC's top commanders: `period` is "year" (most played) or "week"
+/// (trending). From `json.edhrec.com/pages/commanders/{period}.json`,
+/// `container.json_dict.cardlists[0].cardviews[]` with `name` (or `names`
+/// for partners) and `num_decks`. Cached for a day; stale beats none.
+pub fn edhrec_top_commanders(period: &str) -> Result<PopularList> {
+    let period = if period == "week" { "week" } else { "year" };
+    let path = cache_file("edhrec-top", period);
+    if let Some(list) = read_cache::<PopularList>(&path, Some(POPULAR_TTL)) {
+        return Ok(list);
+    }
+    let url = format!("https://json.edhrec.com/pages/commanders/{period}.json");
+    let fetched = client()
+        .ok_or_else(|| anyhow!("no HTTP client"))
+        .and_then(|c| get_text(&c, &url))
+        .and_then(|t| Ok(serde_json::from_str::<Value>(&t)?));
+    match fetched {
+        Ok(value) => {
+            let list = PopularList {
+                source: format!("EDHREC · {}", if period == "week" { "trending this week" } else { "past year" }),
+                url: format!("https://edhrec.com/commanders/{period}"),
+                commanders: parse_edhrec_top(&value),
+            };
+            logging::record("EDHREC", format!("{url} • {} commanders", list.commanders.len()));
+            if list.commanders.is_empty() {
+                return read_cache(&path, None).ok_or_else(|| anyhow!("EDHREC's commander list was empty"));
+            }
+            write_cache(&path, &list);
+            Ok(list)
+        }
+        Err(err) => {
+            logging::record("EDHREC", format!("{url} failed: {err:#}"));
+            read_cache(&path, None).ok_or(err)
+        }
+    }
+}
+
+fn parse_edhrec_top(value: &Value) -> Vec<PopularCommander> {
+    let mut out = Vec::new();
+    let lists = value.pointer("/container/json_dict/cardlists").and_then(Value::as_array).cloned().unwrap_or_default();
+    for list in lists.iter().take(1) {
+        for v in list.get("cardviews").and_then(Value::as_array).cloned().unwrap_or_default() {
+            let names: Vec<String> = match v.get("names").and_then(Value::as_array) {
+                Some(n) if !n.is_empty() => n.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                _ => v.get("name").and_then(Value::as_str).map(|n| vec![n.to_string()]).unwrap_or_default(),
+            };
+            let decks = v.get("num_decks").and_then(Value::as_u64).unwrap_or(0);
+            if !names.is_empty() {
+                out.push(PopularCommander { names, decks });
+            }
+        }
+    }
+    out
+}
+
+/// PDHREC's commanders by deck count: its home page lists them most played
+/// first, 24-odd a page (`/`, `/2/`, `/3/`…), each a link to
+/// `/commander/{slug}/` followed by "In N decks". Slugs are turned back into
+/// card names with the card database. Cached for a day.
+pub fn pdhrec_top_commanders(db: &CardDb, pages: usize) -> Result<PopularList> {
+    let path = cache_file("pdhrec-top", "home");
+    if let Some(list) = read_cache::<PopularList>(&path, Some(POPULAR_TTL)) {
+        return Ok(list);
+    }
+    let client = client().ok_or_else(|| anyhow!("no HTTP client"))?;
+    let mut found: Vec<(String, u64)> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut last_err = None;
+    for page in 0..pages.max(1) {
+        let url = if page == 0 { "https://www.pdhrec.com/".to_string() } else { format!("https://www.pdhrec.com/{}/", page + 1) };
+        match get_text(&client, &url) {
+            Ok(html) => {
+                let before = found.len();
+                for (slug, decks) in parse_pdhrec_home(&html) {
+                    if seen.insert(slug.clone()) {
+                        found.push((slug, decks));
+                    }
+                }
+                if found.len() == before {
+                    break;
+                }
+            }
+            Err(e) => {
+                last_err = Some(e);
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(300));
+    }
+    if found.is_empty() {
+        logging::record("PDHREC", format!("top commanders failed: {:?}", last_err.as_ref().map(|e| format!("{e:#}"))));
+        return read_cache(&path, None).ok_or_else(|| last_err.unwrap_or_else(|| anyhow!("PDHREC's commander list was empty")));
+    }
+    // Slug → card name for every card, so pairs can be split too.
+    let mut by_slug: HashMap<String, String> = HashMap::new();
+    for name in db.scan_names().unwrap_or_default() {
+        by_slug.entry(pdhrec_slug(std::slice::from_ref(&name))).or_insert(name);
+    }
+    let mut commanders = Vec::new();
+    for (slug, decks) in found {
+        if let Some(name) = by_slug.get(&slug) {
+            commanders.push(PopularCommander { names: vec![name.clone()], decks });
+            continue;
+        }
+        // Partners: "{a}-{b}" where both halves are card slugs.
+        let pair = slug.match_indices('-').find_map(|(i, _)| {
+            let (a, b) = (&slug[..i], &slug[i + 1..]);
+            Some(vec![by_slug.get(a)?.clone(), by_slug.get(b)?.clone()])
+        });
+        if let Some(names) = pair {
+            commanders.push(PopularCommander { names, decks });
+        }
+    }
+    commanders.sort_by(|a, b| b.decks.cmp(&a.decks));
+    let list = PopularList { source: "PDHREC · decks by commander".into(), url: "https://www.pdhrec.com/".into(), commanders };
+    logging::record("PDHREC", format!("top commanders • {}", list.commanders.len()));
+    write_cache(&path, &list);
+    Ok(list)
+}
+
+/// (slug, decks) pairs from a PDHREC home page, in page order: each
+/// commander link followed by its "In N decks".
+fn parse_pdhrec_home(html: &str) -> Vec<(String, u64)> {
+    let token = Regex::new(r#"/commander/([a-z0-9-]+)/|In\s+([\d,]+)\s+decks?"#).expect("regex");
+    let mut out = Vec::new();
+    let mut pending: Option<String> = None;
+    for cap in token.captures_iter(html) {
+        if let Some(slug) = cap.get(1) {
+            pending = Some(slug.as_str().to_string());
+        } else if let (Some(n), Some(slug)) = (cap.get(2), pending.take()) {
+            if let Ok(decks) = n.as_str().replace(',', "").parse::<u64>() {
+                out.push((slug, decks));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod popular_tests {
+    use super::*;
+
+    #[test]
+    fn pdhrec_home_pairs_links_with_counts() {
+        let html = r#"<a href="https://www.pdhrec.com/commander/fynn-the-fangbearer/"><img alt="Fynn"></a>
+            <div>In 1,148 decks.</div>
+            <a href="/commander/breeches-brazen-plunderer-malcolm-keen-eyed-navigator/">x</a><a href="/commander/breeches-brazen-plunderer-malcolm-keen-eyed-navigator/">y</a>
+            <p>In 624 decks</p>"#;
+        let got = parse_pdhrec_home(html);
+        assert_eq!(got, vec![("fynn-the-fangbearer".to_string(), 1148), ("breeches-brazen-plunderer-malcolm-keen-eyed-navigator".to_string(), 624)]);
+    }
+
+    #[test]
+    fn edhrec_top_reads_names_and_partners() {
+        let v: Value = serde_json::from_str(r#"{"container":{"json_dict":{"cardlists":[{"cardviews":[
+            {"name":"Edgar Markov","num_decks":53615},
+            {"name":"Tymna the Weaver + Kraum","names":["Tymna the Weaver","Kraum, Ludevic's Opus"],"num_decks":900}]}]}}}"#).unwrap();
+        let got = parse_edhrec_top(&v);
+        assert_eq!(got[0].names, vec!["Edgar Markov"]);
+        assert_eq!(got[1].names.len(), 2);
+        assert_eq!(got[1].decks, 900);
+    }
+}
+
+/// The EDHREC tag a few typed words mean ("voltron", "elves", "+1/+1
+/// counters"): exact name first, then singular/plural, then the most played
+/// tag whose name contains every word.
+pub fn match_edhrec_tag(words: &str) -> Option<crate::edhrec::EdhrecTag> {
+    let w = words.trim().to_lowercase();
+    if w.is_empty() {
+        return None;
+    }
+    let tags = crate::edhrec::all_tags();
+    let norm = |s: &str| s.to_lowercase().replace(['+', '/', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let want = norm(&w);
+    // "elves"/"elf", "zombies"/"zombie", "faeries"/"faerie", "tokens"/"token".
+    let stems = |x: &str| -> Vec<String> {
+        let mut v = vec![x.to_string()];
+        for (end, with) in [("ves", "f"), ("ies", "y"), ("es", ""), ("s", "")] {
+            if let Some(base) = x.strip_suffix(end) {
+                if base.len() > 1 {
+                    v.push(format!("{base}{with}"));
+                }
+            }
+        }
+        v
+    };
+    let same = |a: &str, b: &str| {
+        let (sa, sb) = (stems(a), stems(b));
+        sa.iter().any(|x| sb.contains(x))
+    };
+    if let Some(t) = tags.iter().filter(|t| same(&norm(&t.name), &want)).max_by_key(|t| t.deck_count) {
+        return Some(t.clone());
+    }
+    let parts: Vec<String> = want.split(' ').filter(|p| p.len() > 2).map(str::to_string).collect();
+    if parts.is_empty() {
+        return None;
+    }
+    tags.iter()
+        .filter(|t| {
+            let words: Vec<String> = norm(&t.name).split(' ').map(str::to_string).collect();
+            parts.iter().all(|p| words.iter().any(|w| same(w, p)))
+        })
+        .max_by_key(|t| t.deck_count)
+        .cloned()
+}
+
+/// EDHREC's top commanders for a tag (its "Top Commanders" list), most
+/// played first. Cached for a day.
+pub fn edhrec_tag_commanders(tag: &crate::edhrec::EdhrecTag) -> Result<PopularList> {
+    let path = cache_file("edhrec-tag-top", &tag.slug);
+    if let Some(list) = read_cache::<PopularList>(&path, Some(POPULAR_TTL)) {
+        return Ok(list);
+    }
+    let url = format!("https://json.edhrec.com/pages/tags/{}.json", tag.slug);
+    let fetched = client()
+        .ok_or_else(|| anyhow!("no HTTP client"))
+        .and_then(|c| get_text(&c, &url))
+        .and_then(|t| Ok(serde_json::from_str::<Value>(&t)?));
+    match fetched {
+        Ok(value) => {
+            let lists = value.pointer("/container/json_dict/cardlists").and_then(Value::as_array).cloned().unwrap_or_default();
+            // "Top Commanders" (tag topcommanders); else the longest list.
+            let top = lists
+                .iter()
+                .find(|l| l.get("tag").and_then(Value::as_str) == Some("topcommanders"))
+                .or_else(|| lists.iter().max_by_key(|l| l.get("cardviews").and_then(Value::as_array).map(Vec::len).unwrap_or(0)))
+                .cloned();
+            let wrapped = json!({ "container": { "json_dict": { "cardlists": top.into_iter().collect::<Vec<_>>() } } });
+            let mut commanders = parse_edhrec_top(&wrapped);
+            commanders.sort_by(|a, b| b.decks.cmp(&a.decks));
+            let list = PopularList {
+                source: format!("EDHREC · {} commanders", tag.name),
+                url: format!("https://edhrec.com/tags/{}", tag.slug),
+                commanders,
+            };
+            if list.commanders.is_empty() {
+                return read_cache(&path, None).ok_or_else(|| anyhow!("EDHREC has no commanders for {}", tag.name));
+            }
+            write_cache(&path, &list);
+            Ok(list)
+        }
+        Err(err) => {
+            logging::record("EDHREC", format!("{url} failed: {err:#}"));
+            read_cache(&path, None).ok_or(err)
+        }
     }
 }
