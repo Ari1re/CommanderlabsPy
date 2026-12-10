@@ -36,7 +36,12 @@ not by how often they lead one.
   let busy = $state(false);
   let error = $state<string | null>(null);
   let brief = $derived(parseBrief(text));
-  const legal = $derived(format === 'brawl' ? 'f:brawl game:arena' : format === 'pdh' ? 'f:paupercommander' : 'f:commander');
+  // Who can lead a deck: legendary commanders, or for Pauper Commander any
+  // creature printed at uncommon (Scryfall's is:commander only knows the
+  // first kind).
+  const leaders = $derived(
+    format === 'pdh' ? 't:creature in:uncommon game:paper -t:token' : format === 'brawl' ? 'is:commander f:brawl game:arena' : 'is:commander f:commander',
+  );
 
   async function load(q: string, order: string) {
     busy = true;
@@ -69,18 +74,18 @@ not by how often they lead one.
       source = { label: res.source, url: res.url };
       if (filter && !hits.length) {
         // Nothing on the list fits: search every commander's card text.
-        await load(`is:commander ${legal} ${brief.query}`.trim(), 'edhrec');
+        await load(`${leaders} ${brief.query}`.trim(), 'edhrec');
         source = { label: `${res.source} had none${brief.colors ? ' in these colours' : ''}, so these are commanders whose card text fits “${brief.words}” (Scryfall)` };
       }
     } catch (err) {
       if (filter) {
         // No EDHREC theme for these words (or PDH): search card text instead.
-        await load(`is:commander ${legal} ${brief.query}`.trim(), 'edhrec');
+        await load(`${leaders} ${brief.query}`.trim(), 'edhrec');
         source = { label: `Commanders whose card text fits “${brief.words}” (Scryfall)` };
         return;
       }
       // Fall back to Scryfall, and say so.
-      const base = format === 'pdh' ? `is:commander ${legal}` : `is:commander ${legal} -is:digital`;
+      const base = format === 'pdh' ? leaders : `${leaders} -is:digital`;
       await load(base, 'edhrec');
       source = { label: `${format === 'pdh' ? 'PDHREC' : 'EDHREC'} couldn't be reached (${(err as Error).message}). Showing Scryfall's ranking instead, which follows how often each card is played in any deck, not as a commander.` };
     } finally {
@@ -91,7 +96,7 @@ not by how often they lead one.
   function browse(which: 'popular' | 'trending' | 'new') {
     list = which;
     if (which === 'new') {
-      const base = format === 'pdh' ? `is:commander ${legal}` : `is:commander ${legal} -is:digital`;
+      const base = format === 'pdh' ? leaders : `${leaders} -is:digital`;
       load(base, 'released');
     } else loadPopular(which === 'trending' ? 'week' : 'year');
   }
@@ -115,7 +120,7 @@ not by how often they lead one.
       } else if (brief.colors) {
         loadPopular('year', { colors: brief.colors, exact: brief.exact });
       } else {
-        load(`is:commander ${legal} ${brief.query}`.trim(), 'edhrec');
+        load(`${leaders} ${brief.query}`.trim(), 'edhrec');
       }
     }, 450);
   }

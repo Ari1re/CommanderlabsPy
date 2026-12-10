@@ -924,81 +924,131 @@ pub fn edhrec_tag_commanders(tag: &crate::edhrec::EdhrecTag) -> Result<PopularLi
     }
 }
 
-/// Does this commander lead `style` (a theme like "Voltron", "Auras",
-/// "Control")? Judged from the commander's own card, for lists with no theme
-/// data (PDHREC): what the commander does or rewards, not merely mentions.
-pub fn commander_fits_theme(style: &str, card: &crate::data::Card) -> bool {
-    let text = card.oracle_text.to_lowercase();
-    let type_line = card.type_line.to_lowercase();
-    let s = style.to_lowercase();
-    let any = |patterns: &[&str]| patterns.iter().any(|p| Regex::new(p).map(|r| r.is_match(&text)).unwrap_or(false));
-    let rules: &[(&[&str], &[&str])] = &[
-        (&["voltron"], &[r"equipped|enchanted creature|\bauras?\b|equipment|\battach", r"double strike", r"(this creature|~) deals combat damage to a player", r"commander damage"]),
-        (&["aura", "enchantress"], &[r"\baura", r"enchanted creature", r"enchantment spell"]),
-        (&["equipment"], &[r"equipment|equipped|\battach|\bequip\b"]),
-        (&["control"], &[r"counter target", r"instant or sorcery", r"instants? and sorcer", r"\bflash\b", r"return target [^.]* to (its|their) owner's hand", r"\btap target", r"(destroy|exile) (all|each) (other )?(creatures|nonland|permanents|artifacts|enchantments)", r"opponents? can't"]),
-        (&["stax", "prison"], &[r"can't (attack|block|untap|cast)", r"don't untap", r"costs? \{\d\} more", r"\btap target"]),
-        (&["token"], &[r"create[^.]*token", r"\bpopulate\b"]),
-        (&["aristocrat", "sacrifice"], &[r"sacrifice (a|another)", r"whenever [^.]*dies", r"each opponent loses"]),
-        (&["+1/+1", "counter"], &[r"\+1/\+1 counter", r"\bproliferate\b"]),
-        (&["artifact"], &[r"\bartifacts?\b"]),
-        (&["enchantment"], &[r"\benchantments?\b"]),
-        (&["spellslinger", "spell"], &[r"instant or sorcery", r"noncreature spell", r"\bcopy\b[^.]*spell"]),
-        (&["lifegain", "life gain"], &[r"gain[s]? [^.]*life", r"whenever you gain life", r"\blifelink\b"]),
-        (&["landfall", "land"], &[r"landfall|whenever a land[^.]*enters", r"play (an )?additional land"]),
-        (&["mill"], &[r"\bmills?\b", r"put the top [^.]* into [^.]*graveyard"]),
-        (&["reanimat", "graveyard"], &[r"from (a|your) graveyard", r"return[^.]*graveyard to the battlefield"]),
-        (&["blink", "flicker"], &[r"exile (another )?target[^.]*return (it|that card)", r"enters the battlefield|when [^.]* enters"]),
-        (&["group hug"], &[r"each player (draws|may)", r"each (other )?player"]),
-        (&["ramp"], &[r"add \{", r"search your library for (a|up to [^.]*) (basic )?land"]),
-        (&["draw", "card advantage"], &[r"draw[s]? (a|two|three|that many) cards?"]),
-        (&["burn"], &[r"deals? \d+ damage to (each|any|target) (opponent|player)"]),
-        (&["wheel"], &[r"discard[s]? (their|your) hand"]),
-        (&["treasure"], &[r"\btreasure\b"]),
-        (&["clue", "investigate"], &[r"\bclue\b|\binvestigate\b"]),
-        (&["flying", "flier"], &[r"creatures? (you control )?with flying", r"\bflying\b"]),
-        (&["infect", "poison"], &[r"\binfect\b|\btoxic\b|poison counter"]),
+/// Scryfall's way of saying "can lead a Pauper Commander deck": a creature
+/// printed at uncommon (`is:commander` only covers legendary commanders).
+pub const PDH_COMMANDER_QUERY: &str = "t:creature in:uncommon game:paper -t:token";
+
+/// A Scryfall search for commanders that lead `theme`: Scryfall Tagger's
+/// tags where they exist (they're patchy for uncommons) or'd with what the
+/// commander's own text says.
+pub fn theme_scryfall_query(theme: &str) -> String {
+    let t = theme.to_lowercase();
+    let rules: &[(&[&str], &str)] = &[
+        (&["voltron"], r#"(otag:synergy-equipment or otag:synergy-aura or o:equipped or o:"enchanted creature" or o:"double strike" or o:"deals combat damage to a player" or o:"attach")"#),
+        (&["aura", "enchantress"], r#"(otag:synergy-aura or o:aura or o:"enchanted creature")"#),
+        (&["equipment"], r#"(otag:synergy-equipment or o:equipment or o:equipped)"#),
+        (&["control"], r#"(otag:counterspell or otag:bounce or otag:sweeper or o:"counter target" or o:"instant or sorcery" or kw:flash or o:"tap target")"#),
+        (&["stax", "prison"], r#"(o:"can't attack" or o:"can't block" or o:"don't untap" or o:"cost {1} more" or o:"costs {1} more")"#),
+        (&["token"], r#"(otag:synergy-token or (o:create o:token))"#),
+        (&["aristocrat", "sacrifice"], r#"(otag:synergy-sacrifice or otag:sacrifice-outlet or o:"sacrifice a" or o:"sacrifice another" or o:"whenever another creature you control dies")"#),
+        (&["spellslinger", "spell"], r#"(otag:synergy-instant or otag:synergy-sorcery or o:"instant or sorcery" or o:"noncreature spell")"#),
+        (&["artifact"], r#"(otag:synergy-artifact or o:artifact)"#),
+        (&["enchantment"], r#"(otag:synergy-enchantment or o:enchantment)"#),
+        (&["+1/+1", "counter"], r#"(o:"+1/+1 counter" or o:proliferate)"#),
+        (&["lifegain", "life gain"], r#"(otag:lifegain or o:"gain life" or o:"you gain")"#),
+        (&["landfall", "land"], r#"(otag:landfall or o:landfall or o:"land you control enters")"#),
+        (&["mill"], r#"(otag:mill or o:mill)"#),
+        (&["reanimat", "graveyard", "recursion"], r#"(o:"from your graveyard" or o:"from a graveyard")"#),
+        (&["blink", "flicker"], r#"(otag:flicker or (o:exile o:return o:battlefield))"#),
+        (&["ramp"], r#"otag:ramp"#),
+        (&["tutor"], r#"otag:tutor"#),
+        (&["draw", "card advantage"], r#"(o:"draw a card" or o:"draw two")"#),
+        (&["burn"], r#"(otag:burn or o:"damage to each opponent")"#),
+        (&["flying", "flier", "evasion"], r#"(otag:evasion or kw:flying)"#),
+        (&["infect", "poison"], r#"(kw:infect or kw:toxic or o:"poison counter")"#),
+        (&["wheel", "discard"], r#"(otag:discard-outlet or o:discard)"#),
+        (&["treasure"], r#"o:treasure"#),
+        (&["ninja", "ninjutsu"], r#"(t:ninja or kw:ninjutsu or o:ninja)"#),
     ];
-    for (keys, patterns) in rules {
-        if keys.iter().any(|k| s.contains(k)) {
-            return any(patterns);
+    for (keys, q) in rules {
+        if keys.iter().any(|k| t.contains(k)) {
+            return (*q).to_string();
         }
     }
-    // Typal ("Elves", "Zombies") and anything else: the theme's word in the
-    // card's type line or name, or the play style's core pieces.
-    let mut stems = vec![s.clone()];
+    // Typal ("elves") or anything else: the type, or the word on the card.
+    let mut stems = vec![t.clone()];
     for (end, with) in [("ves", "f"), ("ies", "y"), ("es", ""), ("s", "")] {
-        if let Some(base) = s.strip_suffix(end) {
-            stems.push(format!("{base}{with}"));
+        if let Some(base) = t.strip_suffix(end) {
+            if base.len() >= 2 {
+                stems.push(format!("{base}{with}"));
+            }
         }
     }
-    let name = card.name.to_lowercase();
-    if stems.iter().filter(|st| st.len() > 2).any(|st| type_line.contains(st.as_str()) || name.contains(st.as_str()) || text.contains(&format!("{s} you control"))) {
-        return true;
+    // The first singular form found ("elves" → "elf", "zombies" → "zombie").
+    let one = stems.get(1).cloned().unwrap_or(t.clone());
+    let types: Vec<String> = stems.iter().skip(1).map(|s| format!("t:{s}")).collect();
+    let types = if types.is_empty() { format!("t:{t}") } else { types.join(" or ") };
+    format!(r#"({types} or o:"{t}" or o:"{one}")"#)
+}
+
+/// Commanders for a Pauper Commander theme: Scryfall finds the creatures that
+/// can lead it (tags and card text, `colors` like "WU" = at most those
+/// colours… exactly when `exact`), PDHREC's deck counts put the most played
+/// first; ones PDHREC doesn't list follow in Scryfall's popularity order.
+pub fn pdh_theme_commanders(db: &CardDb, themes: &[String], colors: &str, exact: bool) -> Result<PopularList> {
+    let mut parts = vec![PDH_COMMANDER_QUERY.to_string()];
+    parts.extend(themes.iter().map(|t| theme_scryfall_query(t)));
+    if !colors.is_empty() {
+        let c = colors.to_lowercase();
+        parts.push(if c == "c" { "id=c".into() } else if exact { format!("id={c}") } else { format!("id>={c}") });
     }
-    let profile = crate::playstyle::profile_for(style);
-    profile.components.iter().any(|c| c.core && c.matches(card))
+    let q = parts.join(" ");
+    let client = crate::scryfall_search::client()?;
+    let mut names: Vec<String> = Vec::new();
+    for page in 1..=2u32 {
+        let Some(body) = crate::scryfall_search::search_page(&client, &q, "edhrec", "auto", "cards", page)? else { break };
+        for c in body.get("data").and_then(Value::as_array).cloned().unwrap_or_default() {
+            if let Some(n) = c.get("name").and_then(Value::as_str) {
+                names.push(n.to_string());
+            }
+        }
+        if !body.get("has_more").and_then(Value::as_bool).unwrap_or(false) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
+    logging::record("Scryfall", format!("{q} • {} creatures", names.len()));
+    // PDHREC's counts (its most played ~290); ones it doesn't list count 0.
+    let counts: HashMap<String, u64> = pdhrec_top_commanders(db, 12)
+        .map(|l| l.commanders.into_iter().filter(|c| c.names.len() == 1).map(|c| (c.names[0].to_lowercase(), c.decks)).collect())
+        .unwrap_or_default();
+    let mut commanders: Vec<(usize, PopularCommander)> = names
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let decks = counts.get(&n.to_lowercase()).copied().unwrap_or(0);
+            (i, PopularCommander { names: vec![n], decks })
+        })
+        .collect();
+    commanders.sort_by(|(ia, a), (ib, b)| b.decks.cmp(&a.decks).then(ia.cmp(ib)));
+    let on_pdhrec = commanders.iter().filter(|(_, c)| c.decks > 0).count();
+    Ok(PopularList {
+        source: format!(
+            "Scryfall tags and card text for {}, ranked by PDHREC deck counts ({on_pdhrec} on PDHREC's most played)",
+            themes.join(" + ")
+        ),
+        url: format!("https://scryfall.com/search?q={}", url_encode(&q)),
+        commanders: commanders.into_iter().map(|(_, c)| c).collect(),
+    })
+}
+
+fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 #[cfg(test)]
-mod theme_fit_tests {
+mod theme_query_tests {
     use super::*;
-    fn card(name: &str, t: &str, text: &str) -> crate::data::Card {
-        crate::data::Card { name: name.into(), type_line: t.into(), oracle_text: text.into(), ..Default::default() }
-    }
     #[test]
-    fn voltron_and_control_need_the_real_thing() {
-        let sram = card("Sram", "Creature — Dwarf", "Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.");
-        let bear = card("Bear", "Creature — Bear", "Creatures you control get +1/+0.");
-        let looter = card("Looter", "Creature — Human Wizard", "Counter target spell unless its controller pays {2}.");
-        assert!(commander_fits_theme("Voltron", &sram));
-        assert!(!commander_fits_theme("Voltron", &bear));
-        assert!(!commander_fits_theme("Control", &bear), "'you control' isn't control");
-        assert!(commander_fits_theme("Control", &looter));
-        let ranger = card("Quirion Ranger", "Creature — Elf", "Return a Forest you control to its owner's hand: Untap target creature.");
-        assert!(!commander_fits_theme("Control", &ranger), "untap isn't tap");
-        assert!(commander_fits_theme("Auras", &sram));
-        let elf = card("Elf Lord", "Creature — Elf Druid", "Other Elves you control get +1/+1.");
-        assert!(commander_fits_theme("Elves", &elf));
+    fn typal_queries_use_the_singular_type() {
+        let q = theme_scryfall_query("elves");
+        assert!(q.contains("t:elf"), "{q}");
+        assert!(theme_scryfall_query("Zombies").contains("t:zombie"));
+        assert!(theme_scryfall_query("Voltron").contains("otag:synergy-equipment"));
     }
 }

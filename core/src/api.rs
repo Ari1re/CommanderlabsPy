@@ -3729,10 +3729,9 @@ impl Engine {
         let words = words.trim().to_string();
         let mut matched_tag: Option<String> = None;
         let (list, keep): (crate::format_sources::PopularList, Box<dyn Fn(&Card) -> bool>) = if !words.is_empty() && format == Format::Pdh {
-            // PDHREC has no theme pages: take its commanders (most played
-            // first) and keep those whose own card leads the theme
-            // (format_sources::commander_fits_theme: Voltron = equipment,
-            // auras, double strike…; Control = counters, bounce, removal).
+            // PDHREC has no theme pages: Scryfall (Tagger tags and card
+            // text) finds the creatures that can lead the theme, and
+            // PDHREC's deck counts put the most played first.
             // "control voltron" is two themes; "+1/+1 counters" is one.
             let themes: Vec<String> = match crate::format_sources::match_edhrec_tag(&words) {
                 Some(t) if words.split_whitespace().count() == 1 || t.name.split_whitespace().count() > 1 => vec![t.name],
@@ -3744,18 +3743,20 @@ impl Engine {
             };
             let label = themes.join(" + ");
             matched_tag = Some(label.clone());
-            let mut l = crate::format_sources::pdhrec_top_commanders(&db, 12)?;
-            let card_of = |pc: &crate::format_sources::PopularCommander| -> Vec<Card> { pc.names.iter().filter_map(|n| db.get_card(n).ok().flatten()).collect() };
-            // A commander (or either partner) has to lead every theme; if
-            // none does, the ones that lead any of them.
-            let leads = |cards: &[Card], t: &str| cards.iter().any(|c| crate::format_sources::commander_fits_theme(t, c));
-            let all: Vec<_> = l.commanders.iter().filter(|pc| { let cs = card_of(pc); themes.iter().all(|t| leads(&cs, t)) }).cloned().collect();
-            if all.is_empty() && themes.len() > 1 {
-                l.commanders.retain(|pc| { let cs = card_of(pc); themes.iter().any(|t| leads(&cs, t)) });
-                l.source = format!("PDHREC · none lead {label} together; commanders for any of them (by their card text)");
-            } else {
-                l.commanders = all;
-                l.source = format!("PDHREC · {label} commanders (by their card text)");
+            // Scryfall finds the creatures that can lead these themes (its
+            // tags and their card text); PDHREC's deck counts rank them.
+            let mut l = crate::format_sources::pdh_theme_commanders(&db, &themes, &colors, exact)?;
+            if l.commanders.is_empty() && themes.len() > 1 {
+                let mut seen = std::collections::HashSet::new();
+                let mut any = Vec::new();
+                for t in &themes {
+                    if let Ok(one) = crate::format_sources::pdh_theme_commanders(&db, std::slice::from_ref(t), &colors, exact) {
+                        any.extend(one.commanders.into_iter().filter(|c| seen.insert(c.names.join("+"))));
+                    }
+                }
+                any.sort_by(|a, b| b.decks.cmp(&a.decks));
+                l.commanders = any;
+                l.source = format!("None lead {label} together; commanders for any of them (Scryfall, ranked by PDHREC)");
             }
             (l, Box::new(|_: &Card| true))
         } else if !words.is_empty() {

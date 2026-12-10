@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.60.0
+
+- **Pauper Commander theme searches, done properly.** Typing a theme on the Build screen ("voltron", "aura", "control", "elves", "control voltron") in Pauper Commander now:
+  1. asks **Scryfall** for every creature that can lead a Pauper deck and fits the theme, using Scryfall's tags (equipment and aura synergy, counterspells, bounce, sweepers, artifact and spell synergy, ramp, tutors…) together with what the card's own text says, since the tags only cover some uncommons;
+  2. ranks them by **PDHREC** deck counts, most played first; commanders PDHREC doesn't list follow in Scryfall's popularity order.
+  The line above the results says how many are on PDHREC's most played list, and links to the Scryfall search.
+- **Fixed: Pauper Commander's commander searches only saw legendary creatures.** Scryfall's `is:commander` covers legendary commanders only (66 Pauper-legal cards), so name, colour and theme searches and the Newest list missed almost every real Pauper commander. They now search creatures printed at uncommon.
+- Typal themes search the singular type ("elves" → Elf).
+
 ## 0.59.0
 
 - **Pauper Commander theme searches use PDHREC.** Typing a theme on the Build screen in Pauper Commander ("voltron", "aura", "control", "elves") now lists PDHREC's most played commanders that lead that theme, judged from each commander's own card: Voltron means equipment, auras, double strike or combat-damage triggers; Auras means aura payoffs; Control means counterspells, bounce, tapping, sweepers or instants-and-sorceries; typal themes go by creature type. PDHREC has no theme pages of its own, so this is how its list gets sorted by theme. Before, Pauper theme searches skipped PDHREC entirely.
