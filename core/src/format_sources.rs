@@ -731,11 +731,11 @@ fn parse_edhrec_top(value: &Value) -> Vec<PopularCommander> {
 }
 
 /// PDHREC's commanders by deck count: its home page lists them most played
-/// first, 24-odd a page (`/`, `/2/`, `/3/`…), each a link to
+/// first, 24-odd a page (`/` is page 1, `/1/` page 2, `/2/` page 3…), each a link to
 /// `/commander/{slug}/` followed by "In N decks". Slugs are turned back into
 /// card names with the card database. Cached for a day.
 pub fn pdhrec_top_commanders(db: &CardDb, pages: usize) -> Result<PopularList> {
-    let path = cache_file("pdhrec-top", "home");
+    let path = cache_file("pdhrec-top", &format!("home-{pages}"));
     if let Some(list) = read_cache::<PopularList>(&path, Some(POPULAR_TTL)) {
         return Ok(list);
     }
@@ -744,7 +744,7 @@ pub fn pdhrec_top_commanders(db: &CardDb, pages: usize) -> Result<PopularList> {
     let mut seen = HashSet::new();
     let mut last_err = None;
     for page in 0..pages.max(1) {
-        let url = if page == 0 { "https://www.pdhrec.com/".to_string() } else { format!("https://www.pdhrec.com/{}/", page + 1) };
+        let url = if page == 0 { "https://www.pdhrec.com/".to_string() } else { format!("https://www.pdhrec.com/{page}/") };
         match get_text(&client, &url) {
             Ok(html) => {
                 let before = found.len();
@@ -921,5 +921,84 @@ pub fn edhrec_tag_commanders(tag: &crate::edhrec::EdhrecTag) -> Result<PopularLi
             logging::record("EDHREC", format!("{url} failed: {err:#}"));
             read_cache(&path, None).ok_or(err)
         }
+    }
+}
+
+/// Does this commander lead `style` (a theme like "Voltron", "Auras",
+/// "Control")? Judged from the commander's own card, for lists with no theme
+/// data (PDHREC): what the commander does or rewards, not merely mentions.
+pub fn commander_fits_theme(style: &str, card: &crate::data::Card) -> bool {
+    let text = card.oracle_text.to_lowercase();
+    let type_line = card.type_line.to_lowercase();
+    let s = style.to_lowercase();
+    let any = |patterns: &[&str]| patterns.iter().any(|p| Regex::new(p).map(|r| r.is_match(&text)).unwrap_or(false));
+    let rules: &[(&[&str], &[&str])] = &[
+        (&["voltron"], &[r"equipped|enchanted creature|\bauras?\b|equipment|\battach", r"double strike", r"(this creature|~) deals combat damage to a player", r"commander damage"]),
+        (&["aura", "enchantress"], &[r"\baura", r"enchanted creature", r"enchantment spell"]),
+        (&["equipment"], &[r"equipment|equipped|\battach|\bequip\b"]),
+        (&["control"], &[r"counter target", r"instant or sorcery", r"instants? and sorcer", r"\bflash\b", r"return target [^.]* to (its|their) owner's hand", r"\btap target", r"(destroy|exile) (all|each) (other )?(creatures|nonland|permanents|artifacts|enchantments)", r"opponents? can't"]),
+        (&["stax", "prison"], &[r"can't (attack|block|untap|cast)", r"don't untap", r"costs? \{\d\} more", r"\btap target"]),
+        (&["token"], &[r"create[^.]*token", r"\bpopulate\b"]),
+        (&["aristocrat", "sacrifice"], &[r"sacrifice (a|another)", r"whenever [^.]*dies", r"each opponent loses"]),
+        (&["+1/+1", "counter"], &[r"\+1/\+1 counter", r"\bproliferate\b"]),
+        (&["artifact"], &[r"\bartifacts?\b"]),
+        (&["enchantment"], &[r"\benchantments?\b"]),
+        (&["spellslinger", "spell"], &[r"instant or sorcery", r"noncreature spell", r"\bcopy\b[^.]*spell"]),
+        (&["lifegain", "life gain"], &[r"gain[s]? [^.]*life", r"whenever you gain life", r"\blifelink\b"]),
+        (&["landfall", "land"], &[r"landfall|whenever a land[^.]*enters", r"play (an )?additional land"]),
+        (&["mill"], &[r"\bmills?\b", r"put the top [^.]* into [^.]*graveyard"]),
+        (&["reanimat", "graveyard"], &[r"from (a|your) graveyard", r"return[^.]*graveyard to the battlefield"]),
+        (&["blink", "flicker"], &[r"exile (another )?target[^.]*return (it|that card)", r"enters the battlefield|when [^.]* enters"]),
+        (&["group hug"], &[r"each player (draws|may)", r"each (other )?player"]),
+        (&["ramp"], &[r"add \{", r"search your library for (a|up to [^.]*) (basic )?land"]),
+        (&["draw", "card advantage"], &[r"draw[s]? (a|two|three|that many) cards?"]),
+        (&["burn"], &[r"deals? \d+ damage to (each|any|target) (opponent|player)"]),
+        (&["wheel"], &[r"discard[s]? (their|your) hand"]),
+        (&["treasure"], &[r"\btreasure\b"]),
+        (&["clue", "investigate"], &[r"\bclue\b|\binvestigate\b"]),
+        (&["flying", "flier"], &[r"creatures? (you control )?with flying", r"\bflying\b"]),
+        (&["infect", "poison"], &[r"\binfect\b|\btoxic\b|poison counter"]),
+    ];
+    for (keys, patterns) in rules {
+        if keys.iter().any(|k| s.contains(k)) {
+            return any(patterns);
+        }
+    }
+    // Typal ("Elves", "Zombies") and anything else: the theme's word in the
+    // card's type line or name, or the play style's core pieces.
+    let mut stems = vec![s.clone()];
+    for (end, with) in [("ves", "f"), ("ies", "y"), ("es", ""), ("s", "")] {
+        if let Some(base) = s.strip_suffix(end) {
+            stems.push(format!("{base}{with}"));
+        }
+    }
+    let name = card.name.to_lowercase();
+    if stems.iter().filter(|st| st.len() > 2).any(|st| type_line.contains(st.as_str()) || name.contains(st.as_str()) || text.contains(&format!("{s} you control"))) {
+        return true;
+    }
+    let profile = crate::playstyle::profile_for(style);
+    profile.components.iter().any(|c| c.core && c.matches(card))
+}
+
+#[cfg(test)]
+mod theme_fit_tests {
+    use super::*;
+    fn card(name: &str, t: &str, text: &str) -> crate::data::Card {
+        crate::data::Card { name: name.into(), type_line: t.into(), oracle_text: text.into(), ..Default::default() }
+    }
+    #[test]
+    fn voltron_and_control_need_the_real_thing() {
+        let sram = card("Sram", "Creature — Dwarf", "Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.");
+        let bear = card("Bear", "Creature — Bear", "Creatures you control get +1/+0.");
+        let looter = card("Looter", "Creature — Human Wizard", "Counter target spell unless its controller pays {2}.");
+        assert!(commander_fits_theme("Voltron", &sram));
+        assert!(!commander_fits_theme("Voltron", &bear));
+        assert!(!commander_fits_theme("Control", &bear), "'you control' isn't control");
+        assert!(commander_fits_theme("Control", &looter));
+        let ranger = card("Quirion Ranger", "Creature — Elf", "Return a Forest you control to its owner's hand: Untap target creature.");
+        assert!(!commander_fits_theme("Control", &ranger), "untap isn't tap");
+        assert!(commander_fits_theme("Auras", &sram));
+        let elf = card("Elf Lord", "Creature — Elf Druid", "Other Elves you control get +1/+1.");
+        assert!(commander_fits_theme("Elves", &elf));
     }
 }

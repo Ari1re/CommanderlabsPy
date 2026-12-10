@@ -67,7 +67,11 @@ not by how often they lead one.
         decks: c.decks,
       }));
       source = { label: res.source, url: res.url };
-      if (filter && !hits.length) source = { label: `${res.source}: none in ${brief.read.filter((r) => !r.startsWith('“')).join(' · ') || 'these colours'}`, url: res.url };
+      if (filter && !hits.length) {
+        // Nothing on the list fits: search every commander's card text.
+        await load(`is:commander ${legal} ${brief.query}`.trim(), 'edhrec');
+        source = { label: `${res.source} had none${brief.colors ? ' in these colours' : ''}, so these are commanders whose card text fits “${brief.words}” (Scryfall)` };
+      }
     } catch (err) {
       if (filter) {
         // No EDHREC theme for these words (or PDH): search card text instead.

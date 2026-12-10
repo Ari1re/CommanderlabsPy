@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.59.0
+
+- **Pauper Commander theme searches use PDHREC.** Typing a theme on the Build screen in Pauper Commander ("voltron", "aura", "control", "elves") now lists PDHREC's most played commanders that lead that theme, judged from each commander's own card: Voltron means equipment, auras, double strike or combat-damage triggers; Auras means aura payoffs; Control means counterspells, bounce, tapping, sweepers or instants-and-sorceries; typal themes go by creature type. PDHREC has no theme pages of its own, so this is how its list gets sorted by theme. Before, Pauper theme searches skipped PDHREC entirely.
+- **Several themes at once.** "control voltron" shows the commanders that lead both, in Pauper Commander (PDHREC) and in Commander and Brawl (EDHREC's lists for both themes). If none lead both, it shows the ones for either and says so.
+- Fixed: PDHREC's second page was skipped (its pages run `/`, `/1/`, `/2/`…), and the Pauper "Most played" list now reads 12 pages (about 290 commanders) so theme searches have enough to choose from.
+
 ## 0.58.0
 
 - **"Most played" commanders come from the right source for each format.** The Build screen's commander list used Scryfall's ranking, which counts how often a card is played in any deck, not how often it leads one, so it was wrong for every format and especially for Pauper. Now:

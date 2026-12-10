@@ -3728,20 +3728,83 @@ impl Engine {
         };
         let words = words.trim().to_string();
         let mut matched_tag: Option<String> = None;
-        let (list, keep): (crate::format_sources::PopularList, Box<dyn Fn(&Card) -> bool>) = if !words.is_empty() {
-            if format == Format::Pdh {
-                bail!("PDHREC doesn't sort commanders by theme");
+        let (list, keep): (crate::format_sources::PopularList, Box<dyn Fn(&Card) -> bool>) = if !words.is_empty() && format == Format::Pdh {
+            // PDHREC has no theme pages: take its commanders (most played
+            // first) and keep those whose own card leads the theme
+            // (format_sources::commander_fits_theme: Voltron = equipment,
+            // auras, double strike…; Control = counters, bounce, removal).
+            // "control voltron" is two themes; "+1/+1 counters" is one.
+            let themes: Vec<String> = match crate::format_sources::match_edhrec_tag(&words) {
+                Some(t) if words.split_whitespace().count() == 1 || t.name.split_whitespace().count() > 1 => vec![t.name],
+                _ => words
+                    .split_whitespace()
+                    .filter(|w| w.len() > 2)
+                    .map(|w| crate::format_sources::match_edhrec_tag(w).map(|t| t.name).unwrap_or_else(|| w.to_string()))
+                    .collect(),
+            };
+            let label = themes.join(" + ");
+            matched_tag = Some(label.clone());
+            let mut l = crate::format_sources::pdhrec_top_commanders(&db, 12)?;
+            let card_of = |pc: &crate::format_sources::PopularCommander| -> Vec<Card> { pc.names.iter().filter_map(|n| db.get_card(n).ok().flatten()).collect() };
+            // A commander (or either partner) has to lead every theme; if
+            // none does, the ones that lead any of them.
+            let leads = |cards: &[Card], t: &str| cards.iter().any(|c| crate::format_sources::commander_fits_theme(t, c));
+            let all: Vec<_> = l.commanders.iter().filter(|pc| { let cs = card_of(pc); themes.iter().all(|t| leads(&cs, t)) }).cloned().collect();
+            if all.is_empty() && themes.len() > 1 {
+                l.commanders.retain(|pc| { let cs = card_of(pc); themes.iter().any(|t| leads(&cs, t)) });
+                l.source = format!("PDHREC · none lead {label} together; commanders for any of them (by their card text)");
+            } else {
+                l.commanders = all;
+                l.source = format!("PDHREC · {label} commanders (by their card text)");
             }
-            let tag = crate::format_sources::match_edhrec_tag(&words).ok_or_else(|| anyhow!("EDHREC has no theme called \"{words}\""))?;
-            matched_tag = Some(tag.name.clone());
-            let mut l = crate::format_sources::edhrec_tag_commanders(&tag)?;
+            (l, Box::new(|_: &Card| true))
+        } else if !words.is_empty() {
+            let whole = crate::format_sources::match_edhrec_tag(&words).filter(|t| words.split_whitespace().count() == 1 || t.name.split_whitespace().count() > 1);
+            let mut l = match whole {
+                Some(tag) => {
+                    matched_tag = Some(tag.name.clone());
+                    crate::format_sources::edhrec_tag_commanders(&tag)?
+                }
+                None => {
+                    // Several themes ("control voltron"): the commanders EDHREC
+                    // lists under every one, else under any, most played first.
+                    let tags: Vec<_> = words.split_whitespace().filter(|w| w.len() > 2).filter_map(crate::format_sources::match_edhrec_tag).collect();
+                    if tags.is_empty() {
+                        bail!("EDHREC has no theme called \"{words}\"");
+                    }
+                    let label = tags.iter().map(|t| t.name.clone()).collect::<Vec<_>>().join(" + ");
+                    matched_tag = Some(label.clone());
+                    let lists: Vec<_> = tags.iter().filter_map(|t| crate::format_sources::edhrec_tag_commanders(t).ok()).collect();
+                    if lists.is_empty() {
+                        bail!("Couldn't read EDHREC's {label} pages");
+                    }
+                    let key = |pc: &crate::format_sources::PopularCommander| pc.names.join(" + ");
+                    let mut both: Vec<crate::format_sources::PopularCommander> = lists[0]
+                        .commanders
+                        .iter()
+                        .filter(|pc| lists[1..].iter().all(|l| l.commanders.iter().any(|o| key(o) == key(pc))))
+                        .map(|pc| crate::format_sources::PopularCommander {
+                            names: pc.names.clone(),
+                            decks: lists.iter().filter_map(|l| l.commanders.iter().find(|o| key(o) == key(pc)).map(|o| o.decks)).min().unwrap_or(pc.decks),
+                        })
+                        .collect();
+                    let mut source = format!("EDHREC · {label} commanders");
+                    if both.is_empty() {
+                        let mut seen = std::collections::HashSet::new();
+                        both = lists.iter().flat_map(|l| l.commanders.iter().cloned()).filter(|pc| seen.insert(key(pc))).collect();
+                        source = format!("EDHREC · none listed under {label} together; commanders for any of them");
+                    }
+                    both.sort_by(|a, b| b.decks.cmp(&a.decks));
+                    crate::format_sources::PopularList { source, url: format!("https://edhrec.com/tags/{}", tags[0].slug), commanders: both }
+                }
+            };
             if format == Format::Brawl {
                 l.source = format!("{} · on MTG Arena", l.source);
             }
             (l, Box::new(move |c: &Card| format.card_allowed(c).is_ok()))
         } else { match format {
             Format::Pdh => (
-                crate::format_sources::pdhrec_top_commanders(&db, 4)?,
+                crate::format_sources::pdhrec_top_commanders(&db, 12)?,
                 Box::new(|_: &Card| true),
             ),
             Format::Brawl => {
