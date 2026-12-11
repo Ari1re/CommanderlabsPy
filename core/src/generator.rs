@@ -446,13 +446,14 @@ impl GenerationBracket {
     }
 
 
-    /// How many combo lines to seed on purpose: none at 1, one at 2–3, two at 4–5.
+    /// How many combo lines to seed on purpose: none at 1–3 (Brackets 1–3
+    /// don't expect two-card infinite combos; the player's own requested
+    /// combos still go in), one at 4, two at 5.
     fn combo_target(self) -> usize {
         match self.bracket {
-            1 => 0,
-            2 | 3 => 1,
-            4 | 5 => 2,
-            _ => 1,
+            1..=3 => 0,
+            4 => 1,
+            _ => 2,
         }
     }
 
@@ -473,42 +474,35 @@ impl GenerationBracket {
         self.bracket >= 5 || !format.is_commander() || !crate::bracket::is_cedh_staple(&card.name)
     }
 
-/// Fewest Game Changers a bracket "should" have; power_up_to_target adds
-/// them when a build comes in under this.
-fn minimum_game_changers(self) -> u32 {
+    /// Fewest Game Changers a bracket should have. A bracket is a ceiling,
+    /// so 1–3 need none (Bracket 3 allows up to three, it doesn't require
+    /// them); 4–5 top up with power_up_to_target.
+    fn minimum_game_changers(self) -> u32 {
         if self.no_game_changers {
             return 0;
         }
         match self.bracket {
-            1 | 2 => 0,
-            3 => 1,
-            4 => 4,
-            5 => 4,
-            _ => 0,
-        }
-    }
-
-/// Fewest tutors per bracket (power_up_to_target tops up).
-fn minimum_tutors(self) -> u32 {
-        match self.bracket {
-            1 => 0,
-            2 => 2,
-            3 => 2,
-            4 => 4,
-            5 => 7,
-            _ => 0,
-        }
-    }
-
-/// Fewest fast mana pieces per bracket (power_up_to_target tops up).
-fn minimum_fast_mana(self) -> u32 {
-        match self.bracket {
-            1 => 0,
-            2 => 0,
-            3 => 1,
+            1..=3 => 0,
             4 => 2,
-            5 => 5,
-            _ => 0,
+            _ => 4,
+        }
+    }
+
+    /// Fewest tutors per bracket (only 4–5 top up).
+    fn minimum_tutors(self) -> u32 {
+        match self.bracket {
+            1..=3 => 0,
+            4 => 3,
+            _ => 6,
+        }
+    }
+
+    /// Fewest fast mana pieces per bracket (only 4–5 top up).
+    fn minimum_fast_mana(self) -> u32 {
+        match self.bracket {
+            1..=3 => 0,
+            4 => 1,
+            _ => 4,
         }
     }
 
@@ -2585,7 +2579,7 @@ for template in relevant_templates
             let (card, roles, _, direct_theme, engine_match, refs, _) = spell_pool[i];
             let mut ev = Vec::new();
             if let Some(sig) = edhrec_signals.get(&card.name.to_ascii_lowercase()) {
-                ev.push(format!("EDHREC {:.0}% syn {:+.0}%", sig.inclusion_pct(), sig.synergy * 100.0));
+                ev.push(format!("EDHREC {:.0}% syn {:+.0}%", sig.inclusion_pct() * 100.0, sig.synergy * 100.0));
             }
             if refs > 0 {
                 ev.push(format!("refs {refs}/{}", reference_snapshot.deck_count()));
@@ -2923,7 +2917,11 @@ for template in relevant_templates
             .iter()
             .filter(|(card, roles, ..)| {
                 let structural = roles.ramp || roles.draw || roles.removal || roles.wipe || roles.tutor || roles.protection;
-                (structural || card.game_changer) && card.edhrec_rank.map(|r| r <= 1_500).unwrap_or(false)
+                // Game Changers only count as staples where the bracket wants
+                // power (4–5); at 3 they still come in on merit.
+                (structural || (card.game_changer && target_bracket.bracket >= 4))
+                    && !(card.game_changer && target_bracket.bracket <= 3)
+                    && card.edhrec_rank.map(|r| r <= 1_500).unwrap_or(false)
             })
             .collect();
         staples.sort_by_key(|(card, ..)| card.edhrec_rank.unwrap_or(u32::MAX));
@@ -3006,6 +3004,25 @@ for template in relevant_templates
         let mut best_index = None;
         let mut best_score = i32::MIN;
 
+        // Slots are held for the deck's working parts: once the slots left
+        // only just cover what's still missing (interaction, card draw, ramp,
+        // a board wipe, and the play style's core), a card has to fill one
+        // of those to get in. Without this the theme bonuses filled every
+        // slot and the decks came out with 5–6 pieces of interaction.
+        let rt = &intelligence.role_targets;
+        let role_deficit = rt.interaction.saturating_sub(role_counts.interaction)
+            + rt.draw.saturating_sub(role_counts.draw)
+            + rt.ramp.saturating_sub(role_counts.ramp)
+            + rt.wipe.saturating_sub(role_counts.wipe);
+        let slots_left = spell_target.saturating_sub(main.len()) as u32;
+        let tight = slots_left <= role_deficit + style_needs.core_shortfall();
+        let fills_deficit = |roles: &CardRoles| {
+            ((roles.removal || roles.counter) && role_counts.interaction < rt.interaction)
+                || (roles.draw && role_counts.draw < rt.draw)
+                || (roles.ramp && role_counts.ramp < rt.ramp)
+                || (roles.wipe && role_counts.wipe < rt.wipe)
+        };
+
         for (index, (card, roles, base, direct_theme, engine_match, reference_frequency, edhrec_core)) in spell_pool.iter().enumerate() {
             if used.contains(&card.name.to_ascii_lowercase()) {
                 continue;
@@ -3083,7 +3100,8 @@ for template in relevant_templates
                 + plan_bonus(card, &primary_tags)
                 + style_needs.bonus(card)
                 - style_needs.curve_penalty(card)
-                - if nonbos.contains_key(&card.name.to_ascii_lowercase()) { 1_000 } else { 0 };
+                - if nonbos.contains_key(&card.name.to_ascii_lowercase()) { 1_000 } else { 0 }
+                - if tight && !fills_deficit(roles) && !style_needs.fills_short_core(card) { 5_000 } else { 0 };
 
             if score > best_score {
                 best_score = score;
@@ -3219,6 +3237,36 @@ for template in relevant_templates
         22
     };
 
+    // A nonbasic with no evidence for this commander only goes in when it
+    // fixes the deck's colors (taps for two or more of them); otherwise a
+    // basic is better than a random utility land (Field of the Dead in a
+    // mono-red deck never turns on). Game Changer lands need evidence.
+    // Evidence = played with this commander (EDHREC, reference decks).
+    // Matching the commander's words alone ("create tokens") isn't enough:
+    // that let Field of the Dead into mono-red Krenko.
+    let land_has_evidence = |card: &Card| {
+        edhrec_signals.contains_key(&card.name.to_ascii_lowercase()) || reference_snapshot.frequency(&card.name) > 0
+    };
+    let fixes_colors = |card: &Card| {
+        let text = card.oracle_text.to_ascii_lowercase();
+        let any_color = text.contains("mana of any color") || text.contains("mana of any one color") || text.contains("search your library for a basic land");
+        let colors = identity.chars().filter(|c| text.contains(&format!("{{{}}}", c.to_ascii_lowercase()))).count();
+        identity.len() >= 2 && (colors >= 2 || any_color)
+    };
+    let land_pool: Vec<&Card> = land_pool
+        .into_iter()
+        .filter(|card| {
+            if card.game_changer && !land_has_evidence(card) {
+                return false;
+            }
+            // Field of the Dead needs seven differently named lands, which a
+            // deck that's mostly basics of one or two types never has.
+            if card.oracle_text.to_ascii_lowercase().contains("seven or more lands with different names") && identity.len() <= 2 {
+                return false;
+            }
+            land_has_evidence(card) || fixes_colors(card)
+        })
+        .collect();
     for card in land_pool.into_iter().take(nonbasic_target.min(land_target)) {
         used.insert(card.name.to_ascii_lowercase());
         main.push(DeckEntry {
@@ -3845,18 +3893,20 @@ if options.ai_assist {
             continue;
         }
         let mut parts = Vec::new();
-        let mut score: i64 = 3_000 - (card.edhrec_rank.unwrap_or(30_000) as i64 / 10).min(3_000);
+        // Card quality (EDHREC rank) weighs as much as fitting the theme,
+        // so a role search shows Lightning Bolt before "destroy target Wall".
+        let mut score: i64 = 2 * (3_000 - (card.edhrec_rank.unwrap_or(30_000) as i64 / 10).min(3_000));
         if let Some(sig) = edhrec_signals.get(&key) {
             parts.push(format!("EDHREC {:.0}% of this commander's decks, synergy {:+.0}%", sig.inclusion_pct() * 100.0, sig.synergy * 100.0));
             score += (sig.inclusion_pct() * 10_000.0) as i64 + (sig.synergy * 10_000.0) as i64 + 5_000;
         }
         if card_matches_theme(card, selected_theme) {
             parts.push("fits the play styles".into());
-            score += 4_000;
+            score += 2_500;
         }
         if card_matches_engine(card, &commander_engine_terms) {
             parts.push("works with the commander's abilities".into());
-            score += 3_000;
+            score += 2_000;
         }
         if card.game_changer {
             parts.push("Game Changer".into());
@@ -4547,7 +4597,10 @@ fn enforce_generation_bracket(
         ),
     );
 
-    if estimate.bracket < target.bracket {
+    // A bracket is a ceiling: Brackets 1–3 never get Game Changers, tutors
+    // or fast mana forced in just to "reach" the number. Brackets 4–5 are
+    // asking for power, so those top up.
+    if estimate.bracket < target.bracket && target.bracket >= 4 {
         logging::record(
             "BRACKET",
             format!(
@@ -4625,7 +4678,10 @@ fn enforce_generation_bracket(
         );
     }
 
-    if estimate.bracket != target.bracket {
+    // Only a deck above the requested bracket fails; one that plays under
+    // it is fine (a Bracket 3 deck with no Game Changers is still a fair
+    // Bracket 3 deck).
+    if estimate.bracket > target.bracket {
         logging::record(
             "BRACKET",
             format!(
@@ -5740,7 +5796,7 @@ fn need_bonus(
         score += 42;
     }
     if (roles.removal || roles.counter) && counts.interaction < learned.interaction {
-        score += 38;
+        score += 38 + 6 * (learned.interaction - counts.interaction).min(10) as i32;
     }
     if roles.tutor && counts.tutor < learned.tutor {
         score += 32;
@@ -5760,6 +5816,16 @@ fn need_bonus(
     }
     if roles.recursion && counts.recursion < learned.recursion {
         score += 16;
+    }
+    // Past the target, a card that only ramps or only draws crowds out the
+    // play style (the no-AI test decks ran 15–18 ramp pieces against a
+    // target of 8–9). Each extra one costs more.
+    let other = roles.removal || roles.counter || roles.tutor || roles.wipe || roles.protection || roles.recursion;
+    if roles.ramp && !roles.draw && !other && counts.ramp >= learned.ramp + 1 {
+        score -= 30 + 12 * (counts.ramp - learned.ramp) as i32;
+    }
+    if roles.draw && !roles.ramp && !other && counts.draw >= learned.draw + 4 {
+        score -= 15 + 6 * (counts.draw - learned.draw - 4) as i32;
     }
 
     score

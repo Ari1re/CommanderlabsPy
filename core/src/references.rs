@@ -57,6 +57,8 @@ const SEARCH_CACHE_HOURS: u64 = 8;
 const SOURCE_DECK_CACHE_DAYS: u64 = 180;
 const ARCHIDEKT_REFERENCE_LIMIT: usize = 24;
 const MOXFIELD_REFERENCE_LIMIT: usize = 24;
+/// Moxfield's deck search currently ignores the commander filter.
+const MOXFIELD_SEARCH_WORKS: bool = false;
 const CEDH_REFERENCE_LIMIT: usize = 32;
 const NEW_DECK_FETCH_BUDGET_PER_SOURCE: usize = 12;
 
@@ -533,8 +535,10 @@ pub fn gather_reference_decks(
         }
     }
 
-    // Moxfield's search can't filter Pauper Commander decks by commander.
-    let moxfield = if pdh {
+    // Moxfield's search ignores its commander filter (see
+    // fetch_moxfield_references), so every result was thrown away after a
+    // wasted request; it's skipped until the API filters again.
+    let moxfield: Vec<ReferenceDeck> = if pdh || !MOXFIELD_SEARCH_WORKS {
         Vec::new()
     } else {
         fetch_moxfield_references(
@@ -729,6 +733,8 @@ fn fetch_archidekt_references_where(
 
     let client = match Client::builder()
         .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .build()
     {
         Ok(client) => client,
@@ -776,7 +782,7 @@ fn fetch_archidekt_references_where(
     let label = if competitive { COMPETITIVE_PAUPER_SOURCE } else { "Archidekt" };
 
     let mut out = Vec::new();
-    let mut network_fetches = 0usize;
+    let mut to_fetch: Vec<(String, String, Option<ReferenceDeck>)> = Vec::new();
 
     for (id, title) in ids {
         let public_url = format!("https://archidekt.com/decks/{id}");
@@ -794,13 +800,17 @@ fn fetch_archidekt_references_where(
             continue;
         }
 
-        if network_fetches >= fetch_budget() {
+        if to_fetch.len() >= fetch_budget() {
             break;
         }
+        to_fetch.push((id, title, None));
+    }
+    let network_fetches = to_fetch.len();
 
-        network_fetches += 1;
+    // Four downloads at a time, each worker pausing between its requests.
+    parallel_each(&mut to_fetch, 4, |(id, title, result)| {
         thread::sleep(Duration::from_millis(300));
-
+        let public_url = format!("https://archidekt.com/decks/{id}");
         let api_url = format!("https://archidekt.com/api/decks/{id}/");
 
         let Ok(response) = client
@@ -809,34 +819,35 @@ fn fetch_archidekt_references_where(
             .header(ACCEPT, "application/json")
             .send()
         else {
-            continue;
+            return;
         };
 
         let Ok(value) = response
             .error_for_status()
             .and_then(|r| r.json::<Value>())
         else {
-            continue;
+            return;
         };
 
-        let Ok(deck) = parse_archidekt_payload(&value, &title) else {
-            continue;
+        let Ok(deck) = parse_archidekt_payload(&value, title) else {
+            return;
         };
 
         if !deck_matches_commanders(&deck, commander_names) {
-            continue;
+            return;
         }
 
         let reference = reference_from_parsed(
             label,
-            title,
+            title.clone(),
             public_url,
             &deck,
         );
 
         let _ = save_cached_reference_deck(&reference);
-        out.push(reference);
-    }
+        *result = Some(reference);
+    });
+    out.extend(to_fetch.into_iter().filter_map(|(_, _, r)| r));
 
     logging::record(
         "REF",
@@ -868,6 +879,8 @@ fn fetch_moxfield_references(
 
     let client = match Client::builder()
         .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .build()
     {
         Ok(client) => client,
@@ -1059,6 +1072,8 @@ fn fetch_cedh_ddb_references(
 ) -> Vec<ReferenceDeck> {
     let client = match Client::builder()
         .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .build()
     {
         Ok(client) => client,
@@ -1166,46 +1181,32 @@ fn analyze_reference_combos(
     decks: &mut [ReferenceDeck],
     limit: usize,
 ) {
-    let mut newly_scanned = 0usize;
+    let commander_set = commander_names
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect::<HashSet<_>>();
+    let mut to_scan: Vec<&mut ReferenceDeck> = decks
+        .iter_mut()
+        .filter(|deck| !deck.combo_scan_complete)
+        .take(limit)
+        .collect();
+    let newly_scanned = to_scan.len();
 
-    for deck in decks.iter_mut() {
-        if deck.combo_scan_complete {
-            continue;
-        }
-
-        if newly_scanned >= limit {
-            break;
-        }
-
-        newly_scanned += 1;
-
-        let commander_entries = commander_names
-            .iter()
-            .map(|name| DeckEntry {
-                quantity: 1,
-                name: name.clone(), ..Default::default() })
-            .collect::<Vec<_>>();
-
-        let commander_set = commander_names
-            .iter()
-            .map(|name| name.to_ascii_lowercase())
-            .collect::<HashSet<_>>();
-
-        let main = deck
-            .cards
-            .iter()
-            .filter(|name| {
-                !commander_set.contains(&name.to_ascii_lowercase())
-            })
-            .map(|name| DeckEntry {
-                quantity: 1,
-                name: name.clone(), ..Default::default() })
-            .collect::<Vec<_>>();
-
+    // Four requests at a time (each worker pauses between its calls), so a
+    // first build doesn't wait on 24 Spellbook calls one after another.
+    parallel_each(&mut to_scan, 4, |deck| {
         let parsed = ParsedDeck {
             name: deck.title.clone(),
-            commanders: commander_entries,
-            main,
+            commanders: commander_names
+                .iter()
+                .map(|name| DeckEntry { quantity: 1, name: name.clone(), ..Default::default() })
+                .collect(),
+            main: deck
+                .cards
+                .iter()
+                .filter(|name| !commander_set.contains(&name.to_ascii_lowercase()))
+                .map(|name| DeckEntry { quantity: 1, name: name.clone(), ..Default::default() })
+                .collect(),
             sideboard: Vec::new(),
             format: Default::default(),
             considering: Vec::new(),
@@ -1243,9 +1244,8 @@ fn analyze_reference_combos(
                 );
             }
         }
-
         thread::sleep(Duration::from_millis(140));
-    }
+    });
 
     logging::record(
         "REF",
@@ -1255,6 +1255,23 @@ fn analyze_reference_combos(
             limit,
         ),
     );
+}
+
+/// Run `f` on every item with up to `workers` threads (items are handed out
+/// in order). Network loops use it to overlap their requests.
+fn parallel_each<T: Send, F: Fn(&mut T) + Sync>(items: &mut [T], workers: usize, f: F) {
+    let next = std::sync::Mutex::new(items.iter_mut());
+    thread::scope(|scope| {
+        for _ in 0..workers.max(1) {
+            scope.spawn(|| loop {
+                let item = next.lock().ok().and_then(|mut it| it.next());
+                match item {
+                    Some(item) => f(item),
+                    None => break,
+                }
+            });
+        }
+    });
 }
 
 /// Pull (deck id, deck name) pairs out of an Archidekt search response,

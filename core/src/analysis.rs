@@ -431,14 +431,46 @@ for entry in &deck.sideboard {
     })
 }
 
-/// A card's roles from its rules text (simple phrase checks):
-/// ramp ("add {", "add one mana…", Treasure, land search), draw, tutor,
-/// removal, counterspell, board wipe, recursion, protection, graveyard use.
+/// A card's roles from its rules text (phrase checks plus a few patterns):
+/// ramp ("add {", "add one mana…", Treasure, land search), draw, tutor (any
+/// search for a nonland card: Goblin Matron, Stoneforge Mystic, Aura
+/// tutors, transmute), removal (destroy/exile/bounce/steal, burn that can
+/// hit a creature, fight, edicts, Pacifism-style auras), counterspell,
+/// board wipe (destroy/exile/bounce all or each, damage to each creature,
+/// Cyclonic Rift, Aetherize), recursion, protection, graveyard use.
 /// Used everywhere: analysis, generator scores, auto-tag, suggestions,
-/// goldfish. Known misreads: utility lands (Bojuka Bog counts as removal);
-/// cards that draw only conditionally count as draw.
+/// goldfish. The card's own name is replaced by "this" first, so a name
+/// can't match a phrase. Known misreads: utility lands (Bojuka Bog counts
+/// as removal); cards that draw only conditionally count as draw.
 pub fn classify_card(card: &Card) -> CardRoles {
-    let oracle = card.oracle_text.to_ascii_lowercase();
+    // The generator asks for the same ~15k candidates' roles many times per
+    // build; the answer depends only on the name and rules text.
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    card.name.hash(&mut h);
+    card.oracle_text.hash(&mut h);
+    card.type_line.hash(&mut h);
+    let key = h.finish();
+    if let Some(roles) = ROLE_CACHE.read().ok().and_then(|m| m.get(&key).copied()) {
+        return roles;
+    }
+    let roles = classify_uncached(card);
+    if let Ok(mut m) = ROLE_CACHE.write() {
+        if m.len() > 200_000 {
+            m.clear();
+        }
+        m.insert(key, roles);
+    }
+    roles
+}
+
+static ROLE_CACHE: std::sync::LazyLock<std::sync::RwLock<std::collections::HashMap<u64, CardRoles>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn classify_uncached(card: &Card) -> CardRoles {
+    let raw = card.oracle_text.to_ascii_lowercase();
+    let oracle = own_name_to_this(&raw, &card.name);
+    let oracle = oracle.as_str();
     let type_line = card.type_line.to_ascii_lowercase();
 
     let is_land = type_line.contains("land");
@@ -455,6 +487,7 @@ pub fn classify_card(card: &Card) -> CardRoles {
                 || oracle.contains("create a treasure token")
                 || oracle.contains("create two treasure tokens")
                 || oracle.contains("search your library for a basic land")
+                || oracle.contains("search your library for up to two basic land")
                 || oracle.contains("search your library for a land card")
                 || oracle.contains("put a land card from your hand onto the battlefield")
         );
@@ -462,34 +495,36 @@ pub fn classify_card(card: &Card) -> CardRoles {
     let draw = oracle.contains("draw a card")
         || oracle.contains("draw two cards")
         || oracle.contains("draw three cards")
+        || oracle.contains("draw four cards")
+        || oracle.contains("draw x cards")
         || oracle.contains("draw cards equal")
         || oracle.contains("draw that many cards")
+        || oracle.contains("draws a card")
         || oracle.contains("exile the top card of your library")
         || oracle.contains("exile the top two cards of your library");
 
-    let tutor = oracle.contains("search your library for a card")
-        || oracle.contains("search your library for an artifact card")
-        || oracle.contains("search your library for an enchantment card")
-        || oracle.contains("search your library for a creature card")
-        || oracle.contains("search your library for an instant card")
-        || oracle.contains("search your library for a sorcery card")
-        || oracle.contains("search your library for a permanent card")
-        || oracle.contains("search your library for a card with mana value");
+    // Any search for a nonland card (Goblin Matron, Stoneforge Mystic,
+    // Aura tutors); searches for lands are ramp, "card named X" is too narrow.
+    let tutor = ROLE_RX.tutor.find_iter(oracle).any(|m| {
+        let what = m.as_str();
+        !["land", "basic", "plains", "island", "swamp", "mountain", "forest", "named", "gate", "desert"]
+            .iter()
+            .any(|w| what.contains(w))
+    }) || oracle.contains("transmute {");
 
-    let wipe = oracle.contains("destroy all creatures")
-        || oracle.contains("exile all creatures")
-        || oracle.contains("destroy all nonland permanents")
-        || oracle.contains("exile all nonland permanents")
-        || oracle.contains("all creatures get -")
-        || oracle.contains("each creature gets -");
+    // A removal phrase counts unless its sentence only hits graveyard cards
+    // or your own permanents (Rescue, Ephemerate, Bojuka-style exile).
+    let removal = ROLE_RX.removal.find_iter(oracle).any(|m| {
+        let rest = &oracle[m.start()..];
+        let sentence = &rest[..rest.find('.').unwrap_or(rest.len())];
+        !(sentence.contains("graveyard") || ROLE_RX.own_target.is_match(sentence) || m.as_str().ends_with("target") && rest[m.as_str().len()..].trim_start().starts_with("card"))
+    })
+        // Pacifism, Arrest, Lignify, Darksteel Mutation: auras that shut
+        // a creature off.
+        || (type_line.contains("aura") && ROLE_RX.lockdown_aura.is_match(oracle));
 
-    let removal = !wipe
-        && (oracle.contains("destroy target")
-            || oracle.contains("exile target")
-            || oracle.contains("return target creature")
-            || oracle.contains("return target permanent")
-            || oracle.contains("target creature gets -")
-            || oracle.contains("target permanent's controller sacrifices"));
+    // Overloaded removal (Cyclonic Rift, Vandalblast) is a wipe too.
+    let wipe = ROLE_RX.wipe.is_match(oracle) || (removal && oracle.contains("overload {"));
 
     // "Counter target <anything> spell/ability" in one sentence, so Swan
     // Song ("counter target enchantment, instant, or sorcery spell") and
@@ -498,11 +533,12 @@ pub fn classify_card(card: &Card) -> CardRoles {
         let rest = &oracle[i..];
         let sentence = &rest[..rest.find('.').unwrap_or(rest.len())];
         sentence.contains("spell") || sentence.contains("ability")
-    });
+    }) || oracle.contains("counter up to one target");
 
     let recursion = (oracle.contains("from your graveyard")
         && (oracle.contains("return target")
             || oracle.contains("return a ")
+            || oracle.contains("return up to")
             || oracle.contains("cast ")
             || oracle.contains("play ")))
         || oracle.contains("return all")
@@ -530,6 +566,52 @@ pub fn classify_card(card: &Card) -> CardRoles {
         graveyard,
     }
 }
+
+/// `text` with the card's own name (and its short name before a comma,
+/// and each face's name) replaced by "this".
+fn own_name_to_this(text: &str, name: &str) -> String {
+    let mut out = text.to_string();
+    let lower = name.to_ascii_lowercase();
+    let mut names: Vec<&str> = lower.split(" // ").collect();
+    for n in names.clone() {
+        if let Some((short, _)) = n.split_once(',') {
+            names.push(short);
+        }
+    }
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    for n in names {
+        if n.len() >= 3 {
+            out = out.replace(n, "this");
+        }
+    }
+    out
+}
+
+struct RolePatterns {
+    tutor: regex::Regex,
+    wipe: regex::Regex,
+    removal: regex::Regex,
+    lockdown_aura: regex::Regex,
+    own_target: regex::Regex,
+}
+
+static ROLE_RX: std::sync::LazyLock<RolePatterns> = std::sync::LazyLock::new(|| RolePatterns {
+    // A search for a nonland card (the land check is separate below).
+    tutor: regex::Regex::new(r"search your library (and/or graveyard )?for (a|an|any|one|two|three|up to (one|two|three|x)|any number of|x) [^.,]{0,60}?cards?\b").unwrap(),
+    wipe: regex::Regex::new(
+        r"(destroy|exile) all (creatures|nonland permanents|other creatures|attacking creatures|artifacts|enchantments|permanents|nonland|creatures and)|(destroy|exile) each (creature|nonland permanent|artifact|other creature)|return (all|each) (nonland permanents?|creatures?|attacking creatures|other creatures|permanents?)[^.]{0,40}(you don't control )?[^.]{0,20}to (its|their) owners?'s? hands?|damage to each creature|(all|each) creatures? gets? -|each player sacrifices (all|x|that many|\w+ creatures)|each opponent sacrifices all|all creatures get -|destroy all creatures",
+    )
+    .unwrap(),
+    removal: regex::Regex::new(
+        r"(destroy|exile) (up to (one|two|x) )?(x |one |two )?target|return target (creature|nonland permanent|permanent|artifact|enchantment|attacking creature)[^.]{0,40}to (its|their) owner'?s'? hand|put target (creature|nonland permanent|permanent)[^.]{0,30}(on (the )?(top|bottom)|into its owner's library)|owner of target [^.]{0,40}shuffles|damage to (any target|target creature|target attacking|target blocking|target planeswalker|up to (one|two|three) targets?|each of up to|another target|any other target)|choose any target|deals? (damage equal to [^.]{0,40}|x damage |\d+ damage )to (any|target creature|target (attacking|blocking|tapped) creature)|fights? (target|another target|up to one target)|target creature gets -|target creature an opponent controls gets -|(target player|target opponent|each opponent) sacrifices (a|an|two)|target permanent's controller sacrifices|gain control of target|loses all abilities[^.]{0,60}base power and toughness|base power and toughness [^.]{0,30}and loses all abilities",
+    )
+    .unwrap(),
+    own_target: regex::Regex::new(r"target (\w+ ){0,4}(you control|you own)").unwrap(),
+    lockdown_aura: regex::Regex::new(
+        r"enchanted (creature|permanent) (can't attack|can't block|doesn't untap|loses all abilities|is a [^.]{0,40}with base power and toughness|has base power and toughness)|enchanted creature's activated abilities can't",
+    )
+    .unwrap(),
+});
 
 /// Count a card under every type it has (an artifact creature counts as
 /// both).
@@ -969,5 +1051,50 @@ pub fn pretty_identity(identity: &str) -> String {
         "Colorless".to_string()
     } else {
         identity.to_string()
+    }
+}
+
+#[cfg(test)]
+mod role_tests {
+    use super::*;
+
+    fn cards() -> std::collections::HashMap<String, Card> {
+        let raw: std::collections::HashMap<String, (String, String)> =
+            serde_json::from_str(include_str!("../tests/fixtures/role_cards.json")).unwrap();
+        raw.into_iter()
+            .map(|(name, (type_line, text))| {
+                let card = Card { name: name.clone(), type_line, oracle_text: text, ..Default::default() };
+                (name, card)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn real_cards_get_the_right_roles() {
+        let all = cards();
+        let r = |n: &str| classify_card(all.get(n).unwrap_or_else(|| panic!("fixture missing {n}")));
+        for n in [
+            "Lightning Bolt", "Burst Lightning", "Comet Storm", "Massive Raid", "Abrade", "Chaos Warp", "Arrest", "Lignify",
+            "Oppressive Rays", "Pacifism", "Swords to Plowshares", "Vandalblast", "Gempalm Incinerator", "Goblin Sharpshooter",
+            "Snap", "Into the Flood Maw", "Curse of the Swine", "Generous Gift", "Beast Within", "Pongify", "Path to Exile",
+        ] {
+            assert!(r(n).removal, "{n} should be removal");
+        }
+        for n in ["Blasphemous Act", "Cyclonic Rift", "Aetherize", "Wrath of God", "Winds of Rath"] {
+            assert!(r(n).wipe, "{n} should be a board wipe");
+        }
+        for n in [
+            "Goblin Matron", "Goblin Recruiter", "Stoneforge Mystic", "Open the Armory", "Totem-Guide Hartebeest", "Muddle the Mixture",
+            "Demonic Tutor", "Steelshaper's Gift", "Gamble", "Shrine Steward",
+        ] {
+            assert!(r(n).tutor, "{n} should be a tutor");
+        }
+        for n in ["Rampant Growth", "Cultivate", "Kodama's Reach", "Evolving Wilds", "Sol Ring", "Rancor", "Krenko, Mob Boss", "Goblin King"] {
+            assert!(!r(n).tutor, "{n} is not a tutor");
+        }
+        for n in ["Rancor", "Krenko, Mob Boss", "Goblin King", "Sol Ring", "Rampant Growth"] {
+            assert!(!r(n).removal && !r(n).wipe, "{n} is not removal");
+        }
+        assert!(r("Rampant Growth").ramp && r("Cultivate").ramp);
     }
 }

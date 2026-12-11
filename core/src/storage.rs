@@ -200,13 +200,20 @@ pub fn report() -> StorageReport {
     }
 }
 
-/// Deck research (EDHREC pages, reference decklists, tournament data, the
-/// AI's web research) is no longer kept between builds: a saved snapshot was
-/// keyed by commander and bracket only, so a build with different play
-/// styles could reuse research gathered for another one. It lives only for
-/// the job that downloads it.
+/// Research snapshots keyed only by commander and bracket (reference deck
+/// snapshots, the AI's web research) aren't kept between builds: a build
+/// with different play styles could reuse research gathered for another.
+/// Per-page caches (EDHREC, PDHREC, decklist crawls) stay, with their own
+/// freshness limits.
 pub fn clear_research() {
-    let _ = clean(&["research".to_string(), "ai_research".to_string()]);
+    // Only the snapshots keyed by commander and bracket alone go: EDHREC and
+    // PDHREC pages are cached per commander *and* theme with their own
+    // freshness limits, so keeping them is correct and saves a download on
+    // every build (and lets a build fall back to them offline).
+    for path in ["data/reference_cache"] {
+        let _ = remove(Path::new(path));
+    }
+    let _ = clean(&["ai_research".to_string()]);
 }
 
 /// Clears deck research when a job starts and again when it ends (also when

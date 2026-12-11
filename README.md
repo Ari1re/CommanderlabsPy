@@ -169,7 +169,9 @@ Commander brackets only apply to Commander. For PDH the power level sets how har
 
 At **Bracket 5 (cEDH)**, the generator builds from cEDH Decklist Database lists first; casual decklists and EDHREC only break ties. The deck's notes say which sources were used.
 
-Every generated deck is checked before it's saved: exactly 100 cards, singleton, inside the commander's colors, Commander-legal, and locked to the bracket you picked.
+Every generated deck is checked before it's saved: exactly 100 cards, singleton, inside the commander's colors, Commander-legal, and no stronger than the bracket you picked. A bracket is a ceiling: at Brackets 1–3 the builder never adds Game Changers, tutors, fast mana or infinite combos just to reach the number (Bracket 3 allows up to three Game Changers; it doesn't require them). Brackets 4 and 5 do add power when a build comes in under.
+
+Builds without the AI model follow the same rules a good deckbuilder would: enough removal, card draw and ramp for the commander (and not double the ramp), a board wipe, creatures to carry Auras or Equipment, lords and payoffs for typal decks, and no cards that work against the deck (blinking your own enchanted creature, wiping your own Auras).
 
 ### Add an existing deck
 
@@ -382,7 +384,7 @@ Pick a **theme** (the gallery folds open from **Theme**): Dark, Light, Match sys
 
 **Storage** shows how much space Commander Lab uses and what it's for, and cleans what can be downloaded or rebuilt again, without touching your decks:
 
-- **Deck research**: saved EDHREC, PDHREC, decklist and tournament data (the next build per commander re-downloads it)
+- **Deck research**: saved EDHREC, PDHREC, decklist and tournament data. Builds reuse it while it's fresh (EDHREC pages for a day or so, PDHREC for three days), so building the same commander again is faster; after clearing, the next build per commander downloads it again
 - **Card images**, **Printings and tags**, **AI web research**, **Logs**, and **Leftover downloads** (the raw card file and installed updates)
 - **AI models** (the built-in AI needs one downloaded again afterwards)
 - **Compact the card database**: kept, but compacting reclaims space left by card data updates, often tens of MB

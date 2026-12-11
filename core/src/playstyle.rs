@@ -354,8 +354,17 @@ fn build_profile(style: &str) -> Profile {
             generated: false,
         };
     }
-    // Typal: a creature type ("Goblins", "Elves", "Zombies").
-    let kind = crate::oracle_search::singular(&key);
+    // Typal: a creature type ("Goblins", "Elves", "Zombies"), also as EDHREC
+    // names it ("Goblin Typal", "Elf Tribal", "Kindred Zombies").
+    let bare = key
+        .trim_end_matches(" typal")
+        .trim_end_matches(" tribal")
+        .trim_end_matches(" kindred")
+        .trim_start_matches("kindred ")
+        .trim_start_matches("typal ")
+        .trim_start_matches("tribal ")
+        .trim();
+    let kind = crate::oracle_search::singular(bare);
     if crate::oracle_search::CREATURE_TYPES.contains(&kind.as_str()) {
         let lords = res(&[
             &format!(r"\b{kind}s?\b[^.]{{0,30}}(you control )?(get|have)"),
@@ -939,5 +948,34 @@ mod tests {
         let p = profile_for("Aggro");
         assert_eq!(p.curve_max, Some(3.0));
         assert!(p.brief().contains("at or under 3.0"));
+    }
+
+    #[test]
+    fn edhrec_typal_names_build_a_typal_profile() {
+        for name in ["Goblin Typal", "Goblins", "Goblin Tribal", "Kindred Goblins"] {
+            let p = profile_for(name);
+            assert!(p.components.iter().any(|c| c.key == "lords"), "{name} should be typal");
+        }
+        let king = card("Goblin King", "Creature — Goblin", 3.0, "Other Goblins get +1/+1 and have mountainwalk.");
+        let p = profile_for("Goblin Typal");
+        let lords = p.components.iter().position(|c| c.key == "lords").unwrap();
+        assert!(parts_of(&p, &king).contains(&lords), "Goblin King is a typal payoff");
+    }
+
+    #[test]
+    fn aura_and_equipment_decks_need_creatures() {
+        for style in ["Auras", "Equipment", "Voltron"] {
+            let p = profile_for(style);
+            assert!(p.components.iter().any(|c| c.key == "bodies" && c.core), "{style} needs a creature floor");
+        }
+        let heroic = card("Akroan Skyguard", "Creature — Human Soldier", 2.0, "Flying\nHeroic — Whenever you cast a spell that targets this creature, put a +1/+1 counter on this creature.");
+        let p = profile_for("Auras");
+        let payoffs = p.components.iter().position(|c| c.key == "payoffs").unwrap();
+        assert!(parts_of(&p, &heroic).contains(&payoffs), "heroic creatures are aura payoffs");
+        let pacifism = card("Pacifism", "Enchantment — Aura", 2.0, "Enchant creature\nEnchanted creature can't attack or block.");
+        let auras = p.components.iter().position(|c| c.key == "auras").unwrap();
+        assert!(!parts_of(&p, &pacifism).contains(&auras), "Pacifism doesn't grow your own creature");
+        let ephemerate = card("Ephemerate", "Instant", 1.0, "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound");
+        assert!(p.avoid_reason(&ephemerate).is_some(), "blinking knocks your own auras off");
     }
 }

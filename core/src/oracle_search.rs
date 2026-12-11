@@ -101,6 +101,12 @@ pub(crate) const CREATURE_TYPES: &[&str] = &[
     "hound", "salamander", "crab", "badger", "raccoon", "lemur", "mole", "bard", "detective", "mount",
 ];
 
+/// Text that mentions a theme without playing it: removal aimed at it and
+/// "costs {X} less" reductions.
+static THEME_NOISE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+    Regex::new(r"(destroy|exile|counter) (all |each |up to \w+ |any number of )?(other )?(target )?(\w+ ){0,2}(auras?|enchantments?|equipment|artifacts?|\w+s)\b( attached to [^.]*)?|costs? \{x\} (less|more)").unwrap()
+});
+
 impl ThemeMatcher {
     /// Build the matcher for a theme name. Known themes ("Tokens", "-1/-1
     /// Counters", "Aristocrats"…) get hand-written rules with weights (payoffs
@@ -205,6 +211,7 @@ impl ThemeMatcher {
             ],
             "equipment" | "voltron" | "equip" => vec![
                 r(r"equipped creature|\bequip\b", "is or helps Equipment", 3),
+                r(r"\bequipment\b", "cares about Equipment", 3),
                 r(r"enchanted creature gets \+", "Aura that grows a creature", 2),
                 r(r"attach (target|an|all)|equip abilities you activate cost", "moves or cheapens Equipment", 4),
                 r(r"\b(hexproof|shroud|indestructible)\b", "protects a big threat", 1),
@@ -212,6 +219,7 @@ impl ThemeMatcher {
             "auras" | "aura" | "enchantress" | "enchantments" | "enchantment" => vec![
                 r(r"whenever you cast an (aura|enchantment)|whenever an (aura|enchantment) (you control )?enters", "pays off enchantments", 4),
                 r(r"enchanted creature", "is an Aura", 2),
+                r(r"\bauras?\b", "cares about Auras", 2),
                 r(r"for each (aura|enchantment) you control", "scales with enchantments", 3),
                 r(r"\bconstellation\b", "has constellation", 4),
             ],
@@ -354,10 +362,14 @@ impl ThemeMatcher {
     pub fn score(&self, card: &Card) -> (i32, Option<&'static str>) {
         // The mana cost too, so "X spells" finds Exsanguinate ({X}{B}{B}),
         // not just cards with {X} in an ability.
+        // Hate for the theme ("destroy target Aura", "exile all Goblins")
+        // and cost reductions by X ("costs {X} less") don't count as fitting.
+        let oracle = card.oracle_text.to_ascii_lowercase();
+        let oracle = THEME_NOISE.replace_all(&oracle, " ");
         let text = format!(
             "{}\n{}\n{}\n{}",
             card.type_line.to_ascii_lowercase(),
-            card.oracle_text.to_ascii_lowercase(),
+            oracle,
             card.keywords.to_ascii_lowercase(),
             card.mana_cost.to_ascii_lowercase()
         );

@@ -1540,6 +1540,14 @@
      "any": [
       {
        "finisher": true
+      },
+      {
+       "text": [
+        "whenever you cast an instant or sorcery[^.]{0,60}create",
+        "whenever you cast (an instant|a noncreature)[^.]{0,60}(each opponent|deals? \\d+ damage)",
+        "flying[^.]{0,40}tokens? you control get",
+        "creatures you control (get|have) [^.]{0,20}flying"
+       ]
       }
      ]
     }
@@ -1822,6 +1830,19 @@
      ]
     },
     {
+     "key": "bodies",
+     "label": "creatures to suit up",
+     "min": 10,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      }
+     ]
+    },
+    {
      "key": "protect",
      "label": "protection",
      "min": 6,
@@ -1861,7 +1882,7 @@
    "name": "Equipment",
    "aliases": [],
    "plan": "equip your creatures for value and damage",
-   "notes": "14+ equipment, payoffs for equipping (cheap equip, equip triggers), creatures to carry them.",
+   "notes": "14+ equipment, 14+ creatures to carry it, payoffs and free or cheap equip (Puresteel Paladin, Sigarda's Aid), equipment tutors, protection.",
    "parts": [
     {
      "key": "equipment",
@@ -1877,6 +1898,19 @@
      ]
     },
     {
+     "key": "bodies",
+     "label": "creatures to carry equipment",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
+       ]
+      }
+     ]
+    },
+    {
      "key": "payoffs",
      "label": "equip payoffs",
      "min": 4,
@@ -1887,13 +1921,30 @@
         "whenever [^.]{0,40}becomes equipped",
         "equip abilities you activate cost",
         "attach (target|an?) equipment",
-        "for each equipment"
+        "for each equipment",
+        "equip \\{0\\}",
+        "equip abilities [^.]{0,30}cost",
+        "whenever you cast an (artifact|equipment)",
+        "equipment (spells )?you (control|cast)",
+        "whenever an equipment",
+        "for each (aura and )?equipment",
+        "attached to it",
+        "search your library for an (aura or )?equipment",
+        "double strike"
        ]
       }
      ]
     }
    ],
-   "avoid": []
+   "avoid": [
+    {
+     "text": [
+      "(destroy|exile) all artifacts",
+      "destroy each artifact"
+     ],
+     "why": "wipes your own equipment"
+    }
+   ]
   },
   {
    "name": "Cheerios",
@@ -1936,7 +1987,7 @@
    "name": "Auras",
    "aliases": [],
    "plan": "enchant your creatures and grow them",
-   "notes": "14+ auras, payoffs for auras (Sram, Light-Paws effects) and protection.",
+   "notes": "14+ auras that go on your own creatures, 14+ creatures to carry them (heroic and aura-payoff creatures first), aura tutors and recursion, and protection. Skip land auras and auras meant for opponents.",
    "parts": [
     {
      "key": "auras",
@@ -1947,6 +1998,32 @@
       {
        "types": [
         "aura"
+       ],
+       "text": [
+        "enchant creature",
+        "enchant permanent",
+        "enchanted creature gets",
+        "bestow"
+       ],
+       "exclude": [
+        "can't attack",
+        "can't block",
+        "loses all abilities",
+        "is goaded",
+        "base power and toughness 0"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "bodies",
+     "label": "creatures to enchant",
+     "min": 14,
+     "core": true,
+     "any": [
+      {
+       "types": [
+        "creature"
        ]
       }
      ]
@@ -1962,7 +2039,15 @@
         "whenever you cast an aura",
         "aura spells",
         "enchanted (creature|permanent)s? you control",
-        "for each aura"
+        "for each aura",
+        "\\bheroic\\b",
+        "whenever you cast a spell that targets",
+        "whenever (an aura|one or more auras) (you control )?(enters|becomes attached)",
+        "auras? you control",
+        "enchanted creatures you control",
+        "for each aura",
+        "return target aura card",
+        "search your library for an aura"
        ]
       }
      ]
@@ -1984,7 +2069,32 @@
      ]
     }
    ],
-   "avoid": []
+   "avoid": [
+    {
+     "text": [
+      "exile target creature you control, then return",
+      "exile up to one target creature you control, then return",
+      "flicker"
+     ],
+     "why": "blinks your own creature and knocks its auras off"
+    },
+    {
+     "text": [
+      "enchanted creature [^.]{0,40}is goaded"
+     ],
+     "types": [
+      "aura"
+     ],
+     "why": "forces your own enchanted creature to attack"
+    },
+    {
+     "text": [
+      "(destroy|exile) all (auras|enchantments)",
+      "return all enchantments"
+     ],
+     "why": "wipes your own auras"
+    }
+   ]
   },
   {
    "name": "Enchantress",

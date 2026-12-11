@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.61.0
+
+**The builder works without the AI model.** We built the same decks with and without AI help (Krenko, Mob Boss Goblins; Talrand, Sky Summoner Spellslinger; Wyleth, Soul of Steel Equipment; Golden-Tail Trainer Auras in Pauper Commander). The AI decks won every time, by up to a full grade, and every win came from something the builder got wrong on its own. Those are fixed, and the no-AI builds now match the AI ones:
+
+- **Removal, wipes and tutors are recognized.** Burn (Lightning Bolt, Comet Storm, Massive Raid), fight, edicts, Pacifism-style Auras (Arrest, Lignify) and Chaos Warp now count as removal. Blasphemous Act, Cyclonic Rift and Aetherize count as board wipes. Any search for a nonland card counts as a tutor (Goblin Matron, Stoneforge Mystic, Open the Armory, Aura tutors, transmute). Before, a red deck's burn counted as nothing, so builds came out with 4–6 pieces of interaction.
+- **Slots are held for removal, card draw and ramp.** Once the slots left only cover what's missing, a card has to fill one of those or the play style's core to get in. Ramp past the commander's target is discouraged (the Pauper test deck had 17 ramp pieces against a target of 9).
+- **Brackets are a ceiling.** Brackets 1–3 no longer force in Game Changers, tutors or fast mana to "reach" the bracket (that put Crop Rotation and Smothering Tithe into decks), and no longer seed infinite combos (Dualcaster Mage + Twinflame was locked into a Bracket 3 Krenko deck). Your own requested combos still go in. A deck that plays below the bracket you picked is accepted.
+- **No dead lands.** A nonbasic land goes in only when it's played with the commander or fixes the deck's colours, and Game Changer lands need evidence. Field of the Dead no longer shows up in mono-colour decks.
+- **Typal themes work as typal.** "Goblin Typal" (how the app and EDHREC name it) was read as an unknown mechanic, so Goblin King and other lords didn't count as payoffs. It now gets the typal rules: creatures of the type and lords.
+- **Aura, Equipment and Voltron decks get creatures.** Each needs at least 14 creatures (10 for Voltron) to carry the gear; the Pauper test deck had 28 Auras and 6 creatures. Heroic creatures and Aura tutors count as Aura payoffs; free-equip and equipment-tutor cards count as Equipment payoffs. Land Auras and Auras meant for opponents don't count toward the Aura total.
+- **Cards that work against the deck are kept out.** Blinking your own creature in an Aura deck (Ephemerate), Auras that goad your own creature, and wipes of your own Auras or Equipment.
+- **Theme matching ignores hate.** "Destroy target Aura" no longer counts as fitting an Auras deck, and "costs {X} less" no longer suggests X Spells. Rules text naming Equipment (Wyleth) suggests Equipment.
+- **Faster builds.** Reference decklists and Commander Spellbook combo checks download four at a time instead of one after another, every download has a timeout, Moxfield's search (which currently ignores its commander filter and returned nothing usable) is skipped, and card roles are worked out once per card instead of on every pass. EDHREC and PDHREC pages are kept between builds while fresh instead of being deleted at the start of every build, so a second build of the same commander skips those downloads. A no-AI build takes 2–4 seconds of work on a desktop on top of its downloads.
+- **AI fixes.** The AI's card list showed EDHREC play rates as about 1% for every card (a fraction printed as a percent). Its card search ranks quality alongside theme fit, so a removal search shows Lightning Bolt before cards that only destroy Walls.
+
 ## 0.60.0
 
 - **Pauper Commander theme searches, done properly.** Typing a theme on the Build screen ("voltron", "aura", "control", "elves", "control voltron") in Pauper Commander now:
