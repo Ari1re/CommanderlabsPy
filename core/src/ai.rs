@@ -1937,6 +1937,54 @@ pub struct GenerationHints {
     pub model: String,
 }
 
+/// The AI model's job for the player's instructions: turn their own words
+/// into rules the app enforces and checks ([`crate::instructions`]), instead
+/// of picking cards itself. Card names it gives (cards to avoid) are checked
+/// against the database like every other name.
+pub fn instruction_rules(
+    instructions: &str,
+    commanders: &[crate::data::Card],
+    format: crate::format::Format,
+    bracket: u8,
+    play_styles: &[String],
+) -> Result<crate::instructions::Plan> {
+    let ai = LocalAi::connect()?;
+    let system = format!(
+        "You turn a Magic: The Gathering player's deckbuilding instructions into rules a program enforces. \
+         The program builds the deck itself from researched data and checks every rule you write on the finished list, \
+         so write rules, not card suggestions.\n\n\
+         FORMAT: {format}. TARGET BRACKET: {bracket}. PLAY STYLES: {styles}.\nCOMMANDER:\n{commander}\n\n\
+         HOW TO ANSWER: one JSON object only, no prose or code fences.",
+        format = format_rules(format, false),
+        styles = if play_styles.is_empty() { "the app's choice".to_string() } else { play_styles.join(" + ") },
+        commander = commander_block(commanders),
+    );
+    let prompt = format!(
+        "THE PLAYER'S INSTRUCTIONS:\n{instructions}\n\n\
+         Turn every instruction into one or more rules. Rule kinds:\n\
+         - \"role_min\" / \"role_max\": at least / at most \"count\" cards with a \"role\": ramp, draw, interaction, wipes, protection, \
+           recursion, tutors, creatures, instants (instants and flash), instant_interaction (removal or counters you can cast at instant speed). A 100-card deck usually runs about 10 ramp, 10 draw, 8-10 interaction, \
+           1-3 wipes; \"lots of\" means about 12-15. \"No tutors\" is role_max tutors 0.\n\
+         - \"prefer\": at least \"count\" cards matching \"text\" (a short regular expression on lowercase rules text, e.g. \
+           \"create[^.]*token\"), \"types\" (type-line words, e.g. [\"pirate\"]) and/or \"cards\" (exact names). Use it for flavour and \
+           themes too: \"feel like a pirate crew\" → types [\"pirate\"], text \"treasure|ship|sea\", count 15.\n\
+         - \"avoid\": no cards matching \"text\", \"types\" or \"cards\" (exact names) at all.\n\
+         - \"max_mv\": no nonland card with mana value above \"count\".\n\
+         - \"no_infinite_combos\", \"no_game_changers\".\n\
+         Every rule has \"instruction\": the player's words it comes from. If part of the instructions can't be written as a rule \
+         (\"make it fun to play\"), put those words in \"unclear\".\n\
+         Shape: {{\"rules\": [{{\"instruction\": \"Lean on tokens\", \"kind\": \"prefer\", \"text\": \"create[^.]*token\", \"count\": 18}}, \
+         {{\"instruction\": \"No infinite combos\", \"kind\": \"no_infinite_combos\"}}], \"unclear\": []}}"
+    );
+    let value = ai.chat_json(&system, &prompt)?;
+    let mut plan = crate::instructions::from_ai(&value);
+    if plan.rules.is_empty() && plan.unclear.is_empty() {
+        return Err(anyhow!("The AI model's answer had no rules in it."));
+    }
+    plan.source = format!("AI model ({})", ai.active_model());
+    Ok(plan)
+}
+
 /// Ask the configured AI model how to build around `commanders`. The
 /// generator treats the answer as suggestions: cards are checked against
 /// the card database, format and colors before they count.
@@ -2218,10 +2266,9 @@ impl BuildBrief {
             ]
         } else {
             &[
-                (BuildStep::Hints, "Suggest the play styles, key cards and cards to avoid."),
+                (BuildStep::Hints, "Turn the player's instructions into rules the app enforces while it builds (done before this step)."),
                 (BuildStep::Searches, "Write Scryfall searches for play styles the app has too few cards for (only some builds)."),
-                (BuildStep::Draft, "Choose the deck's spells from the candidates the app researched (EDHREC play rates and synergy, reference decklists, roles, prices, combos)."),
-                (BuildStep::Review, "Test the finished deck with the app's tools (goldfish games, role counts, curve, bracket and budget checks) and swap cards until it plays best."),
+                (BuildStep::Review, "Check the built and rules-reviewed deck against the player's instructions and fix what rules missed, using the app's tools (goldfish games, role counts, curve, bracket and budget checks)."),
             ]
         };
         let pipeline = steps
@@ -2677,10 +2724,10 @@ mod brief_tests {
             oracle_text: "Deathtouch. You may look at the top card of your library any time.".into(),
             ..Default::default()
         };
-        let s = brief.system(&[cmd], BuildStep::Draft);
+        let s = brief.system(&[cmd], BuildStep::Review);
         for must in [
             "Commander Lab",
-            ">> NOW: 3. Choose the deck's spells",
+            ">> NOW: 3. Check the built and rules-reviewed deck against the player's instructions",
             "printed at common",
             ">> TARGET: 3 Upgraded",
             "Under $100",

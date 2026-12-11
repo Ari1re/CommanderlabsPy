@@ -1359,6 +1359,48 @@ where
         play_styles: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
         styles_from_player: !selected_theme.trim().is_empty(),
     };
+    // The player's instructions as rules the build follows and checks
+    // (instructions.rs). With AI help on, the AI model writes the rules from
+    // their words; without it, the built-in parser reads the common
+    // phrasings. The Build screen's win-plan line isn't an instruction.
+    let instruction_text: String = requests
+        .instructions
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("Win plan:"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string();
+    let instruction_plan: crate::instructions::Plan = if instruction_text.is_empty() {
+        Default::default()
+    } else if options.ai_assist {
+        progress(GenerationProgress::new(6, "Reading your instructions", "[AI] turning them into rules the build follows"));
+        crate::ai::instruction_rules(&instruction_text, &commanders, format, target_bracket.bracket, &theme_list(selected_theme).iter().map(|t| t.to_string()).collect::<Vec<_>>())
+            .map_err(|err| ai_failed("reading your instructions", err))?
+    } else {
+        crate::instructions::parse(&instruction_text)
+    };
+    if !instruction_plan.is_empty() {
+        progress(GenerationProgress::new(
+            7,
+            "Your instructions",
+            format!(
+                "{} rule(s) from {}{}",
+                instruction_plan.rules.len(),
+                instruction_plan.source,
+                if instruction_plan.unclear.is_empty() {
+                    String::new()
+                } else {
+                    format!(" • not turned into a rule: {}", instruction_plan.unclear.join("; "))
+                }
+            ),
+        ));
+    }
+    let target_bracket = if instruction_plan.no_game_changers() {
+        GenerationBracket { no_game_changers: true, ..target_bracket }
+    } else {
+        target_bracket
+    };
     let excluded: HashSet<String> = requests
         .exclude
         .iter()
@@ -1422,6 +1464,7 @@ where
                     && card_budget.power_card_ok(card)))
             && target_bracket.allows_card(card, format)
             && !excluded.contains(&card.name.to_ascii_lowercase())
+            && instruction_plan.forbids(card).is_none()
     };
     let commander_entries = commanders
         .iter()
@@ -1491,8 +1534,12 @@ where
     // Step 2a (optional): "Let the AI model help" from the Build screen.
     // If the AI model fails, the build stops with its error (`ai_failed`)
     // rather than quietly building without it.
+    // Only Unique generation asks the AI model for key cards: normal builds
+    // pick cards from the research (the rules engine matched the AI's picks
+    // in testing), and the AI's job there is the player's instructions and
+    // the final review.
     let mut ai_hints: Option<crate::ai::GenerationHints> = None;
-    if options.ai_assist {
+    if options.unique {
         progress(GenerationProgress::new(18, "Asking the AI model", "Themes, key cards and cards to avoid"));
         let edhrec_names: Vec<String> = commander_edhrec_themes.iter().take(6).map(|t| t.name.clone()).collect();
         match crate::ai::generation_hints(&ai_brief, &commanders, &edhrec_names, selected_theme) {
@@ -1665,7 +1712,8 @@ where
     // Step 3: research (intelligence.rs). Deep learning reads more reference
     // decklists; `with_format` makes the sources PDH-specific for Pauper.
     let depth = if deep { crate::references::ReferenceDepth::DEEP } else { crate::references::ReferenceDepth::PEER };
-    let intelligence = crate::references::with_depth(depth, || crate::format_sources::with_format(format, || {
+    let combo_cap = if instruction_plan.no_infinite_combos() { 0 } else { target_bracket.combo_target() };
+    let mut intelligence = crate::references::with_depth(depth, || crate::format_sources::with_format(format, || {
         learn_commander_intelligence(
             &commanders,
             selected_theme,
@@ -1680,6 +1728,9 @@ where
             },
         )
     }))?;
+    // "Lots of removal", "no tutors": the player's numbers win over what
+    // this commander's decks usually run.
+    instruction_plan.adjust_targets(&mut intelligence.role_targets);
 
     // Generation and AI Agent share the learned commander model. Unique
     // generation drops what other players run (EDHREC, reference decks), so
@@ -2146,7 +2197,7 @@ where
     for (combo_cards, result, spellbook_bracket, frequency) in
         reference_snapshot.top_combos(16)
     {
-        if seeded_combos.len() >= target_bracket.combo_target() {
+        if seeded_combos.len() >= combo_cap {
             break;
         }
 
@@ -2242,7 +2293,7 @@ where
     // commander, when the reference decks didn't give enough.
     let mut spellbook_found = 0usize;
     let mut spellbook_status = if deep { "not needed" } else { "off" };
-    if deep && seeded_combos.len() < target_bracket.combo_target() {
+    if deep && seeded_combos.len() < combo_cap {
         spellbook_status = "used";
         let legal = match format {
             Format::Pdh => "pauper_commander",
@@ -2257,7 +2308,7 @@ where
             };
             spellbook_found += found.len();
             for combo in found {
-                if seeded_combos.len() >= target_bracket.combo_target() {
+                if seeded_combos.len() >= combo_cap {
                     break;
                 }
                 // Compact lines only: two or three cards.
@@ -2344,7 +2395,7 @@ let relevant_templates = templates
 // inject a generic two-card win merely because the colors allow it.
 for template in relevant_templates
 {
-    if seeded_combos.len() >= target_bracket.combo_target() {
+    if seeded_combos.len() >= combo_cap {
         break;
     }
 
@@ -2615,7 +2666,7 @@ for template in relevant_templates
     // bracket lock and budget still have the last word.
     let mut ai_draft: Option<crate::ai::AiDraft> = None;
     let mut ai_drafted: Vec<String> = Vec::new();
-    if options.ai_assist && main.len() < spell_target {
+    if options.unique && main.len() < spell_target {
         let small = crate::ai::uses_small_model();
         let slots = spell_target - main.len();
         // The small built-in model gets a short list and drafts the core;
@@ -3049,6 +3100,16 @@ for template in relevant_templates
             nonbos.insert(card.name.to_ascii_lowercase(), why);
         }
     }
+    // How many cards so far count toward each of the player's instruction
+    // rules (requested cards and anything already in the deck included).
+    let mut instruction_counts: Vec<u32> = vec![0; instruction_plan.rules.len()];
+    for entry in &main {
+        if let Some(card) = db.get_card(&entry.name)? {
+            for (c, hit) in instruction_counts.iter_mut().zip(instruction_plan.hits(&card)) {
+                *c += hit as u32;
+            }
+        }
+    }
     while main.len() < spell_target {
         let mut best_index = None;
         let mut best_score = i32::MIN;
@@ -3072,6 +3133,14 @@ for template in relevant_templates
                 || (roles.wipe && role_counts.wipe < rt.wipe)
         };
 
+        let instruction_wants = |card: &Card| {
+            instruction_plan
+                .rules
+                .iter()
+                .zip(instruction_plan.hits(card))
+                .zip(&instruction_counts)
+                .any(|((r, hit), have)| hit && matches!(r.kind, crate::instructions::Kind::Prefer(_, min) | crate::instructions::Kind::RoleMin(_, min) if *have < min))
+        };
         for (index, (card, roles, base, direct_theme, engine_match, reference_frequency, edhrec_core)) in spell_pool.iter().enumerate() {
             if used.contains(&card.name.to_ascii_lowercase()) {
                 continue;
@@ -3150,7 +3219,8 @@ for template in relevant_templates
                 + style_needs.bonus(card)
                 - style_needs.curve_penalty(card)
                 - if nonbos.contains_key(&card.name.to_ascii_lowercase()) { 1_000 } else { 0 }
-                - if tight && !fills_deficit(roles) && !style_needs.fills_short_core(card) { 5_000 } else { 0 };
+                - if tight && !fills_deficit(roles) && !style_needs.fills_short_core(card) && !instruction_wants(card) { 5_000 } else { 0 }
+                + instruction_plan.pick_bonus(card, &instruction_counts);
 
             if score > best_score {
                 best_score = score;
@@ -3174,6 +3244,9 @@ for template in relevant_templates
         used.insert(card.name.to_ascii_lowercase());
         role_counts.add_card(card, roles);
         style_needs.add(card);
+        for (c, hit) in instruction_counts.iter_mut().zip(instruction_plan.hits(card)) {
+            *c += hit as u32;
+        }
         if is_deep_obscure(card) {
             deep_obscure_picked += 1;
         }
@@ -3853,7 +3926,7 @@ if !requests.is_empty() {
         note.push_str(&format!(
             "Instructions: \"{}\"{}. ",
             requests.instructions.trim(),
-            if options.ai_assist { " (given to the AI model)" } else { " (turn on AI help to have the AI model follow them)" }
+            if options.ai_assist { " (turned into rules by the AI model; see the check below)" } else { " (common phrasings are followed without AI; see the check below)" }
         ));
     }
     for n in &request_notes {
@@ -3989,6 +4062,7 @@ progress(GenerationProgress::new(
             deck.main.iter().filter(|e| agent_theme_cards.contains(&e.name.to_ascii_lowercase())).count(),
         ),
         styles_from_player: ai_brief.styles_from_player,
+        instructions: instruction_plan.clone(),
     };
     // Step 9c-1: the rules review (review.rs), on every build: close the
     // deck's biggest gaps (roles under this commander's targets, play-style
@@ -4099,6 +4173,39 @@ progress(GenerationProgress::new(
         ),
     ));
     }
+}
+
+// Step 9c-2: the player's instructions, checked on the finished list:
+// each rule met or not, and what couldn't be written as a rule.
+if !instruction_plan.is_empty() {
+    let final_cards: Vec<Card> = deck.main.iter().filter_map(|e| db.get_card(&e.name).ok().flatten()).collect();
+    let requested_lines: Vec<Vec<String>> = requested_combos.iter().map(|c| c.cards.clone()).collect();
+    let added_combos: Vec<Vec<String>> = final_combos
+        .iter()
+        .map(|c| c.cards.clone())
+        .filter(|cards| !requested_lines.contains(cards))
+        .collect();
+    let status = crate::instructions::check(&instruction_plan, &final_cards, &added_combos);
+    for st in &status {
+        progress(GenerationProgress::new(97, "Your instructions", st.line()));
+    }
+    let met = status.iter().filter(|s| s.met).count();
+    notes.insert(
+        0,
+        format!(
+            "Your instructions (read by {}): {met} of {} rule(s) met. {}{}",
+            instruction_plan.source,
+            status.len(),
+            status.iter().map(|s| s.line()).collect::<Vec<_>>().join("; "),
+            if instruction_plan.unclear.is_empty() {
+                String::new()
+            } else if options.ai_assist {
+                format!(" Judged by the AI model, not written as rules: {}.", instruction_plan.unclear.join("; "))
+            } else {
+                format!(" Not understood without an AI model: {}. Turn on \"Let the AI model help\" to have these followed.", instruction_plan.unclear.join("; "))
+            },
+        ),
+    );
 }
 
 // Step 9d: the play style test (playstyle.rs) on the finished list: does

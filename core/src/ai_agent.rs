@@ -74,6 +74,9 @@ pub struct AgentSetup<'a> {
     /// own play styles, swaps that would go below it are refused.
     pub theme_min: usize,
     pub styles_from_player: bool,
+    /// The player's instructions as rules (instructions.rs); the review and
+    /// the AI's tests check them.
+    pub instructions: crate::instructions::Plan,
 }
 
 /// What the agent did.
@@ -119,9 +122,15 @@ pub fn run_deck_agent(
     let mut swaps_log: Vec<(String, String, String)> = Vec::new();
 
     let opening = format!(
-        "STEP: the app has built and validated this deck. Your job now is to make it play as well as possible, using \
-         Commander Lab as your toolset. Test, look for weak cards, search for better ones, swap, and test again. \
-         You have up to {MAX_STEPS} actions; finish earlier when the deck is as good as you can make it.\n\n\
+        "STEP: the app has built this deck from its research and already reviewed it by rules (roles, play style, \
+         cards that do nothing here). Your job is what rules can't do, not suggesting cards you like:\n\
+         1. Make the deck follow THE PLAYER'S INSTRUCTIONS. Fix every rule marked ✗ first, and judge the instructions \
+            that couldn't be written as rules (flavour, feel, how it should play) by reading the cards.\n\
+         2. Then use judgment the rules miss: cards whose condition this deck rarely meets, anti-synergy, a card that's \
+            weak with this commander's exact text.\n\
+         Every swap's \"why\" names the instruction or test result it fixes. If the instructions are met and nothing is \
+         wrong, finish with \"done\" without swapping: changing a good list for taste is worse than leaving it. \
+         You have up to {MAX_STEPS} actions.\n\n\
          {tools}\n\n\
          THE DECK (nonland cards; [locked] cards can't be cut):\n{list}\n\n\
          LANDS ({lands}): the app builds and balances the mana base, so leave lands alone.\n\n\
@@ -283,9 +292,9 @@ and price, best-supported first.\n\
 bracket, budget, not already in the deck) and refuses cutting [locked] cards, then tests the new list.\n\
 - {\"thought\": \"…\", \"action\": \"revert\"} — go back to the best-scoring version so far.\n\
 - {\"thought\": \"…\", \"action\": \"done\", \"args\": {\"summary\": \"one or two sentences on what you changed and why\"}} — finish.\n\
-The score is a guide, not the goal: keep the deck true to the player's play styles and requests. The PLAY STYLE TEST \
-says whether the deck actually plays as its style: fill the parts marked short first, cut anything listed as working \
-against the deck, then fill missing roles and lower the curve when mana development is poor.";
+The score is a guide, not the goal. Order of work: the player's instructions (✗ rules, then the ones you judge), \
+then the PLAY STYLE TEST (fill parts marked short, cut anything listed as working against the deck), then missing roles \
+and the curve. Don't swap a card only because you'd pick a different one.";
 
 /// Test a deck version: roles, curve, Game Changers, price, goldfish.
 /// The agent's full test score (goldfish games included), for the rules
@@ -366,7 +375,12 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let styles = crate::playstyle::test_playstyles(&main_cards, setup.commanders, &setup.themes, 600);
     let style_score = if styles.is_empty() { 0.0 } else { styles.iter().map(|r| r.score).sum::<f64>() / styles.len() as f64 };
     let style_lines = styles.iter().map(|r| r.line()).collect::<Vec<_>>().join("\n");
-    let score = 0.6 * mana + 0.6 * style_score + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over - theme_short;
+    // The player's instructions, as rules (instructions.rs): each one met
+    // or not, with the count. Unmet ones cost the most.
+    let instr_status = crate::instructions::check(&setup.instructions, &main_cards, &[]);
+    let instr_short = setup.instructions.shortfall(&main_cards);
+    let instr_lines = instr_status.iter().map(|st| st.line()).collect::<Vec<_>>().join("\n");
+    let score = 0.6 * mana + 0.6 * style_score + combo_bonus - 2.0 * role_gap - curve_penalty - gc_over - budget_over - theme_short - 4.0 * instr_short;
 
     let role_line = roles
         .iter()
@@ -386,6 +400,7 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     };
     let report = format!(
         "SCORE {score:.1}\n\
+         THE PLAYER'S INSTRUCTIONS (as rules the app checks; fix ✗ first):\n{instr}\n\
          Goldfish ({runs} games): keepable opening hands {keep:.0}%, 3 mana on turn 3 {t3:.0}%, 4 mana on turn 4 {t4:.0}%, \
          5 mana on turn 5 {t5:.0}%; {combo_line}.\n\
          Play style ({styles}): {theme} cards play it (keep at least {theme_min}{player}).\n\
@@ -410,6 +425,15 @@ fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
         gc_list = if gcs.is_empty() { String::new() } else { format!(" ({})", gcs.join(", ")) },
         budget = setup.budget.total.map(|b| format!(" (budget ${b:.0})")).unwrap_or_default(),
         styles = setup.themes.join(" + "),
+        instr = if instr_lines.is_empty() {
+            if setup.instructions.unclear.is_empty() { "none given".to_string() } else { String::new() }
+        } else {
+            instr_lines.clone()
+        } + &if setup.instructions.unclear.is_empty() {
+            String::new()
+        } else {
+            format!("\nNot written as rules, so judge these yourself: {}", setup.instructions.unclear.join("; "))
+        },
         style_lines = if style_lines.is_empty() { "no play style chosen".to_string() } else { style_lines.clone() },
         theme_min = setup.theme_min,
         player = if setup.styles_from_player { "; the player chose this play style, so it's required" } else { "" },

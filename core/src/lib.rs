@@ -15,6 +15,7 @@
 pub mod ai;
 pub mod ai_agent;
 pub mod review;
+pub mod instructions;
 pub mod ai_runtime;
 pub mod analysis;
 pub mod api;

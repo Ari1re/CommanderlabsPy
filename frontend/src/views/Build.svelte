@@ -67,9 +67,15 @@ Things to work on:
         ai.running ||
         (ai.uses_built_in && ai.models?.some((m: any) => m.installed)) ||
         (ai.config?.provider === 'api' && ai.config?.has_api_key);
-      aiAssist = aiReady;
     })
     .catch(() => (aiReady = false));
+  /** The AI model is for instructions: it follows the instructions box
+   * until the player sets the switch themselves. */
+  let aiTouched = $state(false);
+  $effect(() => {
+    const wanted = aiReady && instructions.trim().length > 0;
+    if (!aiTouched) aiAssist = wanted;
+  });
   let colors = $state<string[]>([]);
   let customTheme = $state('');
   let commanders = $state<CardView[]>([]);
@@ -681,7 +687,16 @@ Things to work on:
 
           <label class="req">
             <span class="small"><b>Instructions</b>
-              <span class="dim">{aiReady && format !== 'canlander' ? 'followed by the AI model when "Let the AI model help" is on, and kept in the deck notes' : 'kept in the deck notes; set up an AI model in Settings to have it follow them'}</span>
+              <span class="dim">
+                {#if format === 'canlander'}
+                  kept in the deck notes
+                {:else if aiReady && aiAssist}
+                  the AI model turns anything you write into rules the build follows, and the deck notes show each one as met or not
+                {:else}
+                  common ones work without AI ("no tutors", "lots of removal", "lean on tokens", "nothing over 5");
+                  for anything else, like flavour or how it should play, {aiReady ? 'turn on "Let the AI model help"' : 'set up an AI model in Settings'}
+                {/if}
+              </span>
             </span>
             <textarea class="input" rows="3" bind:value={instructions} placeholder="Lean on tokens over counters. No infinite combos. Keep lots of instant-speed interaction."></textarea>
           </label>
@@ -691,15 +706,15 @@ Things to work on:
 
       {#if aiReady && format !== 'canlander'}
         <label class="deep panel">
-          <input type="checkbox" bind:checked={aiAssist} />
+          <input type="checkbox" bind:checked={aiAssist} onchange={() => (aiTouched = true)} />
           <span>
-            <b>Let the AI model help</b>{#if app.generation === 'deep'} <span class="badge brass">Recommended</span>{/if}
+            <b>Let the AI model help</b>{#if instructions.trim()} <span class="badge brass">Recommended for your instructions</span>{/if}
             <span class="small dim">
-              Your AI model drafts the deck. Commander Lab researches the commander first (EDHREC play rates and
-              synergy, reference decklists, roles, prices), then the AI picks the spells from those candidates around
-              your play styles, bracket and budget. Every pick is checked: legal, in your colors, within the bracket
-              and budget. Commander Lab fills anything it leaves and builds the mana base. Its picks and reasons show in
-              the build log and on the Sources tab. If the AI model fails, the build stops and shows you the error.
+              Commander Lab builds and reviews the deck on its own; you don't need AI for a strong deck. Turn this on to
+              have your <b>instructions</b> followed in your own words: flavour ("feel like a pirate crew"), how it should
+              play, cards or kinds of cards to stay away from. The AI model turns them into rules the build follows, then
+              checks the finished deck against each one and fixes what's missed, with a reason for every change. It
+              doesn't pick the cards for you. If the AI model fails, the build stops and shows you the error.
             </span>
           </span>
         </label>

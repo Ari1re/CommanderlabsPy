@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.63.0
+
+**The AI model is for your instructions.** Since the builder and its deck review now build as well as the AI did, the AI model's job changes from suggesting cards to following what you ask for in your own words:
+
+- **Instructions become rules.** With AI help on, the AI model turns your instructions into rules the build enforces: at least N cards of a kind (by name, rules text or type; flavour like "a Final Fantasy party" becomes the list of those cards), at most or at least N of a role, cards to leave out, a mana value cap, no Game Changers, no infinite combos. Cards to leave out never enter the build; targets steer the picks and the deck review.
+- **Every instruction is checked.** The deck notes and build log show each instruction as met (✓) or not (✗) with the count, and anything that couldn't be written as a rule.
+- **The AI's review works from your instructions.** After the rules review, the AI model fixes unmet instructions first and judges the ones rules can't (feel, how it plays), and every swap names what it fixes. If everything is met, it finishes without swapping.
+- **No more AI card drafting in normal builds,** so AI builds are much faster (one short question before the build and the review after). Unique generation still has the AI search for and draft unusual cards.
+- **Common instructions work without AI:** "no infinite combos", "no tutors", "no Game Changers", "no board wipes", "lots of removal / card draw / ramp", "instant-speed interaction", "lean on tokens" (or a play style or creature type), "nothing over 5". The notes say which parts need AI help.
+- **Build screen:** "Let the AI model help" now explains what it's for, and turns itself on when you type instructions (until you set it yourself). It's no longer on for every build.
+
 ## 0.62.0
 
 **Deck review on every build.** The one job the AI model did that the builder couldn't, testing the finished list and swapping cards, is now done by rules on every build. It runs in well under a second, needs no model or internet, and gives the same result every time. In tests on five commanders (Krenko, Talrand, Wyleth, Golden-Tail Trainer in Pauper Commander, and Lightning, Army of One), builds without AI now match or beat the AI-assisted builds:

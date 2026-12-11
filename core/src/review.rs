@@ -77,6 +77,8 @@ struct Shape {
     big_spells: usize,
     quality: f64,
     dead: Vec<(String, String)>,
+    /// Cards counting toward each of the player's instruction rules.
+    instr: Vec<u32>,
 }
 
 /// One card's share of a Shape, worked out once per card.
@@ -89,6 +91,7 @@ struct Feat {
     price: f64,
     cmc: f64,
     quality: f64,
+    instr: Vec<bool>,
 }
 
 fn feat(setup: &AgentSetup, profiles: &[std::sync::Arc<playstyle::Profile>], card: &Card) -> Feat {
@@ -105,6 +108,7 @@ fn feat(setup: &AgentSetup, profiles: &[std::sync::Arc<playstyle::Profile>], car
         price: crate::budget::price(card),
         cmc: card.cmc,
         quality: quality(setup, card),
+        instr: setup.instructions.hits(card),
     }
 }
 
@@ -128,6 +132,9 @@ fn trial(s: &Shape, out: &Feat, add: &Feat, out_dead: bool, add_dead: bool) -> S
     t.avg_mv = t.mv_sum / t.nonland.max(1) as f64;
     t.big_spells = t.big_spells + (add.cmc >= 7.0) as usize - (out.cmc >= 7.0) as usize;
     t.quality += add.quality - out.quality;
+    for (i, c) in t.instr.iter_mut().enumerate() {
+        *c = *c + add.instr[i] as u32 - out.instr[i] as u32;
+    }
     let mut dead = t.dead.len() as i64 - out_dead as i64 + add_dead as i64;
     if dead < 0 {
         dead = 0;
@@ -292,6 +299,15 @@ fn shape(setup: &AgentSetup, cards: &[Card]) -> Shape {
         big_spells: big,
         quality: q,
         dead,
+        instr: {
+            let mut v = vec![0u32; setup.instructions.rules.len()];
+            for c in cards.iter().filter(|c| !is_land(c)) {
+                for (n, hit) in v.iter_mut().zip(setup.instructions.hits(c)) {
+                    *n += hit as u32;
+                }
+            }
+            v
+        },
     };
     sh.style_short = style_short(setup, &sh);
     sh
@@ -333,6 +349,8 @@ fn fast_score(setup: &AgentSetup, s: &Shape) -> f64 {
     score -= (s.avg_mv - 3.3).max(0.0) * 10.0;
     score -= s.big_spells.saturating_sub(2) as f64 * 2.0;
     score -= s.dead.len() as f64 * 4.0;
+    // The player's own instructions weigh the most.
+    score -= setup.instructions.shortfall_counts(&s.instr) * 4.0;
     score + s.quality * 0.5
 }
 
@@ -376,7 +394,8 @@ pub fn run(setup: &AgentSetup, deck: &ParsedDeck, progress: &mut dyn FnMut(usize
             })
             .collect();
         let fills_gap = |c: &Card| {
-            role_flags(c).iter().zip(&flags_needed).any(|(on, need)| *on && *need)
+            setup.instructions.helps(c, &cards)
+                || role_flags(c).iter().zip(&flags_needed).any(|(on, need)| *on && *need)
                 || short_parts.iter().any(|(pi, ci)| style_profiles[*pi].components[*ci].matches(c))
         };
 
@@ -458,6 +477,11 @@ pub fn run(setup: &AgentSetup, deck: &ParsedDeck, progress: &mut dyn FnMut(usize
 fn describe(setup: &AgentSetup, before: &Shape, after: &Shape, out: Option<&Card>, add: Option<&Card>, dead: &HashSet<String>) -> String {
     let t = targets(setup);
     let mut why = Vec::new();
+    for (i, r) in setup.instructions.rules.iter().enumerate() {
+        if setup.instructions.rule_shortfall(i, after.instr[i]) < setup.instructions.rule_shortfall(i, before.instr[i]) {
+            why.push(format!("your instruction \"{}\"", r.instruction));
+        }
+    }
     if let Some(out) = out {
         if dead.contains(&out.name) {
             if let Some((_, r)) = before.dead.iter().find(|(n, _)| *n == out.name) {
