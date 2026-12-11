@@ -160,6 +160,10 @@ const EVERGREEN_KEYWORDS: &[&str] = &[
     "menace", "ward", "defender", "hexproof", "indestructible", "flash", "protection", "shroud", "fear",
     "intimidate", "partner", "choose a background", "friends forever", "companion", "equip", "enchant",
     "eminence",
+    // Keyword actions Scryfall lists as keywords; they don't name a deck.
+    // (Play styles like Mill or Goad are found from the rules text instead.)
+    "double", "fight", "scry", "mill", "surveil", "goad", "sacrifice", "transform", "convert", "exile",
+    "counter", "destroy", "tap", "untap", "attach", "create", "shuffle", "reveal", "seek",
 ];
 
 /// The card with only its rules text: no type line, keywords or reminder
@@ -212,6 +216,19 @@ pub fn commander_text_play_styles(card: &Card) -> Vec<String> {
         let lower = kw.to_ascii_lowercase();
         if !EVERGREEN_KEYWORDS.contains(&lower.as_str()) && !out.iter().any(|o| o.eq_ignore_ascii_case(kw)) {
             out.push(kw.to_string());
+        }
+    }
+    // A commander whose own combat damage to a player does something
+    // (Lightning, Army of One; Sram's partner Wyleth draws on attack) wants
+    // to be suited up and sent in: Voltron.
+    {
+        let short = card.name.split(',').next().unwrap_or(&card.name).to_ascii_lowercase();
+        let self_hit = [format!("whenever {short} deals combat damage to a player"), "whenever this creature deals combat damage to a player".to_string()];
+        if card.type_line.to_ascii_lowercase().contains("creature")
+            && self_hit.iter().any(|p| lower_text.contains(p.as_str()))
+            && !out.iter().any(|o| o == "Voltron")
+        {
+            out.insert(0, "Voltron".to_string());
         }
     }
     // Creature types named in its text ("other Elves", "Dragon spells").
@@ -332,6 +349,38 @@ pub fn suggest_generation_themes(
                     _ => 1,
                 };
             }
+        }
+    }
+
+    // A keyword on the commander is only a play style when other cards in
+    // its colours share it (Landfall, Ninjutsu). Lightning, Army of One's
+    // "Stagger" and "Double" are hers alone.
+    {
+        let keywords: Vec<String> = commanders
+            .iter()
+            .flat_map(|c| c.keywords.split(',').map(|k| k.trim().to_string()).collect::<Vec<_>>())
+            .filter(|k| k.len() >= 4)
+            .collect();
+        let lonely: Vec<String> = keywords
+            .into_iter()
+            .filter(|kw| scores.get(kw).is_some_and(|slot| slot.1.starts_with("Read from")))
+            .filter(|kw| {
+                let shared = db
+                    .top_ranked_cards(20_000)
+                    .map(|cards| {
+                        cards
+                            .iter()
+                            .filter(|c| !commanders.iter().any(|cm| cm.name == c.name))
+                            .filter(|c| c.keywords.split(',').any(|k| k.trim().eq_ignore_ascii_case(kw)))
+                            .take(12)
+                            .count()
+                    })
+                    .unwrap_or(12);
+                shared < 12
+            })
+            .collect();
+        for kw in lonely {
+            scores.remove(&kw);
         }
     }
 
@@ -3852,8 +3901,7 @@ progress(GenerationProgress::new(
 // bracket and budget checks), searches the legal candidates and swaps
 // cards round by round. Every swap is checked; the bracket is validated
 // again afterwards.
-if options.ai_assist {
-    scale_progress.set(false);
+{
     let mut protected: HashSet<String> = deck
         .commanders
         .iter()
@@ -3942,6 +3990,54 @@ if options.ai_assist {
         ),
         styles_from_player: ai_brief.styles_from_player,
     };
+    // Step 9c-1: the rules review (review.rs), on every build: close the
+    // deck's biggest gaps (roles under this commander's targets, play-style
+    // parts that are short, cards that do nothing here) one checked swap at
+    // a time. With AI help on, the AI model then tests the result.
+    match crate::review::run(&setup, &deck, &mut |step, of, detail| {
+        progress(GenerationProgress::new((76 + (step * 2 / of.max(1))) as u16, "Reviewing the deck", detail));
+    }) {
+        Ok(review) => {
+            if let Some(improved) = review.deck {
+                deck = improved;
+                for (cut, added, why) in &review.changes {
+                    evidence
+                        .entry(added.clone())
+                        .or_insert((None, Vec::new()))
+                        .1
+                        .insert(0, format!("added by the deck review (replaced {cut}): {why}"));
+                }
+                if let Ok((_, rechecked)) = integrity_gate(&mut deck, target_bracket, db, &pool, &identity, &intelligence, &final_combos) {
+                    validated_bracket = rechecked;
+                }
+            }
+            notes.push(format!(
+                "Deck review: {}{}{}",
+                if review.changes.is_empty() {
+                    format!("no swap improved the list (test score {:.1})", review.score_before)
+                } else {
+                    format!(
+                        "{} swap(s), test score {:.1} → {:.1}. {}",
+                        review.changes.len(),
+                        review.score_before,
+                        review.score_after,
+                        review.changes.iter().map(|(c, a, w)| format!("{c} → {a} ({w})")).collect::<Vec<_>>().join("; ")
+                    )
+                },
+                if review.still_short.is_empty() { String::new() } else { format!(" Still short: {}.", review.still_short.join(", ")) },
+                if review.dead_left.is_empty() { String::new() } else { format!(" Kept although they do little here (locked or no better card): {}.", review.dead_left.join("; ")) },
+            ));
+            progress(GenerationProgress::new(
+                78,
+                "Deck review done",
+                format!("{} swap(s){}", review.changes.len(), if review.still_short.is_empty() { String::new() } else { format!(" • still short: {}", review.still_short.join(", ")) }),
+            ));
+        }
+        Err(err) => notes.push(format!("Deck review skipped: {err}")),
+    }
+
+    if options.ai_assist {
+    scale_progress.set(false);
     let outcome = crate::ai_agent::run_deck_agent(&setup, &deck, &mut |step, of, detail| {
         progress(GenerationProgress::new(
             (78 + (step * 18 / of.max(1))) as u16,
@@ -4002,6 +4098,7 @@ if options.ai_assist {
             outcome.score_after
         ),
     ));
+    }
 }
 
 // Step 9d: the play style test (playstyle.rs) on the finished list: does
@@ -4446,7 +4543,7 @@ notes.insert(
             weaknesses.push("No combo made the final list; the deck wins through combat or value.".into());
         }
         if !options.ai_assist {
-            weaknesses.push("Built without an AI model. Turning on AI help adds the model's key cards as another source.".into());
+            weaknesses.push("Built without an AI model: the deck review checked and tuned the list by rules. AI help can also follow instructions written in your own words.".into());
         }
 
         GenerationReport {

@@ -288,6 +288,12 @@ says whether the deck actually plays as its style: fill the parts marked short f
 against the deck, then fill missing roles and lower the curve when mana development is poor.";
 
 /// Test a deck version: roles, curve, Game Changers, price, goldfish.
+/// The agent's full test score (goldfish games included), for the rules
+/// review's before/after numbers.
+pub(crate) fn evaluate_report(setup: &AgentSetup, deck: &ParsedDeck) -> Result<f64> {
+    Ok(evaluate(setup, deck)?.score)
+}
+
 fn evaluate(setup: &AgentSetup, deck: &ParsedDeck) -> Result<Eval> {
     let db = setup.db;
     let mut ramp = 0;
@@ -576,7 +582,7 @@ fn card_info(setup: &AgentSetup, names: &[String]) -> String {
 }
 
 /// Apply swap pairs that pass every check; say why the others didn't.
-fn apply_swaps(setup: &AgentSetup, deck: &mut ParsedDeck, outs: &[String], ins: &[String]) -> (Vec<(String, String)>, Vec<String>) {
+pub(crate) fn apply_swaps(setup: &AgentSetup, deck: &mut ParsedDeck, outs: &[String], ins: &[String]) -> (Vec<(String, String)>, Vec<String>) {
     let mut applied = Vec::new();
     let mut rejected = Vec::new();
     if outs.len() != ins.len() {

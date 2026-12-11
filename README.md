@@ -173,6 +173,15 @@ Every generated deck is checked before it's saved: exactly 100 cards, singleton,
 
 Builds without the AI model follow the same rules a good deckbuilder would: enough removal, card draw and ramp for the commander (and not double the ramp), a board wipe, creatures to carry Auras or Equipment, lords and payoffs for typal decks, and no cards that work against the deck (blinking your own enchanted creature, wiping your own Auras).
 
+**Deck review.** Every build ends with a review, with or without the AI model. It tests the finished list the way the AI model's testing does (roles against this commander's targets, the play style's required parts, curve, Game Changers, budget) and swaps cards one at a time to close the biggest gaps:
+
+- roles under target (removal, card draw, ramp, board wipes, protection, recursion, tutors), and ramp or draw piled far past it;
+- play-style parts that are short (creatures to carry Auras, Equipment payoffs);
+- cards that do little in this deck: a noncombat-damage doubler with almost no noncombat damage, a typal lord for a type the deck barely runs, an Equipment or Aura payoff without the Equipment or Auras;
+- weaker cards where a card played far more with this commander fits the same job.
+
+Each swap goes through the same checks as everything else: legal, in your colours, inside the bracket and budget, never a card you asked for or a combo piece, and never below what the play style needs. The deck's notes list every swap and why, and anything still short. With **Let the AI model help** on, the AI model then tests the reviewed list.
+
 ### Add an existing deck
 
 **Decks → Add a deck**:

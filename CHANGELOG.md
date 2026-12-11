@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.62.0
+
+**Deck review on every build.** The one job the AI model did that the builder couldn't, testing the finished list and swapping cards, is now done by rules on every build. It runs in well under a second, needs no model or internet, and gives the same result every time. In tests on five commanders (Krenko, Talrand, Wyleth, Golden-Tail Trainer in Pauper Commander, and Lightning, Army of One), builds without AI now match or beat the AI-assisted builds:
+
+- It finds the deck's biggest gaps: roles under this commander's targets, ramp or draw piled far past them, play-style parts that are short, and cards that do little in this deck.
+- **Cards that do little here** are spotted by their text: a noncombat-damage doubler (Solphim) with almost no noncombat damage, a typal lord or payoff for a creature type the deck barely runs, an Equipment, Aura or Vehicle payoff without them.
+- Each round it tries the best candidates against the weakest cards and keeps the one swap that improves the deck most, then checks it like any other change: legal, in colours, bracket and Game Changer limit, budget, play-style minimums, never a requested card or combo piece. The bracket and combos are checked again afterwards.
+- The deck's notes list every swap with its reason ("Fellwar Stone → Battle Hymn: played more with this commander") and anything still short.
+- With AI help on, the AI model now starts from the reviewed list.
+
+Also:
+
+- **Play-style suggestions.** A commander whose own combat damage to a player triggers something (Lightning, Army of One) suggests Voltron. Keyword actions Scryfall lists as keywords ("Double", "Fight", "Scry") and keywords no other card shares ("Stagger") are no longer suggested as play styles.
+
 ## 0.61.0
 
 **The builder works without the AI model.** We built the same decks with and without AI help (Krenko, Mob Boss Goblins; Talrand, Sky Summoner Spellslinger; Wyleth, Soul of Steel Equipment; Golden-Tail Trainer Auras in Pauper Commander). The AI decks won every time, by up to a full grade, and every win came from something the builder got wrong on its own. Those are fixed, and the no-AI builds now match the AI ones:
