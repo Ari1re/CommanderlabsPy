@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64.1
+
+- Fixed: pasting a list with a `Commander` heading but no `Deck` heading put every card in the command zone. The cards after the commander are now the deck.
+
 ## 0.64.0
 
 **Commander Brackets update of December 14, 2026.** The brackets, Game Changers list and banlist follow the Commander Format Panel's update, built into the app so it applies right away (Scryfall's card data hadn't caught up yet, and old downloaded card data is corrected too).

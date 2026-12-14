@@ -194,6 +194,11 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
             if saw_card_in_current_block {
                 block += 1;
                 saw_card_in_current_block = false;
+                // A Commander heading covers one block: the cards after the
+                // next blank line are the deck, even with no Deck heading.
+                if section == Section::Commander {
+                    section = Section::Main;
+                }
             }
             continue;
         }
@@ -264,6 +269,14 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
             } else if line.section == Section::Main {
                 main.push(line.entry);
             }
+        }
+
+        // A Commander heading over the whole list (no blank line, no Deck
+        // heading): more than two can't all be commanders, so the first is
+        // the commander and the rest are the deck.
+        if commanders.len() > 2 {
+            let rest = commanders.split_off(1);
+            main.splice(0..0, rest);
         }
 
         return Ok(ParsedDeck {
@@ -823,6 +836,25 @@ fn normalize_for_matching(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commander_heading_without_deck_heading() {
+        let blocks = "Commander\n1 Linessa, Zephyr Mage\n\n1 Spark Double\n1 Sol Ring\n\n1 Island\n";
+        let d = parse_deck_text("t", blocks).unwrap();
+        assert_eq!(d.commanders.len(), 1);
+        assert_eq!(d.commanders[0].name, "Linessa, Zephyr Mage");
+        assert_eq!(d.main.len(), 3);
+
+        let flat = "Commander\n1 Linessa, Zephyr Mage\n1 Spark Double\n1 Sol Ring\n";
+        let d = parse_deck_text("t", flat).unwrap();
+        assert_eq!(d.commanders.len(), 1);
+        assert_eq!(d.main.len(), 2);
+
+        let partners = "Commander\n1 Thrasios, Triton Hero\n1 Tymna the Weaver\n\nDeck\n1 Sol Ring\n";
+        let d = parse_deck_text("t", partners).unwrap();
+        assert_eq!(d.commanders.len(), 2);
+        assert_eq!(d.main.len(), 1);
+    }
 
     #[test]
     fn moxfield_line() {
