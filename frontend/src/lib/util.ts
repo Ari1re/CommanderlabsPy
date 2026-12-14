@@ -85,12 +85,14 @@ export function timeAgo(ms: number): string {
   return new Date(ms).toLocaleDateString();
 }
 
+/** The Commander Brackets as of the December 14, 2026 update (mirrors core/src/game_changers.rs). */
+export const BRACKETS_UPDATED = 'December 14, 2026';
 export const BRACKETS: { n: number; name: string; blurb: string }[] = [
-  { n: 1, name: 'Exhibition', blurb: 'Themed and casual. No Game Changers, combos or tutors.' },
-  { n: 2, name: 'Core', blurb: 'Precon-level power. Few tutors, no early combos.' },
-  { n: 3, name: 'Upgraded', blurb: 'Stronger synergy, up to three Game Changers, late combos.' },
-  { n: 4, name: 'Optimized', blurb: 'High power. Fast mana, tutors and combos allowed.' },
-  { n: 5, name: 'cEDH', blurb: 'Competitive. The fastest, most consistent lists.' },
+  { n: 1, name: 'Exhibition', blurb: 'Theme first, about 9 turns. No Game Changers, two-card combos or mass land denial; one extra turn at most.' },
+  { n: 2, name: 'Battlecruiser', blurb: 'Big casual games, about 8 turns. No Game Changers, two-card combos or mass land denial; one extra turn at most.' },
+  { n: 3, name: 'Clash', blurb: 'Up to 3 Game Changers, none of them fast mana. No two-card combos at any point. About 7 turns.' },
+  { n: 4, name: 'High-Power', blurb: 'Up to 6 Game Changers, at most 3 fast mana. Combos and extra turns allowed. About 5 turns.' },
+  { n: 5, name: 'Unlimited', blurb: 'No restrictions beyond the banned list. Includes cEDH.' },
 ];
 
 export type FormatId = 'commander' | 'pdh' | 'canlander' | 'brawl';

@@ -470,28 +470,27 @@ impl GenerationBracket {
         }
     }
 
-    /// The bracket's official name, for logs and notes.
+    /// The bracket's official name (December 14, 2026), for logs and notes.
     pub fn label(self) -> &'static str {
-        match self.bracket {
-            1 => "Exhibition",
-            2 => "Core",
-            3 => "Upgraded",
-            4 => "Optimized",
-            _ => "cEDH profile",
-        }
+        crate::game_changers::rules(self.bracket).name
     }
 
-    /// Most Game Changers allowed: none at 1–2, three at 3, eight at 4, any at 5.
+    /// Most Game Changers allowed: none at 1–2, three at Clash, six at
+    /// High-Power, any at Unlimited.
     fn max_game_changers(self) -> usize {
         if self.no_game_changers {
             return 0;
         }
-        match self.bracket {
-            1 | 2 => 0,
-            3 => 3,
-            4 => 8,
-            _ => usize::MAX,
+        crate::game_changers::rules(self.bracket).max_game_changers.unwrap_or(usize::MAX)
+    }
+
+    /// Most Permanent Fast Mana Game Changers: none through Clash, three at
+    /// High-Power, any at Unlimited.
+    pub fn max_fast_mana_game_changers(self) -> usize {
+        if self.no_game_changers {
+            return 0;
         }
+        crate::game_changers::rules(self.bracket).max_fast_mana_game_changers.unwrap_or(usize::MAX)
     }
 
 
@@ -506,34 +505,39 @@ impl GenerationBracket {
         }
     }
 
-    /// Whether a built-in combo template fits this bracket: none at 1, slow
-    /// multi-card ones at 2, anything but cEDH lines at 3–4, everything at 5.
+    /// Whether a built-in combo template fits this bracket (December 14, 2026
+    /// rules): none at Exhibition; no two-card combos at any point at
+    /// Battlecruiser or Clash (slower lines of three or more cards are fine);
+    /// anything but cEDH lines at High-Power; everything at Unlimited.
     fn allow_compact_combo(self, template: &ComboTemplate) -> bool {
         match self.bracket {
             1 => false,
-            2 => template.cards.len() >= 2 && !template.fast,
-            3 | 4 => !template.cedh,
+            2 | 3 => template.cards.len() >= 3 && !template.fast,
+            4 => !template.cedh,
             _ => true,
         }
     }
 
-    /// cEDH staples (see `bracket::CEDH_STAPLES`) belong to Bracket 5 only.
-    /// Outside Commander the bracket is just a power dial, so no limit there.
+    /// cEDH staples (see `bracket::CEDH_STAPLES`) stay out of Brackets 1–3
+    /// (High-Power and Unlimited may use them). Outside Commander the bracket
+    /// is just a power dial, so no limit there.
     fn allows_card(self, card: &Card, format: Format) -> bool {
-        self.bracket >= 5 || !format.is_commander() || !crate::bracket::is_cedh_staple(&card.name)
+        self.bracket >= 4 || !format.is_commander() || !crate::bracket::is_cedh_staple(&card.name)
     }
 
     /// Fewest Game Changers a bracket should have. A bracket is a ceiling,
-    /// so 1–3 need none (Bracket 3 allows up to three, it doesn't require
-    /// them); 4–5 top up with power_up_to_target.
+    /// so 1–3 need none (Clash allows up to three, it doesn't require them).
+    /// High-Power and Unlimited are asking for power, so they top up past the
+    /// bracket below (power_up_to_target): 4 (more than Clash's 3) and 7
+    /// (more than High-Power's 6), as far as the commander's cards allow.
     fn minimum_game_changers(self) -> u32 {
         if self.no_game_changers {
             return 0;
         }
         match self.bracket {
             1..=3 => 0,
-            4 => 2,
-            _ => 4,
+            4 => 4,
+            _ => 7,
         }
     }
 
@@ -1240,13 +1244,18 @@ pub fn resolve_pdh_commanders(spec: &str, db: &CardDb) -> Result<Vec<Card>> {
 fn bracket_rules_text(target_bracket: GenerationBracket) -> String {
     let max_gc = target_bracket.max_game_changers();
     format!(
-        "{} — Game Changers: {}, at least {}; tutors at least {}; fast mana at least {}{}.",
+        "{} — Game Changers: {}, at least {}; Permanent Fast Mana Game Changers: {}; tutors at least {}; fast mana at least {}. {}",
         target_bracket.label(),
         if max_gc == 0 { "none".to_string() } else if max_gc >= 99 { "any number".to_string() } else { format!("at most {max_gc}") },
         target_bracket.minimum_game_changers(),
+        match target_bracket.max_fast_mana_game_changers() {
+            0 => "none".to_string(),
+            n if n >= 99 => "any number".to_string(),
+            n => format!("at most {n}"),
+        },
         target_bracket.minimum_tutors(),
         target_bracket.minimum_fast_mana(),
-        if target_bracket.bracket <= 2 { "; no early two-card combos, extra turns or mass land destruction" } else { "" },
+        crate::game_changers::rules(target_bracket.bracket).summary,
     )
 }
 
@@ -1465,6 +1474,11 @@ where
             && target_bracket.allows_card(card, format)
             && !excluded.contains(&card.name.to_ascii_lowercase())
             && instruction_plan.forbids(card).is_none()
+            // Permanent Fast Mana Game Changers: none allowed through Clash
+            // (Bracket 3). High-Power's cap of 3 is enforced by the bracket
+            // check (power_down_to_target).
+            && !(target_bracket.max_fast_mana_game_changers() == 0
+                && crate::game_changers::is_fast_mana_game_changer(&card.name))
     };
     let commander_entries = commanders
         .iter()
@@ -4054,6 +4068,7 @@ progress(GenerationProgress::new(
         },
         protected,
         max_game_changers: target_bracket.max_game_changers(),
+        max_fast_mana_game_changers: target_bracket.max_fast_mana_game_changers(),
         budget,
         combo_lines: final_combos.iter().map(|c| c.cards.clone()).collect(),
         themes: theme_list(selected_theme).iter().map(|t| t.to_string()).collect(),
@@ -4904,6 +4919,51 @@ fn enforce_generation_bracket(
             // is only a power dial there.
             return Ok(estimate);
         }
+        // What still breaks the requested bracket's rules after cutting:
+        // if it's only cards the build may not cut (your requested cards and
+        // combos, the commander), your request wins and the deck says so.
+        let rules = crate::game_changers::rules(target.bracket);
+        let protected: HashSet<String> = protected_combos
+            .iter()
+            .flat_map(|c| c.cards.iter())
+            .chain(deck.commanders.iter().map(|e| &e.name))
+            .map(|n| n.to_ascii_lowercase())
+            .collect();
+        let mut two_card_pieces: HashSet<String> = HashSet::new();
+        if let Ok(report) = find_my_combos(deck) {
+            for combo in report.variants.iter().filter(|c| !c.almost && c.cards.len() == 2) {
+                two_card_pieces.extend(combo.cards.iter().map(|n| n.to_ascii_lowercase()));
+            }
+        }
+        let gc_over = rules.max_game_changers.is_some_and(|m| estimate.game_changers.len() > m);
+        let fast_over = rules.max_fast_mana_game_changers.is_some_and(|m| estimate.fast_mana_game_changers.len() > m);
+        let breakers: Vec<String> = deck
+            .commanders
+            .iter()
+            .chain(deck.main.iter())
+            .filter_map(|e| db.get_card(&e.name).ok().flatten())
+            .filter(|card| {
+                (gc_over && card.game_changer)
+                    || (fast_over && crate::game_changers::is_fast_mana_game_changer(&card.name))
+                    || (!rules.two_card_combos && two_card_pieces.contains(&card.name.to_ascii_lowercase()))
+            })
+            .map(|card| card.name)
+            .collect();
+        let only_protected = estimate.mass_land_denial == 0
+            && (rules.multiple_extra_turns || estimate.extra_turn_cards <= 1)
+            && !breakers.is_empty()
+            && breakers.iter().all(|n| protected.contains(&n.to_ascii_lowercase()));
+        if only_protected {
+            estimate.reasons.push(format!(
+                "You asked for {}; by the {} bracket rules that makes this deck {}, not Bracket {} {}.",
+                breakers.join(", "),
+                crate::game_changers::RULES_UPDATE,
+                estimate.display_name(),
+                target.bracket,
+                target.label(),
+            ));
+            return Ok(estimate);
+        }
         return Err(anyhow!(
             "Requested Bracket {} but the completed deck validates as {}. \
              Commander Lab will not save a deck under the wrong bracket. \
@@ -4984,12 +5044,22 @@ fn power_up_to_target(
             .map(|entry| entry.name.to_ascii_lowercase())
             .collect::<HashSet<_>>();
 
+        let fast_gcs_now = used.iter().filter(|n| crate::game_changers::is_fast_mana_game_changer(n)).count();
+        let gcs_now = deck
+            .main
+            .iter()
+            .filter(|e| crate::game_changers::is_game_changer(&e.name))
+            .count();
         let mut candidates = pool
             .iter()
             .filter(|card| {
                 identity_subset(&card.color_identity, identity)
                     && !card.type_line.to_ascii_lowercase().contains("land")
                     && !used.contains(&card.name.to_ascii_lowercase())
+                    // Stay inside the bracket's caps while adding power.
+                    && !(card.game_changer && gcs_now >= target.max_game_changers())
+                    && !(crate::game_changers::is_fast_mana_game_changer(&card.name)
+                        && fast_gcs_now >= target.max_fast_mana_game_changers())
             })
             .filter_map(|card| {
                 let roles = classify_card(card);
@@ -5121,8 +5191,14 @@ fn power_down_to_target(
     for _ in 0..30 {
         let mut estimate = estimate_bracket(deck, db)?;
 
+        // Pieces of complete two-card combos (none allowed below
+        // High-Power): cutting one breaks the combo.
+        let mut two_card_pieces: HashSet<String> = HashSet::new();
         if let Ok(report) = find_my_combos(deck) {
             refine_with_combo_report(&mut estimate, &report);
+            for combo in report.variants.iter().filter(|c| !c.almost && c.cards.len() == 2) {
+                two_card_pieces.extend(combo.cards.iter().map(|n| n.to_ascii_lowercase()));
+            }
         }
 
         if estimate.bracket <= target.bracket {
@@ -5130,6 +5206,11 @@ fn power_down_to_target(
         }
 
         let profile = generated_power_profile(deck, db)?;
+        let rules = crate::game_changers::rules(target.bracket);
+        let gc_over = rules.max_game_changers.is_some_and(|m| estimate.game_changers.len() > m);
+        let fast_gc_over = rules
+            .max_fast_mana_game_changers
+            .is_some_and(|m| estimate.fast_mana_game_changers.len() > m);
 
         let victim = deck
             .main
@@ -5143,27 +5224,22 @@ fn power_down_to_target(
                 let card = db.get_card(&entry.name).ok().flatten()?;
                 let roles = classify_card(&card);
                 let fast = is_fast_mana_card(&card, roles);
+                let oracle = card.oracle_text.to_ascii_lowercase();
+                let extra_turn = oracle.contains("extra turn");
+                let land_denial = oracle.contains("destroy all lands")
+                    || oracle.contains("destroy each land")
+                    || oracle.contains("lands don't untap")
+                    || oracle.contains("players can't untap more than");
 
-                let contributes_to_overshoot = match target.bracket {
-                    1 => card.game_changer || roles.tutor || fast,
-                    2 => {
-                        card.game_changer
-                            || (profile.tutors >= 5 && roles.tutor)
-                            || (profile.fast_mana >= 4 && fast)
-                    }
-                    3 => {
-                        (profile.game_changers >= 4 && card.game_changer)
-                            || (profile.fast_mana >= 5
-                                && profile.tutors >= 7
-                                && fast)
-                    }
-                    4 => {
-                        estimate.bracket >= 5
-                            && (roles.tutor || fast)
-                            && !card.game_changer
-                    }
-                    _ => false,
-                };
+                // What breaks this bracket's rules (December 14, 2026), then
+                // the softer density signals for Exhibition/Battlecruiser.
+                let breaks_rules = (gc_over && card.game_changer)
+                    || (fast_gc_over && crate::game_changers::is_fast_mana_game_changer(&card.name))
+                    || (!rules.two_card_combos && two_card_pieces.contains(&card.name.to_ascii_lowercase()))
+                    || (!rules.multiple_extra_turns && estimate.extra_turn_cards > 1 && extra_turn)
+                    || (!rules.mass_land_denial && land_denial);
+                let contributes_to_overshoot = breaks_rules
+                    || (target.bracket == 1 && (roles.tutor || fast));
 
                 if !contributes_to_overshoot {
                     return None;

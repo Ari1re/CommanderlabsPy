@@ -191,13 +191,20 @@ fn is_land(card: &Card) -> bool {
     card.type_line.to_ascii_lowercase().contains("land")
 }
 
+/// Most Game Changers at this bracket (current official rules).
 fn max_game_changers(bracket: u8) -> usize {
-    match bracket {
-        0..=2 => 0,
-        3 => 3,
-        4 => 8,
-        _ => usize::MAX,
+    if bracket == 0 {
+        return 0;
     }
+    crate::game_changers::rules(bracket).max_game_changers.unwrap_or(usize::MAX)
+}
+
+/// Most Permanent Fast Mana Game Changers at this bracket.
+fn max_fast_mana_game_changers(bracket: u8) -> usize {
+    if bracket == 0 {
+        return 0;
+    }
+    crate::game_changers::rules(bracket).max_fast_mana_game_changers.unwrap_or(usize::MAX)
 }
 
 struct Scorer<'a> {
@@ -272,6 +279,8 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
 
     let mut notes = Vec::new();
     let max_gc = max_game_changers(input.bracket);
+    let max_fast_gc = max_fast_mana_game_changers(input.bracket);
+    let mut held_fast_gc = 0usize;
 
     // Candidates: nonland, not against any locked style or the deck's plan,
     // inside the bracket's hard lines, and priced when a budget is set.
@@ -289,12 +298,16 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
         if playstyle::nonbo_reason(c, input.commanders, &deck_refs, input.styles).is_some() {
             continue;
         }
-        if input.bracket < 5 && is_cedh_staple(&c.name) {
+        if input.bracket < 4 && is_cedh_staple(&c.name) {
             held_cedh += 1;
             continue;
         }
         if c.game_changer && max_gc == 0 {
             held_gc += 1;
+            continue;
+        }
+        if crate::game_changers::is_fast_mana_game_changer(&c.name) && max_fast_gc == 0 {
+            held_fast_gc += 1;
             continue;
         }
         if input.budget.is_some() && budget::known_price(c).is_none() {
@@ -308,6 +321,14 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
     if held_gc > 0 {
         notes.push(format!("Left out {held_gc} Game Changer{}: Bracket {} allows none.", if held_gc == 1 { "" } else { "s" }, input.bracket));
     }
+    if held_fast_gc > 0 {
+        notes.push(format!(
+            "Left out {held_fast_gc} fast-mana Game Changer{}: Bracket {} ({}) allows none.",
+            if held_fast_gc == 1 { "" } else { "s" },
+            input.bracket,
+            crate::game_changers::rules(input.bracket).name
+        ));
+    }
     let base: HashMap<String, f64> = pool.iter().map(|c| (c.name.clone(), scorer.score(c))).collect();
     pool.sort_by(|a, b| base[&b.name].total_cmp(&base[&a.name]));
     pool.truncate(250);
@@ -320,6 +341,7 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
     for _ in 0..input.max_swaps {
         let counts: Vec<u32> = ROLES.iter().map(|r| count_role(&deck, *r)).collect();
         let gc_now = deck.iter().filter(|c| c.game_changer).count();
+        let fast_gc_now = deck.iter().filter(|c| crate::game_changers::is_fast_mana_game_changer(&c.name)).count();
         // Pull toward each role's target: needed roles are worth more,
         // surplus roles a little less.
         let pull = |card: &Card, adding: bool| -> f64 {
@@ -391,6 +413,10 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
                     continue;
                 }
                 if add.game_changer && !cut.game_changer && gc_now >= max_gc {
+                    continue;
+                }
+                let fast = |c: &Card| crate::game_changers::is_fast_mana_game_changer(&c.name);
+                if fast(add) && !fast(cut) && fast_gc_now >= max_fast_gc {
                     continue;
                 }
                 if let Some(limit) = input.budget {

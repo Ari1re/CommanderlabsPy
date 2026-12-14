@@ -3,7 +3,7 @@ Deck Wizard: Manafold-style goal sliders for a finished deck. Move a slider
 (Synergy, Theme, Ramp, Card draw, Removal, Board wipes) and the wizard
 re-ranks every card and proposes swaps. It keeps what the deck was built
 under: the play styles stay locked, combo pieces stay, the bracket holds
-(Game Changer limit, no cEDH staples below Bracket 5), and with a budget set
+(Game Changer and fast-mana Game Changer limits, no cEDH staples below High-Power), and with a budget set
 no swap goes over it. Swaps apply as one version (History can undo them).
 `compact` lays it out for the narrow summary column.
 -->

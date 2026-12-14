@@ -64,6 +64,8 @@ pub struct AgentSetup<'a> {
     /// pieces, the bracket's minimum Game Changers), lowercase.
     pub protected: HashSet<String>,
     pub max_game_changers: usize,
+    /// Most Permanent Fast Mana Game Changers (none at Clash, 3 at High-Power).
+    pub max_fast_mana_game_changers: usize,
     pub budget: Budget,
     /// Known combo lines, for the goldfish combo-turn odds.
     pub combo_lines: Vec<Vec<String>>,
@@ -698,6 +700,21 @@ pub(crate) fn apply_swaps(setup: &AgentSetup, deck: &mut ParsedDeck, outs: &[Str
             if gcs + 1 > setup.max_game_changers {
                 rejected.push(format!("{} would go over the bracket's Game Changer limit ({})", card.name, setup.max_game_changers));
                 continue;
+            }
+            if crate::game_changers::is_fast_mana_game_changer(&card.name) {
+                let fast_now = deck
+                    .main
+                    .iter()
+                    .filter(|e| e.name != *out && crate::game_changers::is_fast_mana_game_changer(&e.name))
+                    .count();
+                if fast_now + 1 > setup.max_fast_mana_game_changers {
+                    rejected.push(format!(
+                        "{} is a Permanent Fast Mana Game Changer; this bracket allows {}",
+                        card.name,
+                        if setup.max_fast_mana_game_changers == 0 { "none".to_string() } else { format!("at most {}", setup.max_fast_mana_game_changers) }
+                    ));
+                    continue;
+                }
             }
         }
         if let Some(total) = setup.budget.total {

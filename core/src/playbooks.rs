@@ -177,7 +177,7 @@ pub const PLAYBOOKS: &[Playbook] = &[
             Step { tool: Tool::PowerCards, label: "Finding the high-power cards", instruction: "Name the cards that set the bracket." },
             Step { tool: Tool::Combos, label: "Checking combos", instruction: "Mention combos that affect the bracket." },
         ],
-        rules: &["Bracket 1 Exhibition, 2 Core, 3 Upgraded (up to 3 Game Changers, no early 2-card combos), 4 Optimized, 5 cEDH."],
+        rules: &["Brackets (December 14, 2026): 1 Exhibition and 2 Battlecruiser (no Game Changers, no two-card combos, no mass land denial, at most one extra turn); 3 Clash (up to 3 Game Changers, none Permanent Fast Mana, no two-card combos at any point); 4 High-Power (up to 6 Game Changers, at most 3 fast mana; combos and extra turns allowed; no mass land denial); 5 Unlimited (anything, incl. cEDH)."],
         output: "Two to five sentences, or a short list. No card changes unless asked.",
     },
     Playbook {

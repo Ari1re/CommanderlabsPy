@@ -6,7 +6,7 @@ inside a deck it can change the card's printing and foil.
   import { api } from '../lib/api';
   import type { CardView, Deck, Printing } from '../lib/types';
   import { app } from '../lib/store.svelte';
-  import { entryImage, money, price } from '../lib/util';
+  import { BRACKETS_UPDATED, entryImage, money, price } from '../lib/util';
   import { pinchZoom } from '../lib/pinchZoom';
   import Mana from './Mana.svelte';
   import Icon from './Icon.svelte';
@@ -138,7 +138,7 @@ inside a deck it can change the card's printing and foil.
         <p class="oracle">{card.oracle_text}</p>
       {/if}
       <div class="row">
-        {#if card.game_changer}<span class="badge brass">Game Changer</span>{/if}
+        {#if card.game_changer}<span class="badge brass" title="On the Commander Game Changers list ({BRACKETS_UPDATED} update)">Game Changer{card.game_changer_category ? ` · ${card.game_changer_category}` : ''}</span>{/if}
         {#if !card.commander_legal}<span class="badge danger">Banned in Commander</span>{/if}
         {#each roles as r (r)}<span class="badge">{r}</span>{/each}
       </div>

@@ -130,6 +130,9 @@ Things to work on:
     const m = /\b(?:bracket|b)\s*([1-5])\b/.exec(t);
     if (m) return Number(m[1]);
     for (const b of BRACKETS) if (new RegExp(`\\b${b.name.toLowerCase()}\\b`).test(t)) return b.n;
+    // Names from before the December 14, 2026 update.
+    const OLD: [RegExp, number][] = [[/\bcore\b/, 2], [/\bupgraded\b/, 3], [/\boptimi[sz]ed\b/, 4], [/\bcedh\b/, 5]];
+    for (const [rx, n] of OLD) if (rx.test(t)) return n;
     return null;
   }
 

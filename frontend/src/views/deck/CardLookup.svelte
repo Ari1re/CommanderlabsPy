@@ -7,7 +7,7 @@ deck, sideboard or Considering, or drag it onto a group in the deck.
   import { api } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import type { CardView, Deck, Zone } from '../../lib/types';
-  import { money, price } from '../../lib/util';
+  import { BRACKETS_UPDATED, money, price } from '../../lib/util';
   import { endCardDrag, startCardDrag } from '../../lib/cardDrag.svelte';
   import Icon from '../../components/Icon.svelte';
   import Mana from '../../components/Mana.svelte';
@@ -118,7 +118,7 @@ deck, sideboard or Considering, or drag it onto a group in the deck.
           {#if price(card, app.currency) != null}<span class="num">{money(price(card, app.currency) ?? 0, app.currency)}</span>{/if}
           {#if !card.commander_legal}<span class="bad">Not Commander-legal</span>{/if}
           {#if offColor}<span class="bad">Outside the deck's colors</span>{/if}
-          {#if card.game_changer}<span class="badge brass">Game Changer</span>{/if}
+          {#if card.game_changer}<span class="badge brass" title="On the Commander Game Changers list ({BRACKETS_UPDATED} update)">Game Changer{card.game_changer_category ? ` · ${card.game_changer_category}` : ''}</span>{/if}
           {#if inDeck.length}<span class="have">In this deck: {inDeck.join(', ')}</span>{/if}
         </div>
         <div class="row adds">

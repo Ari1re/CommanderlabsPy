@@ -1,16 +1,26 @@
-//! Commander Bracket estimate (the official 1–5 brackets).
+//! Commander Bracket estimate (the official 1–5 brackets, December 14, 2026
+//! rules: see game_changers.rs).
 //!
 //! How it fits: [`estimate_bracket`] counts what the bracket rules care
-//! about (Game Changers, tutors, fast mana, extra turns, mass land denial,
-//! early two-card combos) and returns a [`BracketEstimate`] with the reasons.
-//! [`refine_with_combo_report`] raises it when Commander Spellbook finds
-//! combos. Deck header, generator bracket lock and the agent all use it.
+//! about (Game Changers and how many are Permanent Fast Mana, extra-turn
+//! cards, mass land denial, plus tutors and fast mana as softer signals) and
+//! returns a [`BracketEstimate`] with the reasons. [`refine_with_combo_report`]
+//! raises it for two-card combos Commander Spellbook finds (none allowed
+//! below High-Power). Deck header, generator bracket lock and the agent all
+//! use it.
+//!
+//! The estimate is the lowest bracket whose rules the deck fits:
+//! - 1 Exhibition / 2 Battlecruiser: no Game Changers, no two-card combos, no
+//!   mass land denial, at most one extra-turn card (1 vs 2 by tutor and fast
+//!   mana density, since the difference is intent; tutors limit no bracket);
+//! - 3 Clash: up to 3 Game Changers, none Permanent Fast Mana, same limits;
+//! - 4 High-Power: up to 6 Game Changers, at most 3 Permanent Fast Mana; combos
+//!   and extra turns fine; no mass land denial;
+//! - 5 Unlimited: anything else.
 //!
 //! Things to work on:
-//! - The Game Changers list comes from Scryfall's flag; check it's refreshed
-//!   when Wizards updates the list.
-//! - "Intent" brackets (a casual deck with one Game Changer) can't be
-//!   expressed; consider letting the player pin a bracket on a deck.
+//! - "Intent" can't be read from a list (a casual deck with one Game Changer);
+//!   consider letting the player pin a bracket on a deck.
 
 use crate::{
     analysis::classify_card,
@@ -21,10 +31,11 @@ use crate::{
 use anyhow::Result;
 
 /// Cards whose place in Commander is competitive (cEDH) play: free/zero-mana
-/// acceleration, Thassa's Oracle tutor-wins and storm engines. Bracket 4
-/// ("Optimized") is strong casual, not cEDH, so the generator keeps these to
-/// Bracket 5 unless the player asks for one by name. Banned cards are listed
-/// too so old card data or another format's banlist can't let them back.
+/// acceleration, Thassa's Oracle tutor-wins and storm engines. The generator
+/// keeps these out of Brackets 1–3 unless the player asks for one by name;
+/// High-Power (4) and Unlimited (5) may use them (High-Power still caps
+/// Permanent Fast Mana Game Changers at 3). Banned cards are listed too so
+/// old card data or another format's banlist can't let them back.
 pub const CEDH_STAPLES: &[&str] = &[
     // Free / zero-mana acceleration
     "Mana Crypt",
@@ -62,39 +73,56 @@ pub fn is_cedh_staple(name: &str) -> bool {
     CEDH_STAPLES.iter().any(|n| n.eq_ignore_ascii_case(name.trim()))
 }
 
-/// A deck's estimated bracket with what drove it: Game Changers found, fast
-/// mana, tutors, extra turns, mass land denial, fast ("ruthless") combos,
-/// reasons in words and a confidence note.
+/// A deck's estimated bracket with what drove it: Game Changers found (and
+/// the Permanent Fast Mana ones), fast mana, tutors, extra turns, mass land
+/// denial, two-card combos, reasons in words and a confidence note.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct BracketEstimate {
     pub bracket: u8,
     pub label: String,
     pub game_changers: Vec<String>,
+    /// Game Changers in the Permanent Fast Mana category (none at Clash, at
+    /// most 3 at High-Power).
+    pub fast_mana_game_changers: Vec<String>,
     pub fast_mana: u32,
     pub tutors: u32,
     pub extra_turn_cards: u32,
     pub mass_land_denial: u32,
+    /// Complete combos Spellbook tags bracket 4+.
     pub ruthless_combos: usize,
+    /// Complete two-card combos (none allowed below High-Power).
+    pub two_card_combos: usize,
     pub reasons: Vec<String>,
     pub confidence_note: String,
 }
 
 impl BracketEstimate {
-    /// "Bracket 3 — Upgraded".
+    /// "Bracket 3 — Clash".
     pub fn display_name(&self) -> String {
         format!("Bracket {} — {}", self.bracket, self.label)
     }
 }
 
+/// The lowest bracket whose rules allow these counts (December 14, 2026).
+pub fn lowest_bracket(gc: usize, fast_mana_gc: usize, two_card_combos: usize, extra_turn_cards: u32, mass_land_denial: u32) -> u8 {
+    for rules in &crate::game_changers::BRACKETS {
+        let fits = rules.max_game_changers.is_none_or(|m| gc <= m)
+            && rules.max_fast_mana_game_changers.is_none_or(|m| fast_mana_gc <= m)
+            && (rules.two_card_combos || two_card_combos == 0)
+            && (rules.multiple_extra_turns || extra_turn_cards <= 1)
+            && (rules.mass_land_denial || mass_land_denial == 0);
+        if fits {
+            return rules.number;
+        }
+    }
+    5
+}
+
 /// Estimate the bracket from the cards alone (combos come later via
-/// `refine_with_combo_report`):
-/// - 4+ Game Changers → 4; 1–3 → 3;
-/// - otherwise mass land denial or 3+ extra-turn cards → 4,
-///   5+ tutors or 4+ fast mana → 3, 2+ tutors or any fast mana → 2, else 1;
-/// - bracket 5 only when a 4 also has 4+ Game Changers, 5+ fast mana and 7+
-///   tutors (cEDH profile), since 5 is about intent, not a checklist.
+/// `refine_with_combo_report`); see the module notes for the rules.
 pub fn estimate_bracket(deck: &ParsedDeck, db: &CardDb) -> Result<BracketEstimate> {
     let mut game_changers = Vec::new();
+    let mut fast_mana_game_changers = Vec::new();
     let mut fast_mana = 0u32;
     let mut tutors = 0u32;
     let mut extra_turn_cards = 0u32;
@@ -106,8 +134,9 @@ pub fn estimate_bracket(deck: &ParsedDeck, db: &CardDb) -> Result<BracketEstimat
         };
 
         if card.game_changer {
-            for _ in 0..entry.quantity {
-                game_changers.push(card.name.clone());
+            game_changers.push(card.name.clone());
+            if crate::game_changers::is_fast_mana_game_changer(&card.name) {
+                fast_mana_game_changers.push(card.name.clone());
             }
         }
 
@@ -147,82 +176,68 @@ pub fn estimate_bracket(deck: &ParsedDeck, db: &CardDb) -> Result<BracketEstimat
 
     game_changers.sort();
     game_changers.dedup();
+    fast_mana_game_changers.sort();
+    fast_mana_game_changers.dedup();
 
     let gc = game_changers.len();
-
-    // The bracket rules, strongest signal first (see the function notes).
-    let (mut bracket, mut label) = if gc >= 4 {
-        (4, "Optimized".to_string())
-    } else if gc >= 1 {
-        (3, "Upgraded".to_string())
-    } else if mass_land_denial > 0 || extra_turn_cards > 2 {
-        (4, "Optimized".to_string())
-    } else if tutors >= 5 || fast_mana >= 4 {
-        (3, "Upgraded".to_string())
-    } else if tutors >= 2 || fast_mana >= 1 {
-        (2, "Core".to_string())
-    } else {
-        (1, "Exhibition".to_string())
-    };
-
-    // Bracket 5 is competitive intent, not just a card checklist. We only
-    // flag a deck as "cEDH profile" when several objective indicators line up.
-    if bracket >= 4
-        && fast_mana >= 5
-        && tutors >= 7
-        && gc >= 4
-    {
-        bracket = 5;
-        label = "cEDH profile".to_string();
+    let mut bracket = lowest_bracket(gc, fast_mana_game_changers.len(), 0, extra_turn_cards, mass_land_denial);
+    // Within the rules, 1 and 2 differ by intent; tutor and fast mana
+    // density are the visible signs. (Tutors no longer limit any bracket,
+    // so they never push a deck past Battlecruiser.)
+    if bracket == 1 && (tutors >= 2 || fast_mana >= 1) {
+        bracket = 2;
     }
 
     let mut reasons = Vec::new();
-
     if gc > 0 {
-        reasons.push(format!(
-            "{} Game Changer(s) detected: {}",
-            gc,
-            game_changers.join(", ")
-        ));
+        reasons.push(format!("{} Game Changer(s): {}", gc, game_changers.join(", ")));
     } else {
-        reasons.push("No current built-in Game Changers detected.".to_string());
+        reasons.push("No Game Changers.".to_string());
     }
-
-    reasons.push(format!("{fast_mana} fast-mana card(s) detected."));
-    reasons.push(format!("{tutors} tutor card(s) detected."));
-
-    if extra_turn_cards > 0 {
+    if !fast_mana_game_changers.is_empty() {
         reasons.push(format!(
-            "{extra_turn_cards} extra-turn card(s) detected."
+            "{} Permanent Fast Mana Game Changer(s) ({}): none allowed at Clash, at most 3 at High-Power.",
+            fast_mana_game_changers.len(),
+            fast_mana_game_changers.join(", ")
         ));
     }
-
+    if gc > 6 {
+        reasons.push("More than 6 Game Changers: only Unlimited allows that.".into());
+    }
+    reasons.push(format!("{fast_mana} fast-mana card(s)."));
+    reasons.push(format!("{tutors} tutor card(s)."));
+    if extra_turn_cards > 1 {
+        reasons.push(format!("{extra_turn_cards} extra-turn cards: more than one extra turn isn't allowed below High-Power."));
+    } else if extra_turn_cards == 1 {
+        reasons.push("1 extra-turn card.".into());
+    }
     if mass_land_denial > 0 {
-        reasons.push(format!(
-            "{mass_land_denial} mass-land-denial/stax land effect(s) detected."
-        ));
+        reasons.push(format!("{mass_land_denial} mass land denial card(s): only Unlimited allows mass land denial."));
     }
 
     Ok(BracketEstimate {
         bracket,
-        label,
+        label: crate::game_changers::rules(bracket).name.to_string(),
         game_changers,
+        fast_mana_game_changers,
         fast_mana,
         tutors,
         extra_turn_cards,
         mass_land_denial,
         ruthless_combos: 0,
+        two_card_combos: 0,
         reasons,
-        confidence_note:
-            "Bracket detection is an estimate. Official Commander guidance says intent and pregame expectations matter; Bracket 5 especially cannot be proven from a decklist alone."
-                .to_string(),
+        confidence_note: format!(
+            "Bracket detection is an estimate, using the Commander Brackets rules of {}. The brackets describe expectations, and intent and the pregame conversation matter.",
+            crate::game_changers::RULES_UPDATE
+        ),
     })
 }
 
-/// Raise the estimate for complete combos Commander Spellbook found: a combo
-/// tagged bracket 4+ ("ruthless") makes the deck at least 4, 3+ at least 3,
-/// 2+ at least 2. Never lowers it. Depends on Spellbook's bracket tags,
-/// which spellbook.rs currently fails to read for most combos.
+/// Raise the estimate for complete combos Commander Spellbook found:
+/// two-card combos aren't allowed below High-Power (4), so any complete
+/// two-card combo makes the deck at least 4; combos Spellbook tags bracket
+/// 4+ ("ruthless") do too. Never lowers it.
 pub fn refine_with_combo_report(
     estimate: &mut BracketEstimate,
     report: &ComboReport,
@@ -237,64 +252,52 @@ pub fn refine_with_combo_report(
         .iter()
         .filter(|combo| combo.bracket.unwrap_or(0) >= 4)
         .count();
-
-    let powerful = complete
-        .iter()
-        .filter(|combo| combo.bracket.unwrap_or(0) >= 3)
-        .count();
-
-    let core_or_higher = complete
-        .iter()
-        .filter(|combo| combo.bracket.unwrap_or(0) >= 2)
-        .count();
+    let two_card = complete.iter().filter(|combo| combo.cards.len() == 2).count();
 
     estimate.ruthless_combos = ruthless;
+    estimate.two_card_combos = two_card;
 
-    if ruthless > 0 && estimate.bracket < 4 {
+    if two_card > 0 && estimate.bracket < 4 {
         estimate.bracket = 4;
-        estimate.label = "Optimized".to_string();
+        estimate.reasons.push(format!(
+            "{two_card} two-card combo(s) (Commander Spellbook): none are allowed below High-Power."
+        ));
+    } else if ruthless > 0 && estimate.bracket < 4 {
+        estimate.bracket = 4;
         estimate.reasons.push(format!(
             "{ruthless} Commander Spellbook combo(s) are tagged for bracket 4+."
         ));
-    } else if powerful > 0 && estimate.bracket < 3 {
-        estimate.bracket = 3;
-        estimate.label = "Upgraded".to_string();
-        estimate.reasons.push(format!(
-            "{powerful} Commander Spellbook combo(s) are tagged for bracket 3+."
-        ));
-    } else if core_or_higher > 0 && estimate.bracket < 2 {
-        estimate.bracket = 2;
-        estimate.label = "Core".to_string();
-        estimate.reasons.push(format!(
-            "{core_or_higher} Commander Spellbook combo(s) are tagged for bracket 2+."
-        ));
     }
+    estimate.label = crate::game_changers::rules(estimate.bracket).name.to_string();
 
-    let competitive_profile =
-        ruthless >= 2
-            && estimate.fast_mana >= 4
-            && estimate.tutors >= 5
-            && estimate.game_changers.len() >= 2;
-
-    let combo_dense_profile =
-        ruthless >= 3
-            && estimate.fast_mana >= 3
-            && estimate.tutors >= 3;
-
-    if estimate.bracket == 4
-        && (competitive_profile || combo_dense_profile)
-    {
-        estimate.bracket = 5;
-        estimate.label = "cEDH profile".to_string();
-
+    // A deck in Unlimited with the signs of competitive play.
+    let competitive_profile = ruthless >= 2
+        && estimate.fast_mana >= 4
+        && estimate.tutors >= 5
+        && estimate.game_changers.len() >= 2;
+    if estimate.bracket == 5 && competitive_profile {
         estimate.reasons.push(
-            if competitive_profile {
-                "Multiple ruthless combo lines plus competitive fast mana, tutor density, and Game Changers create a cEDH-like profile."
-                    .to_string()
-            } else {
-                "Three or more ruthless combo lines plus efficient fast mana/tutors create a combo-dense cEDH-like profile."
-                    .to_string()
-            },
+            "Several fast combo lines plus competitive fast mana and tutor density: a cEDH-like profile.".to_string(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn december_2026_rules() {
+        // gc, fast-mana gc, two-card combos, extra-turn cards, MLD
+        assert_eq!(lowest_bracket(0, 0, 0, 0, 0), 1);
+        assert_eq!(lowest_bracket(0, 0, 0, 1, 0), 1, "one extra turn is fine");
+        assert_eq!(lowest_bracket(0, 0, 0, 2, 0), 4, "more than one extra turn");
+        assert_eq!(lowest_bracket(3, 0, 0, 0, 0), 3);
+        assert_eq!(lowest_bracket(1, 1, 0, 0, 0), 4, "any fast-mana Game Changer is past Clash");
+        assert_eq!(lowest_bracket(0, 0, 1, 0, 0), 4, "two-card combo is past Clash");
+        assert_eq!(lowest_bracket(6, 3, 2, 3, 0), 4);
+        assert_eq!(lowest_bracket(7, 0, 0, 0, 0), 5);
+        assert_eq!(lowest_bracket(4, 4, 0, 0, 0), 5);
+        assert_eq!(lowest_bracket(0, 0, 0, 0, 1), 5, "mass land denial only at Unlimited");
     }
 }

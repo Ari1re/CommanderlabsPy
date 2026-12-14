@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.64.0
+
+**Commander Brackets update of December 14, 2026.** The brackets, Game Changers list and banlist follow the Commander Format Panel's update, built into the app so it applies right away (Scryfall's card data hadn't caught up yet, and old downloaded card data is corrected too).
+
+- **New bracket names and rules:** 1 Exhibition, 2 Battlecruiser (was Core), 3 Clash (was Upgraded), 4 High-Power (new), 5 Unlimited (the old Brackets 4 and 5, cEDH included).
+  - Clash: up to 3 Game Changers, **none of them Permanent Fast Mana**, and **no two-card combos at any point** (the old "before turn six" allowance is gone).
+  - High-Power: up to **6** Game Changers, **at most 3** Permanent Fast Mana; combos and extra turns allowed; no mass land denial.
+  - Brackets 1–3: no more than one extra turn ("Do you intend to take more than one additional turn?").
+  - Mass land denial only at Unlimited.
+- **Game Changers** (59): added Entomb, Griselbrand, Sylvan Primordial, Demonic Consultation, Tainted Pact, Displacer Kitten, Mana Drain, Mox Opal, Mox Amber, Gemstone Caverns; removed Biorhythm, Coalition Victory, Consecrated Sphinx, Panoptic Mirror. Each card's badge shows its category (Disruption, Tutors, Resource Advantage, Permanent Fast Mana, Combo Pieces).
+- **Unbanned:** Griselbrand and Sylvan Primordial are legal in Commander (as Game Changers).
+- **Bracket estimate** now works out the lowest bracket whose rules a deck fits: Game Changers and how many are fast mana, two-card combos (from Commander Spellbook), extra-turn cards and mass land denial. Tutor counts no longer push a deck to Bracket 3. The deck view lists fast-mana Game Changers and two-card combos.
+- **Generator:** Clash never picks a Permanent Fast Mana Game Changer or seeds a two-card combo; High-Power stays within 6 Game Changers and 3 fast mana, and tops up to at least 4 Game Changers so it plays above Clash (Unlimited to 7); cEDH staples are allowed from High-Power up. When the bracket is broken only by cards or combos you asked for, the deck is kept and labelled with the bracket it really is, instead of the build failing.
+- **Deck Wizard and AI swaps** respect the fast-mana cap. The AI model is given the new bracket rules and the fast-mana list.
+- Old bracket names still work when you type them to the deck agent ("Upgraded", "Optimized", "cEDH").
+
 ## 0.63.0
 
 **The AI model is for your instructions.** Since the builder and its deck review now build as well as the AI did, the AI model's job changes from suggesting cards to following what you ask for in your own words:

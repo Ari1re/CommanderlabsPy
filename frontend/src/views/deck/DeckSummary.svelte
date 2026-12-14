@@ -50,7 +50,7 @@ number comes from the deck and its analysis, nothing here changes the deck.
         <span class="dot" style:background={BRACKET_DOT[analysis.bracket.bracket] ?? 'var(--brass)'}></span>
         <b>Bracket {analysis.bracket.bracket} · {analysis.bracket.label}</b>
       </div>
-      <p class="small muted">{analysis.bracket.game_changers.length} Game Changer{analysis.bracket.game_changers.length === 1 ? '' : 's'}{analysis.bracket.ruthless_combos ? ` · ${analysis.bracket.ruthless_combos} early combo${analysis.bracket.ruthless_combos === 1 ? '' : 's'}` : ''}.</p>
+      <p class="small muted">{analysis.bracket.game_changers.length} Game Changer{analysis.bracket.game_changers.length === 1 ? '' : 's'}{analysis.bracket.fast_mana_game_changers?.length ? ` (${analysis.bracket.fast_mana_game_changers.length} fast mana)` : ''}{analysis.bracket.two_card_combos ? ` · ${analysis.bracket.two_card_combos} two-card combo${analysis.bracket.two_card_combos === 1 ? '' : 's'}` : analysis.bracket.ruthless_combos ? ` · ${analysis.bracket.ruthless_combos} early combo${analysis.bracket.ruthless_combos === 1 ? '' : 's'}` : ''}.</p>
     </div>
   {/if}
 

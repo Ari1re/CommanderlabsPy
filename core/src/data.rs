@@ -77,6 +77,10 @@ pub struct Card {
     pub cardmarket_uri: String,
     pub cardhoarder_uri: String,
     pub game_changer: bool,
+    /// The Game Changer's category ("Permanent Fast Mana", "Tutors"…), empty
+    /// when it isn't one (game_changers.rs).
+    #[serde(default)]
+    pub game_changer_category: String,
     /// Rarity of Scryfall's default printing (common, uncommon, …).
     pub rarity: String,
     /// Scryfall's Pauper Commander legality for the 99: legal / banned / not_legal.
@@ -416,6 +420,8 @@ impl CardDb {
             [],
         );
 
+        sync_official_lists(&conn);
+
         Ok(Self { conn })
     }
 
@@ -701,6 +707,9 @@ impl CardDb {
             "UPDATE cards SET commander_legal = CASE WHEN commander_status = 'legal' THEN 1 ELSE 0 END WHERE commander_status != ''",
             [],
         )?;
+        for name in crate::game_changers::COMMANDER_UNBANNED {
+            tx.execute("UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE lower(name) = lower(?1)", params![name])?;
+        }
         // Reskins of banned cards: compare rules text with each card's own
         // name replaced, so "When Foo enters" matches "When Bar enters".
         let banned_twin = "EXISTS (SELECT 1 FROM cards b WHERE b.commander_status = 'banned' AND b.oracle_id != cards.oracle_id
@@ -735,6 +744,7 @@ impl CardDb {
             0
         };
         tx.commit()?;
+        sync_official_lists(&self.conn);
         let has_status: i64 = self.conn.query_row("SELECT COUNT(*) FROM cards WHERE commander_status != ''", [], |r| r.get(0))?;
         Ok(LegalitySummary { new_secret_lair: new_sl, banned_reskins, rule0, needs_update: has_status == 0 })
     }
@@ -1725,6 +1735,9 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
     // Also checked from the type line, for card data imported before snow
     // basics ("Basic Snow Land — Swamp") counted as basic.
     let basic_by_type = is_basic_land_type(&type_line.to_ascii_lowercase());
+    let game_changer = crate::game_changers::is_game_changer(&name);
+    let unbanned = crate::game_changers::commander_unbanned(&name);
+    let game_changer_category = crate::game_changers::category(&name).map(|c| c.label().to_string()).unwrap_or_default();
     Ok(Card {
         oracle_id: row.get(0)?,
         name,
@@ -1734,7 +1747,7 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         oracle_text,
         color_identity: row.get(6)?,
         produced_mana: row.get(7)?,
-        commander_legal: row.get::<_, i64>(8)? != 0,
+        commander_legal: row.get::<_, i64>(8)? != 0 || unbanned,
         edhrec_rank: row.get(9)?,
         keywords: row.get(10)?,
         is_basic: row.get::<_, i64>(11)? != 0 || basic_by_type,
@@ -1748,13 +1761,37 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
         tcgplayer_uri: row.get(19)?,
         cardmarket_uri: row.get(20)?,
         cardhoarder_uri: row.get(21)?,
-        game_changer: row.get::<_, i64>(22)? != 0,
+        // The built-in list (game_changers.rs) decides, not Scryfall's flag,
+        // so a Commander Format Panel update reaches the app with the app.
+        game_changer,
+        game_changer_category,
         rarity: row.get(23)?,
         pdh_legal: row.get(24)?,
         vintage_legal: row.get(25)?,
         pdh_commander: row.get::<_, i64>(26)? != 0,
         brawl_legal: row.get(27)?,
     })
+}
+
+/// Bring the stored Game Changer flags and the Commander unbans in line with
+/// the built-in list (game_changers.rs), so SQL filters agree with it even
+/// before Scryfall updates. Runs when the database opens and after imports.
+pub(crate) fn sync_official_lists(conn: &Connection) {
+    let names: Vec<String> = crate::game_changers::GAME_CHANGERS.iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
+    let _ = conn.execute("UPDATE cards SET game_changer = 0 WHERE game_changer != 0", []);
+    for n in &names {
+        // Match the front face too ("Tergrid, God of Fright // Tergrid's Lantern").
+        let _ = conn.execute(
+            "UPDATE cards SET game_changer = 1 WHERE lower(name) = ?1 OR lower(name) LIKE ?1 || ' // %'",
+            params![n],
+        );
+    }
+    for n in crate::game_changers::COMMANDER_UNBANNED {
+        let _ = conn.execute(
+            "UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE lower(name) = lower(?1)",
+            params![n],
+        );
+    }
 }
 
 /// First guess at Pauper Commander eligibility from one printing. The card
@@ -1908,6 +1945,28 @@ mod legality_tests {
 
         db.apply_legality(false).unwrap();
         assert!(!legal(&db, "a") && !legal(&db, "d"), "turning Rule 0 off takes them back out");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn december_2026_update_applies_over_old_card_data() {
+        let dir = std::env::temp_dir().join(format!("cl-gc-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let db = CardDb::open(dir.join("cards.sqlite")).unwrap();
+        // Old Scryfall data: Griselbrand banned, Biorhythm flagged, Entomb not.
+        insert(&db, "g", "Griselbrand", "Flying, lifelink", "banned", "Avacyn Restored", "2012-05-04");
+        insert(&db, "b", "Biorhythm", "Each player's life total becomes the number of creatures they control.", "legal", "Odyssey", "2001-10-01");
+        insert(&db, "e", "Entomb", "Search your library for a card, put that card into your graveyard, then shuffle.", "legal", "Odyssey", "2001-10-01");
+        db.conn.execute("UPDATE cards SET game_changer = 1 WHERE oracle_id = 'b'", []).unwrap();
+        db.apply_legality(false).unwrap();
+        assert!(legal(&db, "g"), "Griselbrand was unbanned on December 14, 2026");
+        let gc = |id: &str| db.conn.query_row("SELECT game_changer FROM cards WHERE oracle_id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() == 1;
+        assert!(gc("g") && gc("e") && !gc("b"), "stored flags follow the built-in list");
+        let entomb = db.get_card("Entomb").unwrap().unwrap();
+        assert!(entomb.game_changer && entomb.game_changer_category == "Tutors");
+        let gris = db.get_card("Griselbrand").unwrap().unwrap();
+        assert!(gris.commander_legal && gris.game_changer);
+        assert!(!db.get_card("Biorhythm").unwrap().unwrap().game_changer);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

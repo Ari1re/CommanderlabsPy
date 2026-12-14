@@ -388,6 +388,7 @@ mod tests {
             cardmarket_uri: String::new(),
             cardhoarder_uri: String::new(),
             game_changer: false,
+            game_changer_category: String::new(),
             rarity: "rare".into(),
             pdh_legal: String::new(),
             vintage_legal: "legal".into(),

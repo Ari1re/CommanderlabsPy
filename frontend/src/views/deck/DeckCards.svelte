@@ -609,7 +609,7 @@ Also like Moxfield:
                 <span class="qty num">{e.quantity}</span>
                 <button class="name" onclick={() => e.card && app.open(e.card, { deck: deck.name, entry: e })} class:unknown={!e.card}>
                   {e.name}
-                  {#if e.card?.game_changer}<span class="gc" title="Game Changer">◆</span>{/if}
+                  {#if e.card?.game_changer}<span class="gc" title={`Game Changer${e.card.game_changer_category ? ` · ${e.card.game_changer_category}` : ''}`}>◆</span>{/if}
                   {#if e.set_code}<span class="set small muted">{e.set_code}</span>{/if}
                   {#if e.foil}<span class="foil-tag small">foil</span>{/if}
                 </button>
@@ -681,7 +681,7 @@ Also like Moxfield:
                   {#if e.quantity > 1}<span class="stack-qty num">×{e.quantity}</span>{/if}
                 </button>
                 <div class="tile-meta">
-                  <span class="tile-name">{e.name}{#if e.card?.game_changer}<span class="gc" title="Game Changer"> ◆</span>{/if}</span>
+                  <span class="tile-name">{e.name}{#if e.card?.game_changer}<span class="gc" title={`Game Changer${e.card.game_changer_category ? ` · ${e.card.game_changer_category}` : ''}`}> ◆</span>{/if}</span>
                   {#if syn(e) != null}<span class="syn" class:neg={(syn(e) ?? 0) < 0}>{(syn(e) ?? 0) >= 0 ? '+' : ''}{syn(e)} syn</span>{/if}
                   {#if e.card && price(e.card, app.currency)}<span class="small muted num">{money(price(e.card, app.currency), app.currency)}</span>{/if}
                 </div>

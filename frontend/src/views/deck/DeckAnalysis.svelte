@@ -228,6 +228,12 @@ Things to work on:
           {#each analysis.bracket.game_changers as gc, i (gc)}<button class="link" onclick={() => inspect(gc)}>{gc}</button>{i < analysis.bracket.game_changers.length - 1 ? ', ' : ''}{/each}
         </p>
       {/if}
+      {#if analysis.bracket.fast_mana_game_changers?.length}
+        <p class="small">
+          <span class="dim">Fast-mana Game Changers (none at Clash, 3 at most at High-Power):</span>
+          {analysis.bracket.fast_mana_game_changers.join(', ')}
+        </p>
+      {/if}
       <p class="small muted">{analysis.bracket.confidence_note} Run Combos to refine this with Commander Spellbook.</p>
     </div>
   </section>

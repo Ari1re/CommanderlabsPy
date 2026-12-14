@@ -37,6 +37,8 @@ export interface CardView {
   cardmarket_uri: string;
   cardhoarder_uri: string;
   game_changer: boolean;
+  /** The Game Changer's category ("Permanent Fast Mana", "Tutors"…), empty when it isn't one. */
+  game_changer_category?: string;
   roles: Roles;
   kind: string;
   set_code: string | null;
@@ -182,6 +184,9 @@ export interface Bracket {
   bracket: number;
   label: string;
   game_changers: string[];
+  /** Game Changers in the Permanent Fast Mana category (none at Clash, at most 3 at High-Power). */
+  fast_mana_game_changers?: string[];
+  two_card_combos?: number;
   fast_mana: number;
   tutors: number;
   extra_turn_cards: number;

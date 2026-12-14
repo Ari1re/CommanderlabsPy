@@ -155,7 +155,7 @@ Formats:
 
 Each format builds from its own sources:
 
-- **Commander**: EDHREC, public Moxfield and Archidekt decklists, and the cEDH Decklist Database at Bracket 5.
+- **Commander**: EDHREC, public Moxfield and Archidekt decklists, and the cEDH Decklist Database at Bracket 5 (Unlimited).
 - **Pauper Commander**: PDHREC (card inclusion and synergy for the commander) and Archidekt decks in the Pauper EDH format.
 - **Canadian Highlander**: tournament decklists from MTGTop8's Canadian Highlander section and popular Moxfield Highlander decks in your colors.
 
@@ -167,9 +167,21 @@ Commander brackets only apply to Commander. For PDH the power level sets how har
 
 **Deep card search** (a switch on the Build screen) reads the rules text of every card in Scryfall's database for cards that fit your play styles, including older cards no decklist runs. A -1/-1 counters deck picks up wither and persist creatures, for example. The deck's notes say which cards came from the search and why.
 
-At **Bracket 5 (cEDH)**, the generator builds from cEDH Decklist Database lists first; casual decklists and EDHREC only break ties. The deck's notes say which sources were used.
+At **Bracket 5 (Unlimited)**, which includes cEDH, the generator builds from cEDH Decklist Database lists first; casual decklists and EDHREC only break ties. The deck's notes say which sources were used.
 
-Every generated deck is checked before it's saved: exactly 100 cards, singleton, inside the commander's colors, Commander-legal, and no stronger than the bracket you picked. A bracket is a ceiling: at Brackets 1–3 the builder never adds Game Changers, tutors, fast mana or infinite combos just to reach the number (Bracket 3 allows up to three Game Changers; it doesn't require them). Brackets 4 and 5 do add power when a build comes in under.
+Every generated deck is checked before it's saved: exactly 100 cards, singleton, inside the commander's colors, Commander-legal, and no stronger than the bracket you picked. A bracket is a ceiling: at Brackets 1–3 the builder never adds Game Changers, tutors, fast mana or combos just to reach the number (Clash allows up to three Game Changers; it doesn't require them). High-Power and Unlimited add power when a build comes in under. If cards you asked for push a deck past its bracket, your request wins and the deck says which bracket it is.
+
+**Commander Brackets** follow the Commander Format Panel's update of December 14, 2026, built into the app (no waiting for card data to update):
+
+| Bracket | Game Changers | Two-card combos | Extra turns | Mass land denial | Games last |
+|---|---|---|---|---|---|
+| 1 Exhibition | none | no | one at most | no | about 9 turns |
+| 2 Battlecruiser | none | no | one at most | no | about 8 turns |
+| 3 Clash | up to 3, none of them Permanent Fast Mana | no, at any point | one at most | no | about 7 turns |
+| 4 High-Power | up to 6, at most 3 Permanent Fast Mana | yes | yes | no | about 5 turns |
+| 5 Unlimited (includes cEDH) | any | yes | yes | yes | |
+
+The **Game Changers** list is the one from that update (59 cards: Entomb, Griselbrand, Sylvan Primordial, Demonic Consultation, Tainted Pact, Displacer Kitten, Mana Drain, Mox Opal, Mox Amber and Gemstone Caverns added; Biorhythm, Coalition Victory, Consecrated Sphinx and Panoptic Mirror removed), sorted into the panel's five categories: Disruption, Tutors, Resource Advantage, **Permanent Fast Mana** (Ancient Tomb, Chrome Mox, Gaea's Cradle, Gemstone Caverns, Grim Monolith, Lion's Eye Diamond, Mana Vault, Mishra's Workshop, Mox Amber, Mox Diamond, Mox Opal, Serra's Sanctum) and Combo Pieces. Cards show their category on the Game Changer badge. Wizards named example cards per category; Commander Lab places the rest by the panel's definitions. Griselbrand and Sylvan Primordial are legal in Commander again.
 
 Builds without the AI model follow the same rules a good deckbuilder would: enough removal, card draw and ramp for the commander (and not double the ramp), a board wipe, creatures to carry Auras or Equipment, lords and payoffs for typal decks, and no cards that work against the deck (blinking your own enchanted creature, wiping your own Auras).
 

@@ -2196,20 +2196,34 @@ fn format_rules(format: crate::format::Format, rule0: bool) -> String {
     }
 }
 
-/// All five brackets, so the model can tell what "bracket 3" means.
+/// All five brackets (current official rules, game_changers.rs), so the
+/// model can tell what "bracket 3" means.
 fn bracket_scale(target: u8) -> String {
-    const BRACKETS: [(u8, &str, &str); 5] = [
-        (1, "Exhibition", "ultra-casual and themed; winning matters less than the theme; no Game Changers, no two-card infinite combos, no mass land destruction, no chained extra turns"),
-        (2, "Core", "about the power of a preconstructed deck; no Game Changers; no early two-card infinite combos, mass land destruction or chained extra turns; games run long"),
-        (3, "Upgraded", "a tuned casual deck; up to 3 Game Changers; strong synergy and interaction; no two-card infinite combos before the late game, no mass land destruction, no chained extra turns"),
-        (4, "Optimized", "high power: any Game Changers, efficient tutors, fast mana and combos are fine, built to win quickly, but not tuned to the tournament meta"),
-        (5, "cEDH", "competitive tournament play: the most efficient cards, fast mana, cheap interaction and fast, resilient wins, built against the current meta"),
-    ];
-    BRACKETS
+    let mut out = crate::game_changers::BRACKETS
         .iter()
-        .map(|(n, name, what)| format!("{}{n} {name}: {what}", if *n == target { ">> TARGET: " } else { "   " }))
+        .map(|b| {
+            format!(
+                "{}{} {}: {} Games last {} turns.",
+                if b.number == target { ">> TARGET: " } else { "   " },
+                b.number,
+                b.name,
+                b.summary,
+                b.turns
+            )
+        })
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    out.push_str(&format!(
+        "\n(Commander Brackets rules of {}. Permanent Fast Mana Game Changers: {}.)",
+        crate::game_changers::RULES_UPDATE,
+        crate::game_changers::GAME_CHANGERS
+            .iter()
+            .filter(|(_, c)| *c == crate::game_changers::Category::PermanentFastMana)
+            .map(|(n, _)| *n)
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    out
 }
 
 fn commander_block(commanders: &[crate::data::Card]) -> String {
@@ -2704,7 +2718,7 @@ mod brief_tests {
         let brief = BuildBrief {
             format: crate::format::Format::Pdh,
             bracket: 3,
-            bracket_rules: "Upgraded — Game Changers: at most 3".into(),
+            bracket_rules: "Clash — Game Changers: at most 3".into(),
             budget: "Under $100 for the deck".into(),
             requests: crate::generator::BuildRequests {
                 include: vec!["Kor Skyfisher".into()],
@@ -2729,7 +2743,7 @@ mod brief_tests {
             "Commander Lab",
             ">> NOW: 3. Check the built and rules-reviewed deck against the player's instructions",
             "printed at common",
-            ">> TARGET: 3 Upgraded",
+            ">> TARGET: 3 Clash",
             "Under $100",
             "Glarb, Calamity's Augur",
             "Lots of flicker",
