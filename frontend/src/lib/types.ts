@@ -166,6 +166,8 @@ export interface Deck {
   format: 'commander' | 'pdh' | 'canlander' | 'brawl';
   format_label: string;
   format_check: FormatCheck;
+  /** The bracket the deck is meant for (set when built, or by the player). */
+  target_bracket?: number | null;
 }
 
 export interface DeckSummary {

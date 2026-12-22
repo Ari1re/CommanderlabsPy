@@ -10,10 +10,10 @@ Things to work on:
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { api, copyText, download, openExternal, runtime } from '../lib/api';
+  import { api, copyText, download, openExternal, runJob, runtime } from '../lib/api';
   import { app, go } from '../lib/store.svelte';
   import type { Analysis, CardView, Deck } from '../lib/types';
-  import { artCrop, FORMATS, hasBrackets, money, price } from '../lib/util';
+  import { artCrop, BRACKETS, FORMATS, hasBrackets, money, price } from '../lib/util';
   import Icon from '../components/Icon.svelte';
   import Identity from '../components/Identity.svelte';
   import Modal from '../components/Modal.svelte';
@@ -107,7 +107,7 @@ Things to work on:
   let analysis = $state<Analysis | null>(null);
   let loadError = $state<string | null>(null);
   let menu = $state(false);
-  let dialog = $state<null | 'rename' | 'duplicate' | 'delete' | 'text' | 'export' | 'share' | 'format' | 'commander'>(null);
+  let dialog = $state<null | 'bracket' | 'rename' | 'duplicate' | 'delete' | 'text' | 'export' | 'share' | 'format' | 'commander'>(null);
   /** Change commander: the new pick(s) and where the old commander goes. */
   let newCommanders = $state<CardView[]>([]);
   let oldTo = $state<'main' | 'sideboard' | 'considering' | 'remove'>('main');
@@ -247,6 +247,37 @@ Things to work on:
   let legal = $derived(fmt === 'commander' ? (analysis?.legal ?? true) : !check?.problems.length);
   let problems = $derived(fmt === 'commander' ? (analysis?.legality_issues ?? []) : (check?.problems ?? []));
 
+  // The bracket the deck is meant for vs. what its cards make it. Tools
+  // (Wizard, agent, combos, forge) aim for the target when there is one.
+  let target = $derived(deck?.target_bracket ?? null);
+  let estimate = $derived(analysis?.bracket.bracket ?? null);
+  let toolBracket = $derived(target ?? estimate ?? 3);
+  let poweringUp = $state<string | null>(null);
+
+  async function setTarget(b: number | null) {
+    try {
+      updated(await api<Deck>('set_target_bracket', { name, bracket: b }));
+    } catch (err) {
+      app.error(err);
+    }
+  }
+
+  async function powerUp() {
+    if (!deck || !target) return;
+    poweringUp = 'Starting';
+    try {
+      const direction = deck.plan?.primary_tags?.join(' + ') || null;
+      const res = await runJob<{ name: string }>('upgrade', { name, bracket: target, direction }, (j) => (poweringUp = j.step), 800);
+      dialog = null;
+      app.toast(`Saved ${res.name}.`, 'success');
+      go({ page: 'deck', name: res.name, tab: 'cards' });
+    } catch (err) {
+      app.error(err);
+    } finally {
+      poweringUp = null;
+    }
+  }
+
   async function setFormat(f: string) {
     try {
       const next = await api<Deck>('set_format', { name, format: f });
@@ -359,9 +390,12 @@ Things to work on:
             {check.points} / {check.max_points} points
           </span>
         {:else if analysis && hasBrackets(fmt)}
-          <span class="badge brass bracket-pill" title={analysis.bracket.reasons.join('\n')}>
+          <button class="badge brass bracket-pill" title={analysis.bracket.reasons.join('\n')} onclick={() => (dialog = 'bracket')}>
             <span class="bdot b{analysis.bracket.bracket}"></span>Bracket {analysis.bracket.bracket} · {analysis.bracket.label}
-          </span>
+          </button>
+          {#if target && target !== analysis.bracket.bracket}
+            <button class="badge danger" onclick={() => (dialog = 'bracket')} title="The deck was meant for Bracket {target}">Aimed at {target}</button>
+          {/if}
         {/if}
         {#if !legal}<span class="badge danger" title={problems.join('\n')}>Not legal</span>{/if}
       </div>
@@ -404,7 +438,7 @@ Things to work on:
       <div class="workbench" class:on={splitOn} class:with-summary={summaryOn} style:--panel-w="{panelWidth}px">
         {#if summaryOn}
           <DeckSummary {deck} {analysis} {count} {total} {fmt}>
-            <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} compact />
+            <DeckWizard {deck} bracket={toolBracket} onchange={updated} compact />
           </DeckSummary>
         {/if}
         <div class="deck-pane">
@@ -436,7 +470,7 @@ Things to work on:
               {:else if panelTab === 'lookup'}
                 <CardLookup {deck} onchange={updated} />
               {:else if panelTab === 'wizard'}
-                <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} compact />
+                <DeckWizard {deck} bracket={toolBracket} onchange={updated} compact />
               {:else}
                 <DeckSuggestions {deck} onchange={updated} />
               {/if}
@@ -445,7 +479,7 @@ Things to work on:
         {/if}
       </div>
     {:else if tab === 'wizard'}
-      <DeckWizard {deck} bracket={analysis?.bracket.bracket ?? 3} onchange={updated} />
+      <DeckWizard {deck} bracket={toolBracket} onchange={updated} />
     {:else if tab === 'search'}
       <DeckSearch {deck} onchange={updated} />
     {:else if tab === 'suggestions'}
@@ -457,15 +491,15 @@ Things to work on:
     {:else if tab === 'history'}
       <DeckHistory {name} {version} onchange={updated} />
     {:else if tab === 'combos'}
-      <DeckCombos {name} format={fmt} deckBracket={analysis?.bracket.bracket ?? 3} />
+      <DeckCombos {name} format={fmt} deckBracket={toolBracket} />
     {:else if tab === 'proxies'}
       <DeckProxies {name} />
     {:else if tab === 'sources'}
       <DeckSources {name} report={deck?.plan?.report ?? null} />
     {:else if tab === 'agent'}
-      <DeckAgent {name} format={fmt} bracket={analysis?.bracket.bracket ?? 3} onsaved={(n) => go({ page: 'deck', name: n, tab: 'cards' })} />
+      <DeckAgent {name} format={fmt} bracket={toolBracket} onsaved={(n) => go({ page: 'deck', name: n, tab: 'cards' })} />
     {:else if tab === 'forge'}
-      <DeckForge {name} bracket={analysis?.bracket.bracket ?? 3} />
+      <DeckForge {name} bracket={toolBracket} />
     {/if}
   </section>
 {/if}
@@ -513,6 +547,29 @@ Things to work on:
         {changingCommander ? 'Changing…' : 'Change commander'}
       </button>
     {/snippet}
+  </Modal>
+{:else if dialog === 'bracket' && analysis}
+  <Modal title="Bracket" onclose={() => (dialog = null)}>
+    <div class="stack">
+      <p>
+        Plays as <b>Bracket {analysis.bracket.bracket} · {analysis.bracket.label}</b>{#if target}; meant for <b>Bracket {target} · {BRACKETS[target - 1]?.name}</b>{/if}.
+      </p>
+      <ul class="small dim">{#each analysis.bracket.reasons as r (r)}<li>{r}</li>{/each}</ul>
+      <label class="stack">
+        <span class="small">Target bracket</span>
+        <select class="input" value={target ? String(target) : ''} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; setTarget(v ? parseInt(v) : null); }}>
+          <option value="">None</option>
+          {#each BRACKETS as b (b.n)}<option value={String(b.n)}>{b.n} · {b.name}</option>{/each}
+        </select>
+      </label>
+      <p class="small muted">Wizard, agent and combo tools aim for the target.</p>
+      {#if target && estimate !== null && estimate < target}
+        <button class="btn primary" disabled={!!poweringUp} onclick={powerUp}>
+          {poweringUp ? poweringUp : `Power up to Bracket ${target}`}
+        </button>
+        <p class="small muted">Builds an upgraded copy; this deck stays as it is.</p>
+      {/if}
+    </div>
   </Modal>
 {:else if dialog === 'format'}
   <Modal title="Deck format" onclose={() => (dialog = null)}>

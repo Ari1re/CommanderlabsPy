@@ -183,6 +183,7 @@ mod tests {
     /// Test helper: a deck with only main-deck lines.
     fn deck(main: &[(u32, &str)]) -> ParsedDeck {
         ParsedDeck {
+            target_bracket: None,
             name: "t".into(),
             commanders: vec![DeckEntry::new(1, "Kefka, Court Mage")],
             main: main.iter().map(|(q, n)| DeckEntry::new(*q, *n)).collect(),

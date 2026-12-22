@@ -423,6 +423,7 @@ impl Engine {
                 let deck = self.load(&arg::<String>(a, "name")?)?;
                 Ok(json!({ "text": deck_to_text(&deck) }))
             }
+            "set_target_bracket" => self.set_target_bracket(&arg::<String>(a, "name")?, opt(a, "bracket")),
             "save_deck_text" => self.save_deck_text(&arg::<String>(a, "name")?, &arg::<String>(a, "text")?, opt(a, "overwrite").unwrap_or(false)),
             "import_url" => Ok(json!({ "job": self.start_import_url(arg(a, "url")?, opt(a, "name")) })),
             "precons" => to_value(crate::precons::list()?),
@@ -1437,11 +1438,25 @@ impl Engine {
             "format": deck.format.id(),
             "format_label": deck.format.label(),
             "format_check": check,
+            "target_bracket": deck.target_bracket,
         }))
     }
 
     /// Create a deck from pasted text, or (with `overwrite`) replace an existing
     /// deck's list when edited as text. Refuses lists with no recognised cards.
+    /// Set (or clear) the bracket a deck is meant for.
+    fn set_target_bracket(&self, name: &str, bracket: Option<u8>) -> Result<Value> {
+        let bracket = bracket.filter(|b| (1..=5).contains(b));
+        let mut deck = self.load(name)?;
+        deck.target_bracket = bracket;
+        let message = match bracket {
+            Some(b) => format!("Target bracket set to {b} ({})", crate::game_changers::rules(b).name),
+            None => "Target bracket cleared".to_string(),
+        };
+        self.save(name, &deck, &message)?;
+        self.deck(name)
+    }
+
     fn save_deck_text(&self, name: &str, text: &str, overwrite: bool) -> Result<Value> {
         let name = name.trim();
         if name.is_empty() {

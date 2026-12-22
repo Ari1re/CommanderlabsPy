@@ -1042,6 +1042,7 @@ where
     let upgrade_format = generated.deck.format;
     upgrade_pool.retain(|card| target_bracket.allows_card(card, upgrade_format));
 
+    generated.deck.target_bracket = Some(target_bracket.bracket);
     let (integrity_report, validated) = integrity_gate(
         &mut generated.deck,
         target_bracket,
@@ -1494,6 +1495,7 @@ where
         .join(" + ");
 
     let shell = ParsedDeck {
+        target_bracket: None,
         name: format!("{generated_name} - Generated"),
         commanders: commander_entries.clone(),
         main: Vec::new(),
@@ -3519,6 +3521,7 @@ for template in relevant_templates
 
     // The deck as built so far; steps 8–9 check and repair it in place.
     let mut deck = ParsedDeck {
+        target_bracket: Some(target_bracket.bracket),
         name: if format == Format::Pdh {
             format!("{generated_name} - PDH")
         } else {

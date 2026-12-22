@@ -280,6 +280,11 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
     let mut notes = Vec::new();
     let max_gc = max_game_changers(input.bracket);
     let max_fast_gc = max_fast_mana_game_changers(input.bracket);
+    let min_gc = match input.bracket {
+        4 => 4,
+        5 => 7,
+        _ => 0,
+    };
     let mut held_fast_gc = 0usize;
 
     // Candidates: nonland, not against any locked style or the deck's plan,
@@ -413,6 +418,11 @@ pub fn run(input: &WizardInput, weights: Weights) -> WizardResult {
                     continue;
                 }
                 if add.game_changer && !cut.game_changer && gc_now >= max_gc {
+                    continue;
+                }
+                // High-Power and Unlimited need their Game Changers: never
+                // cut one below the bracket's floor (4 and 7).
+                if cut.game_changer && !add.game_changer && gc_now <= min_gc {
                     continue;
                 }
                 let fast = |c: &Card| crate::game_changers::is_fast_mana_game_changer(&c.name);

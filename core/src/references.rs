@@ -1196,6 +1196,7 @@ fn analyze_reference_combos(
     // first build doesn't wait on 24 Spellbook calls one after another.
     parallel_each(&mut to_scan, 4, |deck| {
         let parsed = ParsedDeck {
+            target_bracket: None,
             name: deck.title.clone(),
             commanders: commander_names
                 .iter()

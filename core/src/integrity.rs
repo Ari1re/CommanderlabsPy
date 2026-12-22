@@ -416,6 +416,7 @@ mod tests {
     /// Test helper: a deck from a commander and (count, name) lines.
     fn deck(commander: &str, main: &[(u32, &str)]) -> ParsedDeck {
         ParsedDeck {
+            target_bracket: None,
             name: "t".into(),
             commanders: vec![DeckEntry { quantity: 1, name: commander.into(), ..Default::default() }],
             main: main

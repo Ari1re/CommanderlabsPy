@@ -71,6 +71,7 @@ fn reference_as_deck(reference: &ReferenceDeck) -> ParsedDeck {
     main.sort_by(|a, b| a.name.cmp(&b.name));
 
     ParsedDeck {
+        target_bracket: None,
         name: reference.title.clone(),
         commanders: Vec::new(),
         main,

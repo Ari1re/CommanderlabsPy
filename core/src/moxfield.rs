@@ -56,6 +56,7 @@ pub fn import_moxfield(url: &str) -> Result<ParsedDeck> {
 
                 if !main.is_empty() || !commanders.is_empty() {
                     return Ok(ParsedDeck {
+                        target_bracket: None,
                         name,
                         commanders,
                         main,

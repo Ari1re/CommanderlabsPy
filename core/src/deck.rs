@@ -81,6 +81,11 @@ pub struct ParsedDeck {
     /// kept with the deck but not part of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub considering: Vec<DeckEntry>,
+    /// The bracket the deck is meant for (set when it's built, or by the
+    /// player). Saved as a `// Bracket: N` comment line. The estimate can
+    /// differ; tools aim for this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_bracket: Option<u8>,
 }
 
 /// Serde helper: Commander is the default, so it isn't written out.
@@ -181,6 +186,7 @@ pub fn parse_deck_file(path: &Path) -> Result<ParsedDeck> {
 pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
     let filename_hints = commander_filename_hints(deck_name);
     let mut format = crate::format::Format::Commander;
+    let mut target_bracket = None;
 
     let mut section = Section::Main;
     let mut parsed = Vec::<ParsedLine>::new();
@@ -206,6 +212,9 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
         if is_comment(line) {
             if let Some(found) = format_comment(line) {
                 format = found;
+            }
+            if let Some(found) = bracket_comment(line) {
+                target_bracket = Some(found);
             }
             continue;
         }
@@ -286,6 +295,7 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
             sideboard,
             format: format,
             considering: considering.clone(),
+            target_bracket,
         });
     }
 
@@ -320,6 +330,7 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
             sideboard,
             format: format,
             considering: considering.clone(),
+            target_bracket,
         });
     }
 
@@ -368,6 +379,7 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
                 sideboard,
                 format: format,
                 considering: considering.clone(),
+                target_bracket,
             });
         }
     }
@@ -385,6 +397,7 @@ pub fn parse_deck_text(deck_name: &str, text: &str) -> Result<ParsedDeck> {
         sideboard,
         format,
         considering: considering.clone(),
+        target_bracket,
     })
 }
 
@@ -396,6 +409,9 @@ pub fn deck_to_text(deck: &ParsedDeck) -> String {
 
     if deck.format != crate::format::Format::Commander {
         out.push_str(&format!("// Format: {}\n", deck.format.label()));
+    }
+    if let Some(b) = deck.target_bracket {
+        out.push_str(&format!("// Bracket: {b}\n"));
     }
 
     if !deck.commanders.is_empty() {
@@ -583,6 +599,15 @@ fn detect_section_header(line: &str) -> Option<Section> {
 }
 
 /// `// Format: Pauper Commander` → the format named in a comment line.
+fn bracket_comment(line: &str) -> Option<u8> {
+    let body = line.trim_start_matches(['/', '#', ';']).trim();
+    let (key, value) = body.split_once(':')?;
+    if !key.trim().eq_ignore_ascii_case("bracket") {
+        return None;
+    }
+    value.trim().chars().next()?.to_digit(10).map(|d| d as u8).filter(|d| (1..=5).contains(d))
+}
+
 fn format_comment(line: &str) -> Option<crate::format::Format> {
     let body = line.trim_start_matches(['/', '#', ';']).trim();
     let (key, value) = body.split_once(':')?;
@@ -854,6 +879,16 @@ mod tests {
         let d = parse_deck_text("t", partners).unwrap();
         assert_eq!(d.commanders.len(), 2);
         assert_eq!(d.main.len(), 1);
+    }
+
+    #[test]
+    fn target_bracket_round_trip() {
+        let d = parse_deck_text("t", "// Bracket: 4\nCommander\n1 Maarika, Brutal Gladiator\n\nDeck\n1 Sol Ring\n").unwrap();
+        assert_eq!(d.target_bracket, Some(4));
+        let text = deck_to_text(&d);
+        assert!(text.contains("// Bracket: 4"));
+        assert_eq!(parse_deck_text("t", &text).unwrap().target_bracket, Some(4));
+        assert_eq!(parse_deck_text("t", "1 Sol Ring\n").unwrap().target_bracket, None);
     }
 
     #[test]

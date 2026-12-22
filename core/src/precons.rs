@@ -124,6 +124,7 @@ pub fn load(file: &str) -> Result<ParsedDeck> {
         return Err(anyhow!("That precon has no commander listed."));
     }
     Ok(ParsedDeck {
+        target_bracket: None,
         name: data.get("name").and_then(Value::as_str).unwrap_or(file).to_string(),
         commanders,
         main: zone("mainBoard"),

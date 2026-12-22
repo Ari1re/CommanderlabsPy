@@ -176,6 +176,7 @@ pub fn parse_archidekt_payload(
     }
 
     Ok(ParsedDeck {
+        target_bracket: None,
         name,
         commanders: map_entries(commanders),
         main: map_entries(main),

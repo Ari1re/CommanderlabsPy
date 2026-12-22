@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.0
+
+- Decks remember their target bracket (`// Bracket: N` in the list; kept in share codes). Built decks get it automatically.
+- Bracket badge opens a bracket panel: set the target, see why the deck plays lower, and **Power up** to the target (builds an upgraded copy).
+- "Aimed at N" badge when the cards play at a different bracket than the target.
+- Wizard, agent, combos and forge aim for the target bracket instead of the estimate.
+- Wizard won't cut Game Changers below the High-Power (4) / Unlimited (7) floor.
+
 ## 0.64.1
 
 - Fixed: pasting a list with a `Commander` heading but no `Deck` heading put every card in the command zone. The cards after the commander are now the deck.

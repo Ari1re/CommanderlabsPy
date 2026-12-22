@@ -636,6 +636,7 @@ where
 
     Ok(GeneratedDeck {
         deck: ParsedDeck {
+            target_bracket: None,
             name,
             commanders: Vec::new(),
             main,

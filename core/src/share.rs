@@ -56,6 +56,7 @@ pub fn essentials(deck: &ParsedDeck, extras: bool) -> ParsedDeck {
             .collect::<Vec<_>>()
     };
     ParsedDeck {
+        target_bracket: deck.target_bracket,
         name: deck.name.clone(),
         commanders: strip(&deck.commanders),
         main: strip(&deck.main),
