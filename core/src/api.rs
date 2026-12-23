@@ -92,6 +92,9 @@ pub struct Engine {
     root: PathBuf,
     platform: String,
     db: Mutex<CardDb>,
+    /// Library entries by deck file, reused while the file's time and size
+    /// haven't changed (emptied when card data changes).
+    summaries: Mutex<HashMap<PathBuf, (u128, u64, DeckSummary)>>,
     jobs: Arc<Jobs>,
     mpc_orders: Mutex<HashMap<String, MpcOrder>>,
     ai_runtime: Mutex<Option<LocalAiRuntime>>,
@@ -335,7 +338,9 @@ impl Engine {
 
         let db = CardDb::open(DB_PATH)?;
         // Commander legality house rules (new Secret Lair cards, Rule 0).
-        let _ = db.apply_legality(allow_rule0());
+        if !db.legality_current(allow_rule0()) {
+            let _ = db.apply_legality(allow_rule0());
+        }
         // Started after an update: the downloaded APK / installer has done
         // its job, so delete it.
         let freed = crate::updater::clean_installed_downloads(platform);
@@ -347,6 +352,7 @@ impl Engine {
             root,
             platform: platform.to_string(),
             db: Mutex::new(db),
+            summaries: Mutex::new(HashMap::new()),
             jobs: Arc::new(Jobs::default()),
             mpc_orders: Mutex::new(HashMap::new()),
             ai_runtime: Mutex::new(None),
@@ -880,6 +886,7 @@ impl Engine {
     fn apply_legality(&self) -> Result<crate::data::LegalitySummary> {
         // New card data: the scan name list is rebuilt on next use.
         self.scan_names.lock().unwrap().take();
+        self.summaries.lock().unwrap().clear();
         self.db.lock().unwrap().apply_legality(allow_rule0())
     }
 
@@ -1340,8 +1347,23 @@ impl Engine {
     /// opens; cache summaries by file modification time.
     fn list_decks(&self) -> Result<Value> {
         let db = self.db.lock().unwrap();
+        let mut known = self.summaries.lock().unwrap();
         let mut out = Vec::new();
         for file in load_deck_files(DECKS_DIR)? {
+            let info = fs::metadata(&file.path).ok();
+            let size = info.as_ref().map_or(0, |m| m.len());
+            let modified_ms = info
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let has_plan = file.path.with_extension("plan.json").exists();
+            if let Some((ms, bytes, summary)) = known.get(&file.path) {
+                if *ms == modified_ms && *bytes == size {
+                    out.push(DeckSummary { has_plan, ..summary.clone() });
+                    continue;
+                }
+            }
             let Ok(deck) = parse_deck_file(&file.path) else { continue };
             let commanders: Vec<Card> = deck
                 .commanders
@@ -1374,13 +1396,7 @@ impl Engine {
                     identity.push(c);
                 }
             }
-            let modified_ms = fs::metadata(&file.path)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis())
-                .unwrap_or(0);
-            out.push(DeckSummary {
+            let summary = DeckSummary {
                 name: file.name.clone(),
                 commanders: deck.commanders.iter().map(|e| e.name.clone()).collect(),
                 identity,
@@ -1388,9 +1404,11 @@ impl Engine {
                 image: commanders.first().map(|c| c.image_uri.clone()).or(cover).unwrap_or_default(),
                 format: deck.format.id().to_string(),
                 modified_ms,
-                has_plan: file.path.with_extension("plan.json").exists(),
+                has_plan,
                 price_usd: (price * 100.0).round() / 100.0,
-            });
+            };
+            known.insert(file.path.clone(), (modified_ms, size, summary.clone()));
+            out.push(summary);
         }
         out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
         to_value(out)

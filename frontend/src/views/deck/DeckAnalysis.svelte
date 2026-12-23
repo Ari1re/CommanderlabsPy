@@ -135,7 +135,35 @@ Things to work on:
           .sort((a, b) => b[1] - a[1])
       : [],
   );
+
+  function pct(v: number) {
+    return v > 0 && v < 1 ? '<1%' : `${Math.round(v)}%`;
+  }
+
+  /** How rare the fastest win is: "1 in 1,579 games". */
+  function odds(g: any) {
+    const n = g.win_turn_counts.find(([t]: [number, number]) => t === g.earliest_win_turn)?.[1];
+    return n ? `1 in ${Math.round(g.runs / n).toLocaleString()} games` : 'none seen';
+  }
 </script>
+
+{#snippet game(title: string, g: any, open: boolean)}
+  <details class="gf-game" {open}>
+    <summary>
+      <b>{title}{g.win_turn ? `: turn ${g.win_turn}` : ''}</b>
+      <span class="dim small">{g.kind === 'combo' ? g.line.join(' + ') : g.kind === 'combat' ? 'Combat damage' : ''}</span>
+    </summary>
+    <p class="small dim">
+      Opening hand{g.mulligans ? ` (${g.mulligans} mulligan${g.mulligans > 1 ? 's' : ''})` : ''}: {g.opening_hand.join(', ')}
+    </p>
+    <ol class="small">
+      {#each g.turns as t (t.turn)}
+        <li><b>T{t.turn}</b><span>{t.plays.join(' → ')} <span class="muted">({t.mana} mana)</span></span></li>
+      {/each}
+    </ol>
+  </details>
+{/snippet}
+
 
 {#if !analysis}
   <p class="muted">Analyzing… If this doesn't finish, download the card database from Settings.</p>
@@ -310,16 +338,57 @@ Things to work on:
     {#if speedBusy}<p class="small dim">{speedBusy}</p>{/if}
     {#if speed?.goldfish}
       {@const g = speed.goldfish}
+      {@const late = `T${g.turns_simulated}+`}
       <div class="summary inner">
-        <div><b class="num">{g.most_likely_combo_turn ? `T${g.most_likely_combo_turn}` : '—'}</b><span>Most likely win turn</span></div>
-        <div><b class="num">{g.median_combo_turn ? `T${g.median_combo_turn}` : '—'}</b><span>Median win turn</span></div>
-        <div><b class="num">{g.earliest_combo_turn ? `T${g.earliest_combo_turn}` : '—'}</b><span>Fastest win seen</span></div>
+        <div><b class="num">{g.earliest_win_turn ? `T${g.earliest_win_turn}` : late}</b><span>Fastest win ({odds(g)})</span></div>
+        <div><b class="num">{g.median_win_turn ? `T${g.median_win_turn}` : late}</b><span>Median win</span></div>
+        <div><b class="num">{g.median_first_knockout ? `T${g.median_first_knockout}` : late}</b><span>First player out by combat</span></div>
+        <div><b class="num">{g.average_commander_turn ? `T${g.average_commander_turn.toFixed(1)}` : '—'}</b><span>Commander cast</span></div>
         <div><b class="num">{Math.round(g.keepable_pct)}%</b><span>Keepable hands</span></div>
-        <div><b class="num">{g.runs.toLocaleString()}</b><span>Games played</span></div>
       </div>
-      <p class="small muted">{g.caveat}</p>
+
+      {#if g.fastest_game}{@render game('Fastest win', g.fastest_game, true)}{/if}
+      {#if g.typical_game}{@render game(g.typical_game.win_turn ? 'Typical win' : 'Typical game (no win)', g.typical_game, false)}{/if}
+
+      <h4>Won by turn</h4>
+      <div class="sim">
+        {#each g.win_by_turn_pct.filter(([t]: [number, number]) => t >= 3) as [t, p] (t)}
+          <div class="gf-row">
+            <span>Turn {t}</span>
+            <div class="track"><i style:width="{p}%"></i></div>
+            <span class="num">{pct(p)}</span>
+          </div>
+        {/each}
+      </div>
+      <p class="small dim">
+        By combo {pct(g.combo_win_pct)} · by combat {pct(g.combat_win_pct)} · no win by turn {g.turns_simulated} {pct(g.no_win_pct)}
+      </p>
+
+      {#if g.lines.length}
+        <h4>Combo lines</h4>
+        <ul class="gf-lines small">
+          {#each g.lines as l, i (i)}
+            <li>
+              <b>{l.cards.join(' + ')}</b>
+              {#if !l.finishes}<span class="badge">Doesn't win alone</span>{/if}
+              <span class="dim">{l.total_mana} mana: {l.cost}</span>
+              <span class="dim">
+                {l.earliest ? `Ready in ${pct((l.games / g.runs) * 100)} of games, first on turn ${l.earliest}, turn ${l.average.toFixed(1)} on average` : 'Never ready in time'}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {:else if speed.combos_loaded === false}
+        <p class="small muted">Commander Spellbook couldn't be reached, so only combat was tested.</p>
+      {/if}
+
+      <p class="small dim">Mana: {g.average_mana.slice(0, 6).map(([t, m]: [number, number]) => `T${t} ${m.toFixed(1)}`).join(' · ')}</p>
+      <p class="small muted">
+        {g.runs.toLocaleString()} games against {g.opponents === 1 ? 'one opponent' : `${g.opponents} opponents`} at {g.life} life. {g.caveat}
+        {#if g.power_estimated}Creature power is estimated; update card data for real values.{/if}
+      </p>
     {:else if !speedBusy}
-      <p class="small muted">Plays thousands of solo games with your combo lines to estimate how quickly the deck can win.</p>
+      <p class="small muted">Plays thousands of solo games, by combo and by combat, and shows the fastest one turn by turn.</p>
     {/if}
   </section>
 
@@ -510,6 +579,32 @@ Things to work on:
   }
   .track i.low {
     background: var(--danger);
+  }
+  .gf-row {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr) 3rem;
+    gap: 0.6rem;
+    align-items: center;
+  }
+  .gf-game summary {
+    cursor: pointer;
+  }
+  .gf-game ol,
+  .gf-lines {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .gf-game li {
+    display: grid;
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+  }
+  .gf-lines li {
+    display: grid;
+    gap: 0.1rem;
+    justify-items: start;
   }
   .types {
     list-style: none;

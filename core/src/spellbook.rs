@@ -40,6 +40,17 @@ pub struct ComboLine {
     /// Pieces the deck doesn't run yet (filled for combos it could add).
     #[serde(default)]
     pub missing: Vec<String>,
+    /// Mana to run the combo once its pieces are where they start ("{1}{W}").
+    #[serde(default)]
+    pub mana_needed: String,
+    /// Where each card in `cards` starts, as Spellbook's letters (B
+    /// battlefield, H hand, C command zone, G graveyard…). Empty = unknown.
+    #[serde(default)]
+    pub zones: Vec<String>,
+    /// Whether it ends the game by itself (infinite damage, a win) rather
+    /// than making mana or value that still needs an outlet.
+    #[serde(default)]
+    pub finishes: Option<bool>,
 }
 
 /// Find-my-combos results for a deck: counts, up to 25 complete and 25
@@ -219,7 +230,65 @@ fn parse_variant(item: &Value, almost: bool) -> Option<ComboLine> {
         bracket,
         almost,
         missing: Vec::new(),
+        mana_needed: item
+            .get("manaNeeded")
+            .or_else(|| item.get("mana_needed"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        zones: extract_zones(item),
+        finishes: extract_finishes(item),
     })
+}
+
+/// Each used card's starting zones, in the same order as `extract_cards`.
+fn extract_zones(item: &Value) -> Vec<String> {
+    let Some(uses) = item.get("uses").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    uses.iter()
+        .filter(|u| u.get("card").is_some_and(|c| c.is_string() || c.get("name").is_some_and(Value::is_string)))
+        .map(|u| match u.get("zoneLocations").or_else(|| u.get("zone_locations")) {
+            Some(Value::String(z)) => z.clone(),
+            Some(Value::Array(z)) => z.iter().filter_map(Value::as_str).collect(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// Whether any of the combo's results (all of them, not only the four shown)
+/// ends the game. None when Spellbook lists no results.
+fn extract_finishes(item: &Value) -> Option<bool> {
+    let results: Vec<String> = item
+        .get("produces")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let f = p.get("feature").unwrap_or(p);
+            f.get("name").and_then(Value::as_str).or_else(|| f.as_str()).map(str::to_string)
+        })
+        .collect();
+    if results.is_empty() {
+        return None;
+    }
+    Some(results.iter().any(|r| result_finishes(r)))
+}
+
+/// "Infinite damage", "Win the game", "Infinite turns"… end the game;
+/// "Infinite colorless mana" or "Infinite death triggers" don't by themselves.
+pub fn result_finishes(result: &str) -> bool {
+    let r = result.to_lowercase();
+    if r.contains("trigger") || r.contains("self-mill") || r.contains("prevent") {
+        return false;
+    }
+    if ["win the game", "wins the game", "lose the game", "loses the game"].iter().any(|k| r.contains(k)) {
+        return true;
+    }
+    r.contains("infinite")
+        && ["damage", "lifeloss", "life loss", "mill", "turns", "combat phases", "combat steps", "poison"]
+            .iter()
+            .any(|k| r.contains(k))
 }
 
 /// The combo's id (for its Spellbook link and de-duplication).

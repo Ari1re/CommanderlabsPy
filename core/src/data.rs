@@ -243,11 +243,17 @@ struct ScryfallCard {
 
     #[serde(default)]
     rarity: String,
+
+    #[serde(default)]
+    power: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ScryfallFace {
     name: String,
+
+    #[serde(default)]
+    power: Option<String>,
 
     #[serde(default)]
     mana_cost: Option<String>,
@@ -334,6 +340,15 @@ impl CardDb {
             "#,
         )?;
 
+        // Migrations, repairs and the built-in Game Changers list only need
+        // to run once per app version and card download: they scan every
+        // card, which took seconds on a phone each time a job opened this.
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")?;
+        let stamp = format!("{} {}", crate::VERSION, crate::game_changers::RULES_UPDATE);
+        if meta(&conn, "prepared").as_deref() == Some(&stamp) {
+            return Ok(Self { conn });
+        }
+
         // Safe migration from older Commander Lab databases.
         // Ignore the expected "duplicate column" error if image_uri is
         // already present.
@@ -359,6 +374,8 @@ impl CardDb {
             "ALTER TABLE cards ADD COLUMN pdh_commander INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE cards ADD COLUMN brawl_legal TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE cards ADD COLUMN name_fold TEXT NOT NULL DEFAULT ''",
+            // Printed power ("3", "*"), for combat in the goldfish test.
+            "ALTER TABLE cards ADD COLUMN power TEXT NOT NULL DEFAULT ''",
             // Scryfall's own Commander status (legal / not_legal / banned…),
             // its printing's set and date and whether it's on paper: the
             // inputs `apply_legality` turns into `commander_legal`.
@@ -421,6 +438,7 @@ impl CardDb {
         );
 
         sync_official_lists(&conn);
+        set_meta(&conn, "prepared", &stamp)?;
 
         Ok(Self { conn })
     }
@@ -507,21 +525,21 @@ impl CardDb {
             "SELECT {CARD_COLUMNS} FROM cards WHERE name_fold = ?1 \
              ORDER BY lower(type_line) LIKE '%token%', commander_legal DESC, vintage_legal = 'not_legal' LIMIT 1"
         );
-        if let Some(card) = self.conn.query_row(&sql, [fold], row_to_card).optional()? {
+        if let Some(card) = self.conn.prepare_cached(&sql)?.query_row([fold], row_to_card).optional()? {
             return Ok(Some(card));
         }
         let sql = format!(
             "SELECT {CARD_COLUMNS} FROM cards WHERE oracle_id = \
              (SELECT oracle_id FROM aliases WHERE alias_fold = ?1 LIMIT 1)"
         );
-        self.conn.query_row(&sql, [fold], row_to_card).optional().map_err(Into::into)
+        self.conn.prepare_cached(&sql)?.query_row([fold], row_to_card).optional().map_err(Into::into)
     }
 
     /// Exact lowercase name lookup; real cards win over tokens, then
     /// Commander-legal and tournament-legal versions.
     fn query_card_name(&self, key: &str) -> Result<Option<Card>> {
         self.conn
-            .query_row(
+            .prepare_cached(
                 r#"
                 SELECT oracle_id, name, mana_cost, cmc, type_line, oracle_text,
                        color_identity, produced_mana, commander_legal,
@@ -535,9 +553,8 @@ impl CardDb {
                 ORDER BY lower(type_line) LIKE '%token%', commander_legal DESC, vintage_legal = 'not_legal'
                 LIMIT 1
                 "#,
-                [key],
-                row_to_card,
-            )
+            )?
+            .query_row([key], row_to_card)
             .optional()
             .map_err(Into::into)
     }
@@ -545,7 +562,7 @@ impl CardDb {
     /// Lookup by any face name ("Delver of Secrets" for the double-faced card).
     fn query_alias(&self, key: &str) -> Result<Option<Card>> {
         self.conn
-            .query_row(
+            .prepare_cached(
                 r#"
                 SELECT c.oracle_id, c.name, c.mana_cost, c.cmc, c.type_line,
                        c.oracle_text, c.color_identity, c.produced_mana,
@@ -560,9 +577,8 @@ impl CardDb {
                 WHERE a.alias_lower = ?1
                 LIMIT 1
                 "#,
-                [key],
-                row_to_card,
-            )
+            )?
+            .query_row([key], row_to_card)
             .optional()
             .map_err(Into::into)
     }
@@ -697,6 +713,18 @@ impl CardDb {
     /// Databases imported before 0.44 have no status yet; they're left as
     /// they were until the card data is updated.
     pub fn apply_legality(&self, allow_rule0: bool) -> Result<LegalitySummary> {
+        let summary = self.run_legality(allow_rule0)?;
+        set_meta(&self.conn, "legality", &legality_stamp(allow_rule0))?;
+        Ok(summary)
+    }
+
+    /// Whether `apply_legality` already ran today with this setting, app
+    /// version and card data (it depends on the date: new Secret Lair cards).
+    pub fn legality_current(&self, allow_rule0: bool) -> bool {
+        meta(&self.conn, "legality") == Some(legality_stamp(allow_rule0))
+    }
+
+    fn run_legality(&self, allow_rule0: bool) -> Result<LegalitySummary> {
         const NOT_DECK_CARDS: &str = "lower(type_line) NOT LIKE '%conspiracy%' AND lower(type_line) NOT LIKE '%scheme%'
              AND lower(type_line) NOT LIKE 'plane %' AND lower(type_line) NOT LIKE 'phenomenon%'
              AND lower(type_line) NOT LIKE '%vanguard%' AND lower(type_line) NOT LIKE '%dungeon%'
@@ -708,7 +736,7 @@ impl CardDb {
             [],
         )?;
         for name in crate::game_changers::COMMANDER_UNBANNED {
-            tx.execute("UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE lower(name) = lower(?1)", params![name])?;
+            tx.execute("UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE name_lower = lower(?1)", params![name])?;
         }
         // Reskins of banned cards: compare rules text with each card's own
         // name replaced, so "When Foo enters" matches "When Bar enters".
@@ -1010,6 +1038,31 @@ impl CardDb {
             row_to_card,
         )?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Add a card directly, for tests in other modules.
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&self, c: &Card, power: &str) {
+        self.conn
+            .execute(
+                "INSERT INTO cards(oracle_id,name,name_lower,name_fold,mana_cost,cmc,type_line,oracle_text,color_identity,produced_mana,
+                 commander_legal,keywords,is_basic,commander_eligible,power) VALUES (?1,?2,lower(?2),lower(?2),?3,?4,?5,?6,?7,'',1,'',0,0,?8)",
+                params![c.oracle_id, c.name, c.mana_cost, c.cmc, c.type_line, c.oracle_text, c.color_identity, power],
+            )
+            .unwrap();
+    }
+
+    /// A creature's printed power. None when it isn't a creature or the card
+    /// data is from before 0.66 (which didn't store power); "*" is 0.
+    pub fn power(&self, oracle_id: &str) -> Option<f64> {
+        let text: String = self
+            .conn
+            .query_row("SELECT power FROM cards WHERE oracle_id = ?1", [oracle_id], |r| r.get(0))
+            .ok()?;
+        if text.is_empty() {
+            return None;
+        }
+        Some(text.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0.0))
     }
 
     /// True once the database knows which cards are on MTG Arena (card data
@@ -1330,13 +1383,13 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             price_eur, price_eur_foil, price_tix, tcgplayer_uri,
             cardmarket_uri, cardhoarder_uri, game_changer, rarity,
             pdh_legal, vintage_legal, pdh_commander, name_fold, brawl_legal,
-            commander_status, set_name, released_at, paper
+            commander_status, set_name, released_at, paper, power
         )
         VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
             ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
             ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
-            ?31, ?32, ?33, ?34
+            ?31, ?32, ?33, ?34, ?35
         )
         "#,
     )?;
@@ -1394,6 +1447,11 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
         };
 
         let type_line = raw.type_line.unwrap_or_default();
+        let power = raw
+            .power
+            .clone()
+            .or_else(|| raw.card_faces.as_ref()?.iter().find_map(|f| f.power.clone()))
+            .unwrap_or_default();
         let mut oracle_text = raw.oracle_text.unwrap_or_default();
         let mut mana_cost = raw.mana_cost.unwrap_or_default();
         let mut produced = raw.produced_mana.unwrap_or_default();
@@ -1519,6 +1577,7 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
             raw.set_name,
             raw.released_at,
             (raw.games.is_empty() || raw.games.iter().any(|g| g == "paper")) as i32,
+            power,
         ])?;
 
         if !raw.set.is_empty() && !raw.collector_number.is_empty() {
@@ -1550,6 +1609,9 @@ fn import_jsonl<R: BufRead>(reader: R, tx: &Transaction<'_>) -> Result<usize> {
 
         inserted += 1;
     }
+
+    // New rows: prepare the database and legality again on the next open.
+    tx.execute("DELETE FROM meta", [])?;
 
     Ok(inserted)
 }
@@ -1777,21 +1839,38 @@ fn row_to_card(row: &rusqlite::Row<'_>) -> rusqlite::Result<Card> {
 /// the built-in list (game_changers.rs), so SQL filters agree with it even
 /// before Scryfall updates. Runs when the database opens and after imports.
 pub(crate) fn sync_official_lists(conn: &Connection) {
-    let names: Vec<String> = crate::game_changers::GAME_CHANGERS.iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
-    let _ = conn.execute("UPDATE cards SET game_changer = 0 WHERE game_changer != 0", []);
-    for n in &names {
-        // Match the front face too ("Tergrid, God of Fright // Tergrid's Lantern").
-        let _ = conn.execute(
-            "UPDATE cards SET game_changer = 1 WHERE lower(name) = ?1 OR lower(name) LIKE ?1 || ' // %'",
+    let Ok(tx) = conn.unchecked_transaction() else { return };
+    let _ = tx.execute("UPDATE cards SET game_changer = 0 WHERE game_changer != 0", []);
+    for (name, _) in crate::game_changers::GAME_CHANGERS {
+        let n = name.to_ascii_lowercase();
+        // The front face too ("Tergrid, God of Fright // Tergrid's
+        // Lantern"), as a range so the name index is used.
+        let _ = tx.execute(
+            "UPDATE cards SET game_changer = 1 WHERE name_lower = ?1 OR (name_lower >= ?1 || ' // ' AND name_lower < ?1 || ' //!')",
             params![n],
         );
     }
     for n in crate::game_changers::COMMANDER_UNBANNED {
-        let _ = conn.execute(
-            "UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE lower(name) = lower(?1)",
+        let _ = tx.execute(
+            "UPDATE cards SET commander_status = 'legal', commander_legal = 1 WHERE name_lower = lower(?1)",
             params![n],
         );
     }
+    let _ = tx.commit();
+}
+
+/// A note kept in the database about work already done.
+fn meta(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).ok()
+}
+
+fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![key, value])?;
+    Ok(())
+}
+
+fn legality_stamp(allow_rule0: bool) -> String {
+    format!("{} {} {allow_rule0}", crate::VERSION, chrono::Utc::now().format("%Y-%m-%d"))
 }
 
 /// First guess at Pauper Commander eligibility from one printing. The card

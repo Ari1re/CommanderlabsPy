@@ -132,6 +132,10 @@ pub struct DeepLearnTestSummary {
     pub goldfish_runs: u32,
     pub draw: DrawSimulation,
     pub goldfish: GoldfishResult,
+    /// False when Commander Spellbook couldn't be reached, so no combos were
+    /// tested.
+    #[serde(default)]
+    pub combos_loaded: bool,
 }
 
 /// Goldfish a deck at an intensity: opening hands plus games, summarized
@@ -194,7 +198,7 @@ where
     ));
 
     progress(format!(
-        "[SIM] Playing {} heuristic goldfish games through turn 8",
+        "[SIM] Playing {} solo games",
         goldfish_runs,
     ));
 
@@ -258,6 +262,7 @@ where
         goldfish_runs,
         draw,
         goldfish,
+        combos_loaded: combo_report.is_some(),
     })
 }
 

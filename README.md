@@ -268,7 +268,7 @@ The **Analysis** tab covers:
 - legality problems
 - suggested cuts and adds
 
-You can also run a **50,000-game opening-hand simulation**, run a **goldfish test** to see how fast the deck wins, and **upgrade the deck to a bracket** as a new copy. Pick the bracket and the direction to take it: up to three of the commander's popular play styles, or your own words ("Infect", "Landfall", "Elves"). Leave the direction empty to keep its current style.
+You can also run a **50,000-game opening-hand simulation**, run a **goldfish test** to see how fast the deck wins (by combo or combat) with the fastest game shown turn by turn, and **upgrade the deck to a bracket** as a new copy. Pick the bracket and the direction to take it: up to three of the commander's popular play styles, or your own words ("Infect", "Landfall", "Elves"). Leave the direction empty to keep its current style.
 
 ### Combos
 

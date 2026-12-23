@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.66.0
+
+- Fixed: the goldfish test counted a combo as won once its pieces were drawn (turn 1 wins). Every piece now has to be paid for, with colors, X costs and activation mana.
+- Goldfish also counts combat wins, summoning sickness, tapped lands and what each tutor can find.
+- Goldfish shows the fastest and a typical game turn by turn, win chance by turn, and each combo's cost and odds.
+- Fixed: slow start and slow deck list. Card data is prepared once per update instead of every time it's opened.
+- Update card data once for real creature power in goldfish combat.
+
 ## 0.65.0
 
 - Decks remember their target bracket (`// Bracket: N` in the list; kept in share codes). Built decks get it automatically.
